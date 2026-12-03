@@ -15,6 +15,8 @@ type FormState = {
   allDepartments: boolean;
   cashCorrection: boolean;
   requestDisqualifyUnchecked: boolean;
+  manualPayments: boolean;
+  taskBoardEmployeeFilter: boolean;
 };
 
 function emptyForm(takenRoles: string[]): FormState {
@@ -23,6 +25,8 @@ function emptyForm(takenRoles: string[]): FormState {
     allDepartments: false,
     cashCorrection: false,
     requestDisqualifyUnchecked: false,
+    manualPayments: false,
+    taskBoardEmployeeFilter: false,
   };
 }
 
@@ -33,6 +37,8 @@ function toForm(row: RoleTabVisibility): FormState {
     allDepartments: row.all_departments,
     cashCorrection: row.cash_correction,
     requestDisqualifyUnchecked: row.request_disqualify_unchecked,
+    manualPayments: row.manual_payments,
+    taskBoardEmployeeFilter: row.task_board_employee_filter,
   };
 }
 
@@ -93,6 +99,8 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
         all_departments: form.allDepartments,
         cash_correction: form.cashCorrection,
         request_disqualify_unchecked: form.requestDisqualifyUnchecked,
+        manual_payments: form.manualPayments,
+        task_board_employee_filter: form.taskBoardEmployeeFilter,
       };
       if (editing === "new") {
         const created = await roleTabVisibilityApi.create(payload);
@@ -154,6 +162,8 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
             <th>Все подразделения</th>
             <th>Корректировка кассы</th>
             <th>Дисквалификация заявок без попыток</th>
+            <th>Ручная оплата ЗН</th>
+            <th>Сотрудник на доске задач</th>
           </tr>
         </thead>
         <tbody>
@@ -168,11 +178,13 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
               <td>{row.all_departments ? "Да" : "Нет"}</td>
               <td>{row.cash_correction ? "Да" : "Нет"}</td>
               <td>{row.request_disqualify_unchecked ? "Да" : "Нет"}</td>
+              <td>{row.manual_payments ? "Да" : "Нет"}</td>
+              <td>{row.task_board_employee_filter ? "Да" : "Нет"}</td>
             </tr>
           ))}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={5} className="admin-empty-row">
+              <td colSpan={7} className="admin-empty-row">
                 Для всех ролей действует видимость по умолчанию (все закладки)
               </td>
             </tr>
@@ -265,6 +277,32 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
             Пользователи этой роли могут дисквалифицировать заявку на ремонт, по которой ещё нет двух попыток
             связаться с клиентом. Без галки заявку можно дисквалифицировать только после двух попыток. У роли
             «Админ» это право есть всегда.
+          </p>
+
+          <label className="settings-checkbox">
+            <input
+              type="checkbox"
+              checked={form.manualPayments}
+              onChange={(e) => setForm((prev) => ({ ...prev, manualPayments: e.target.checked }))}
+            />
+            Ручная оплата ЗН
+          </label>
+          <p className="settings-description">
+            Пользователи этой роли видят на закладке «История оплат» заказ-наряда кнопку «Внести оплату» и могут
+            менять и удалять внесённые вручную оплаты. Каждое действие пишется в журнал.
+          </p>
+
+          <label className="settings-checkbox">
+            <input
+              type="checkbox"
+              checked={form.taskBoardEmployeeFilter}
+              onChange={(e) => setForm((prev) => ({ ...prev, taskBoardEmployeeFilter: e.target.checked }))}
+            />
+            Выбор сотрудника на доске задач
+          </label>
+          <p className="settings-description">
+            Пользователи этой роли могут выбирать сотрудника в фильтре доски задач CRM. Без галки в фильтре
+            всегда «Все», менять его нельзя.
           </p>
         </div>
 

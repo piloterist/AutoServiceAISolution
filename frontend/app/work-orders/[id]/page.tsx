@@ -6,7 +6,7 @@ import { RequestControlCard } from "@/components/RequestControlCard";
 import { WorkOrderComment } from "@/components/WorkOrderComment";
 import { WorkOrderLineTabs } from "@/components/WorkOrderLineTabs";
 import { ROLE_ADMIN } from "@/lib/auth";
-import { getWorkOrder } from "@/lib/backend-api";
+import { getWorkOrder, roleHasFlag } from "@/lib/backend-api";
 import { getCurrentUser } from "@/lib/session";
 
 // Must never be statically prerendered: if the backend happens to be
@@ -60,6 +60,8 @@ export default async function WorkOrderDetailPage({
       : "← К списку заказ-нарядов";
   const user = await getCurrentUser();
   const isAdmin = user?.role === ROLE_ADMIN;
+  // «Внести оплату» (право «Ручная оплата ЗН» из «Права доступа»); у заявок на ремонт оплат нет.
+  const canManualPayment = user ? await roleHasFlag(user.role, "manual_payments") : false;
 
   let workOrder;
   let error: string | null = null;
@@ -207,6 +209,8 @@ export default async function WorkOrderDetailPage({
 
           <div className="card">
             <WorkOrderLineTabs
+              workOrderId={workOrder.id}
+              canManualPayment={canManualPayment && workOrder.doc_type !== "repair_request"}
               labor={workOrder.labor}
               parts={workOrder.parts}
               statusHistory={workOrder.status_history}

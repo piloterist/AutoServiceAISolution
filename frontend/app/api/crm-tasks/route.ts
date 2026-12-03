@@ -2,7 +2,7 @@
 // и «На контроль» у звонка телефонии (цех обязателен).
 import { NextRequest, NextResponse } from "next/server";
 
-import { createCrmTask, getCrmTasks } from "@/lib/backend-api";
+import { createCrmTask, getCrmTasks, roleHasFlag } from "@/lib/backend-api";
 import { cashErrorResponse } from "@/lib/cash-errors";
 import { getCurrentUser } from "@/lib/session";
 
@@ -11,7 +11,9 @@ export async function GET(request: NextRequest) {
   if (!user) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   const params = request.nextUrl.searchParams;
   try {
-    return NextResponse.json(await getCrmTasks(params.get("workshop_id"), params.get("archived") === "1", params.get("employee_id")));
+    // Фильтр по сотруднику - право «Выбор сотрудника на доске задач»; без него всегда «Все».
+    const employeeId = (await roleHasFlag(user.role, "task_board_employee_filter")) ? params.get("employee_id") : null;
+    return NextResponse.json(await getCrmTasks(params.get("workshop_id"), params.get("archived") === "1", employeeId));
   } catch (err) {
     return cashErrorResponse(err);
   }

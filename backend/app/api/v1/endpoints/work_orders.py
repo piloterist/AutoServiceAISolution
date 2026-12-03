@@ -24,6 +24,7 @@ from app.schemas.work_order import (
     DepartmentSummaryResponse,
     InvoiceItem,
     LinkedWorkOrder,
+    ManualPaymentWrite,
     MonthlySummaryItem,
     MonthlySummaryResponse,
     PaymentEventItem,
@@ -46,12 +47,18 @@ from app.schemas.work_order import (
     WorkOrderListResponse,
     WorkOrderPartLineItem,
 )
-from app.services import budget_service, planner_service, request_control_service
+from app.services import (
+    budget_service,
+    manual_payments,
+    planner_service,
+    request_control_service,
+)
 from app.services.cockpit_service import _mapped_source_departments
 from app.services.internal_order_rules import is_physical_person
 from app.services.order_exclusion import (
     order_exclusion,
 )
+from app.services.role_permissions import FLAG_MANUAL_PAYMENTS, user_has_flag
 from app.services.settings_service import get_app_settings, revenue_excluded_repair_types
 from app.services.work_order_query_service import (
     delete_work_order,
@@ -489,6 +496,80 @@ def get_work_order_detail(work_order_id: UUID, db: Session = Depends(get_db)) ->
             PaymentEventItem.model_validate(row) for row in list_payment_events(db, work_order_id)
         ],
         invoices=[InvoiceItem.from_model(row) for row in list_invoices(db, work_order_id)],
+    )
+
+
+def _manual_payment_call(db: Session, who: tuple[UUID | None, str], action):
+    """Право «Ручная оплата ЗН» проверяется и здесь (по X-Actor-User-Id), не только в интерфейсе."""
+    user_id, name = who
+    if not user_has_flag(db, user_id, FLAG_MANUAL_PAYMENTS):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Нет права на ручную оплату")
+    try:
+        return action(user_id, name)
+    except manual_payments.ManualPaymentError as exc:
+        raise HTTPException(exc.status, detail=str(exc)) from exc
+
+
+@router.post("/work-orders/{work_order_id}/payments", response_model=PaymentEventItem)
+def create_manual_payment(
+    work_order_id: UUID,
+    payload: ManualPaymentWrite,
+    who: tuple[UUID | None, str] = Depends(actor),
+    db: Session = Depends(get_db),
+) -> PaymentEventItem:
+    """«Внести оплату» - строка в истории оплат; дата и время - момент создания."""
+    event = _manual_payment_call(
+        db,
+        who,
+        lambda uid, name: manual_payments.create_payment(
+            db,
+            work_order_id,
+            amount=payload.amount,
+            comment=payload.comment,
+            actor_user_id=uid,
+            actor_name=name,
+        ),
+    )
+    return PaymentEventItem.model_validate(event)
+
+
+@router.put("/work-orders/{work_order_id}/payments/{event_id}", response_model=PaymentEventItem)
+def update_manual_payment(
+    work_order_id: UUID,
+    event_id: UUID,
+    payload: ManualPaymentWrite,
+    who: tuple[UUID | None, str] = Depends(actor),
+    db: Session = Depends(get_db),
+) -> PaymentEventItem:
+    event = _manual_payment_call(
+        db,
+        who,
+        lambda uid, name: manual_payments.update_payment(
+            db,
+            work_order_id,
+            event_id,
+            amount=payload.amount,
+            comment=payload.comment,
+            actor_user_id=uid,
+            actor_name=name,
+        ),
+    )
+    return PaymentEventItem.model_validate(event)
+
+
+@router.delete("/work-orders/{work_order_id}/payments/{event_id}", status_code=204)
+def delete_manual_payment(
+    work_order_id: UUID,
+    event_id: UUID,
+    who: tuple[UUID | None, str] = Depends(actor),
+    db: Session = Depends(get_db),
+) -> None:
+    _manual_payment_call(
+        db,
+        who,
+        lambda uid, name: manual_payments.delete_payment(
+            db, work_order_id, event_id, actor_user_id=uid, actor_name=name
+        ),
     )
 
 

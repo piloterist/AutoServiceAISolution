@@ -62,6 +62,7 @@ export function TaskBoard({
   initialWorkshopId,
   employees,
   initialEmployeeId,
+  employeeFilterLocked = false,
   slesarkaStatuses,
   fivesystemsApiEnabled,
   highlightId = null,
@@ -74,6 +75,8 @@ export function TaskBoard({
   employees: Employee[];
   /** The user's own employee; null ("Все") for Админ / Управляющий. */
   initialEmployeeId?: string | null;
+  /** Нет права «Выбор сотрудника на доске задач»: в фильтре всегда «Все», менять нельзя. */
+  employeeFilterLocked?: boolean;
   /** For the planner's record form opened by dragging a card to «Записан на осмотр». */
   slesarkaStatuses: SlesarkaStatus[];
   fivesystemsApiEnabled: boolean;
@@ -318,8 +321,10 @@ export function TaskBoard({
         <label className="task-board-filter">
           Сотрудник
           <select
-            value={employeeId}
+            value={employeeFilterLocked ? ALL_WORKSHOPS : employeeId}
             onChange={(event) => setEmployeeId(event.target.value)}
+            disabled={employeeFilterLocked}
+            title={employeeFilterLocked ? "Выбор сотрудника недоступен для вашей роли" : undefined}
             aria-label="Фильтр по сотруднику"
           >
             <option value={ALL_WORKSHOPS}>Все</option>

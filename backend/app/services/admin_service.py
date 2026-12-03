@@ -387,6 +387,8 @@ def create_role_tab_visibility(
     all_departments: bool = False,
     cash_correction: bool = False,
     request_disqualify_unchecked: bool = False,
+    manual_payments: bool = False,
+    task_board_employee_filter: bool = False,
 ) -> RoleTabVisibility:
     row = RoleTabVisibility(
         role=role,
@@ -394,6 +396,8 @@ def create_role_tab_visibility(
         all_departments=all_departments,
         cash_correction=cash_correction,
         request_disqualify_unchecked=request_disqualify_unchecked,
+        manual_payments=manual_payments,
+        task_board_employee_filter=task_board_employee_filter,
     )
     db.add(row)
     db.commit()
@@ -410,6 +414,8 @@ def update_role_tab_visibility(
     all_departments: bool = False,
     cash_correction: bool = False,
     request_disqualify_unchecked: bool = False,
+    manual_payments: bool = False,
+    task_board_employee_filter: bool = False,
 ) -> RoleTabVisibility | None:
     row = db.get(RoleTabVisibility, row_id)
     if row is None:
@@ -419,6 +425,8 @@ def update_role_tab_visibility(
     row.all_departments = all_departments
     row.cash_correction = cash_correction
     row.request_disqualify_unchecked = request_disqualify_unchecked
+    row.manual_payments = manual_payments
+    row.task_board_employee_filter = task_board_employee_filter
     db.commit()
     db.refresh(row)
     return row

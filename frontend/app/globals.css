@@ -8753,6 +8753,16 @@ a.task-detail-navbtn:hover {
 }
 
 /* «Фиктивный» платёж в истории оплат (дубль, не учитывается в суммах). */
+.payments-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.5rem;
+}
+
+.data-table--payments tr.payment-manual:hover td {
+  background: var(--surface-2, rgba(127, 127, 127, 0.1));
+}
+
 .data-table--payments tr.payment-fictitious td {
   color: #c62828;
   background: rgba(198, 40, 40, 0.08);

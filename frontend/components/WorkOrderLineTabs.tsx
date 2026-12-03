@@ -1,7 +1,9 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { ManualPaymentDialog } from "@/components/ManualPaymentDialog";
 import type {
   InvoiceItem,
   PaymentEventItem,
@@ -109,12 +111,17 @@ function formatPercent(value: string | null): string {
 type Tab = "labor" | "parts" | "history" | "payments" | "invoices";
 
 export function WorkOrderLineTabs({
+  workOrderId,
+  canManualPayment = false,
   labor,
   parts,
   statusHistory,
   paymentEvents,
   invoices,
 }: {
+  workOrderId: string;
+  /** Право «Ручная оплата ЗН»: кнопка «Внести оплату» и правка ручных строк. */
+  canManualPayment?: boolean;
   labor: WorkOrderLaborLineItem[];
   parts: WorkOrderPartLineItem[];
   statusHistory: StatusHistoryItem[];
@@ -129,6 +136,9 @@ export function WorkOrderLineTabs({
 }) {
   const [tab, setTab] = useState<Tab>("labor");
   const now = Date.now();
+  const router = useRouter();
+  // Окно «Внести оплату»: null - закрыто, "new" - новая, иначе правка ручной строки.
+  const [paymentDialog, setPaymentDialog] = useState<"new" | PaymentEventItem | null>(null);
 
   return (
     <div>
@@ -327,6 +337,13 @@ export function WorkOrderLineTabs({
 
       {tab === "payments" && (
         <div className="table-wrap">
+          {canManualPayment && (
+            <div className="payments-toolbar">
+              <button type="button" className="admin-btn admin-btn-primary" onClick={() => setPaymentDialog("new")}>
+                Внести оплату
+              </button>
+            </div>
+          )}
           <table className="data-table data-table--payments">
             <thead>
               <tr>
@@ -336,22 +353,37 @@ export function WorkOrderLineTabs({
               </tr>
             </thead>
             <tbody>
-              {paymentEvents.map((entry, index) => (
-                <tr
-                  key={index}
-                  className={entry.is_fictitious ? "payment-fictitious" : undefined}
-                  title={entry.is_fictitious ? "Дубль платежа - не учитывается в сумме и проценте оплаты" : undefined}
-                >
-                  <td>{formatDateTime(entry.paid_at)}</td>
-                  <td className="num">{formatMoney(entry.amount)}</td>
-                  <td>
-                    {[entry.source_document_type, entry.source_document_number]
-                      .filter(Boolean)
-                      .join(" ") || "—"}
-                    {entry.is_fictitious && " · Фиктивный"}
-                  </td>
-                </tr>
-              ))}
+              {paymentEvents.map((entry, index) => {
+                const editable = canManualPayment && entry.is_manual;
+                return (
+                  <tr
+                    key={index}
+                    className={
+                      [entry.is_fictitious ? "payment-fictitious" : "", editable ? "payment-manual" : ""]
+                        .filter(Boolean)
+                        .join(" ") || undefined
+                    }
+                    title={
+                      entry.is_fictitious
+                        ? "Дубль платежа - не учитывается в сумме и проценте оплаты"
+                        : editable
+                          ? "Нажмите, чтобы изменить или удалить оплату"
+                          : undefined
+                    }
+                    onClick={editable ? () => setPaymentDialog(entry) : undefined}
+                    style={editable ? { cursor: "pointer" } : undefined}
+                  >
+                    <td>{formatDateTime(entry.paid_at)}</td>
+                    <td className="num">{formatMoney(entry.amount)}</td>
+                    <td>
+                      {entry.is_manual
+                        ? `${entry.comment ?? ""}${entry.created_by_name ? ` — ${entry.created_by_name}` : ""}`
+                        : [entry.source_document_type, entry.source_document_number].filter(Boolean).join(" ") || "—"}
+                      {entry.is_fictitious && " · Фиктивный"}
+                    </td>
+                  </tr>
+                );
+              })}
               {paymentEvents.length === 0 && (
                 <tr>
                   <td colSpan={3} className="table-empty">
@@ -362,6 +394,15 @@ export function WorkOrderLineTabs({
             </tbody>
           </table>
         </div>
+      )}
+
+      {paymentDialog && (
+        <ManualPaymentDialog
+          workOrderId={workOrderId}
+          entry={paymentDialog === "new" ? null : paymentDialog}
+          onClose={() => setPaymentDialog(null)}
+          onChanged={() => router.refresh()}
+        />
       )}
 
       {tab === "invoices" && (

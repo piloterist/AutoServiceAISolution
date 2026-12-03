@@ -60,6 +60,15 @@ class WorkOrderPaymentEvent(Base):
     is_fictitious: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # «Внести оплату» (product ask, 2026-12-03): a payment entered by hand. Never touched
+    # by the 1C import (source_document_id is "manual:<uuid>"), can be edited/deleted by the roles
+    # with the "Ручная оплата ЗН" right; the comment stands in the «Документ» column.
+    is_manual: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    comment: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_by_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return (

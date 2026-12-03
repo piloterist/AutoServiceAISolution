@@ -16,6 +16,7 @@ const ENTITY_TYPE_LABELS: Record<string, string> = {
   body_car_stage: "Этап работ",
   cash_entry: "Запись кассы",
   crm_task: "Задача CRM",
+  work_order_payment: "Оплата заказ-наряда (ручная)",
 };
 
 // Backend field names, not something a non-technical user should ever see
@@ -46,6 +47,7 @@ const FIELD_LABELS: Record<string, string> = {
   kind: "Раздел",
   entry_date: "Дата",
   amount: "Сумма",
+  paid_at: "Дата оплаты",
   comment: "Комментарий",
   work_order_number: "Заказ-наряд",
   // Задачи CRM

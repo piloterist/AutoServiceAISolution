@@ -7,6 +7,7 @@ import {
   getLeads,
   getOrgUsers,
   getSlesarkaStatuses,
+  roleHasFlag,
   getSourceSummary,
   getWorkshops,
 } from "@/lib/backend-api";
@@ -37,7 +38,8 @@ type SearchParams = {
   employee?: string;
 };
 
-// The board opens on "Все" for these roles; everyone else sees their own cards first.
+// The board opens on "Все" for these roles; other roles that may pick an employee see their own
+// cards first. Roles without the "Выбор сотрудника на доске задач" right always have "Все", locked.
 const SEES_EVERYONE_ROLES = ["Админ", "Управляющий"];
 
 export default async function TelephonyPage({
@@ -87,8 +89,11 @@ export default async function TelephonyPage({
   } catch {
     fivesystemsApiEnabled = false;
   }
+  const canPickBoardEmployee = user ? await roleHasFlag(user.role, "task_board_employee_filter") : false;
   const boardEmployeeId =
-    params.employee === "all" || !user || SEES_EVERYONE_ROLES.includes(user.role) ? null : currentEmployeeId;
+    !canPickBoardEmployee || params.employee === "all" || !user || SEES_EVERYONE_ROLES.includes(user.role)
+      ? null
+      : currentEmployeeId;
   try {
     initialSummary = await getSourceSummary();
   } catch (err) {
@@ -119,6 +124,7 @@ export default async function TelephonyPage({
           employees={employees}
           currentEmployeeId={currentEmployeeId}
           boardEmployeeId={boardEmployeeId}
+          canPickBoardEmployee={canPickBoardEmployee}
           slesarkaStatuses={slesarkaStatuses}
           fivesystemsApiEnabled={fivesystemsApiEnabled}
           initialTab={

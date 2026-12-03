@@ -205,6 +205,8 @@ class RoleTabVisibilityOut(BaseModel):
     all_departments: bool
     cash_correction: bool
     request_disqualify_unchecked: bool
+    manual_payments: bool
+    task_board_employee_filter: bool
 
     model_config = {"from_attributes": True}
 
@@ -219,6 +221,10 @@ class RoleTabVisibilityWrite(BaseModel):
     # "Дисквалификация заявок без попыток": may disqualify a repair request that has fewer
     # than two counted attempts (see services/request_control_service.py).
     request_disqualify_unchecked: bool = False
+    # "Ручная оплата ЗН": may add/change/delete a payment by hand on the work order card.
+    manual_payments: bool = False
+    # "Выбор сотрудника на доске задач": may change the board's employee filter (others: «Все»).
+    task_board_employee_filter: bool = False
 
     def validate_choices(self) -> None:
         if self.role not in ROLES:

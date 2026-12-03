@@ -64,6 +64,15 @@ class RoleTabVisibility(Base):
     request_disqualify_unchecked: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # "Ручная оплата ЗН" (product ask, 2026-12-03): may add / change / delete a payment by hand on
+    # the work order card's «История оплат» tab. Админ may always.
+    manual_payments: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    # "Выбор сотрудника на доске задач" (product ask, 2026-12-03): others have «Все» locked.
+    task_board_employee_filter: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

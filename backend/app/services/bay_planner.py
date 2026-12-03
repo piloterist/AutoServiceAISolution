@@ -263,11 +263,28 @@ def _actual_start(db: Session, job: WorkshopJob, arrived: datetime) -> tuple[tim
     return _at(start), _at(end)
 
 
-def _start_job(db: Session, job: WorkshopJob, event: BayEvent, actor: str = ACTOR_NAME) -> None:
+def _post_to_move_to(db: Session, workshop: Workshop, bay: Bay) -> int | None:
+    """Видеоконтроль включён (галка «Контролировать посты»): найденная запись переносится на пост
+    камеры. Выключен - запись остаётся на своём посту, и None."""
+    if not get_app_settings(db).control_posts_enabled:
+        return None
+    return bay.sort_order if 1 <= bay.sort_order <= workshop.posts_count else None
+
+
+def _start_job(
+    db: Session,
+    job: WorkshopJob,
+    event: BayEvent,
+    actor: str = ACTOR_NAME,
+    *,
+    move_to_post: int | None = None,
+) -> None:
     before = _snapshot(job)
     status = _status(db, STATUS_IN_WORK)
     if status:
         job.status_id = status.id
+    if move_to_post is not None and job.post_number != move_to_post:
+        job.post_number = move_to_post  # машина у камеры этого поста - запись переезжает
     # Начало записи - фактический заезд (2026-11-20: заезд в 09:48, запись с 10:00; Audi ждали в
     # 10:30, приехала в 10:35).
     actual = _actual_start(db, job, event.occurred_at.astimezone(SHOP_TZ))
@@ -322,17 +339,13 @@ def on_entry(db: Session, event: BayEvent) -> None:
     workshop = db.get(Workshop, bay.workshop_id)
     if workshop is not None and workshop.workshop_type == WORKSHOP_TYPE_MECHANICAL:
         moment = event.occurred_at.astimezone(SHOP_TZ)
-        track_posts = get_app_settings(db).control_posts_enabled
+        # Запись ищется на любом посту цеха. Галка «Контролировать посты» выключена - она
+        # начинается там, где создана; включена - переезжает на пост камеры.
         job = _find_planned_job(
-            db,
-            workshop,
-            bay.sort_order,
-            moment,
-            plate_prefix(event.plate),
-            any_post=not track_posts,
+            db, workshop, bay.sort_order, moment, plate_prefix(event.plate), any_post=True
         )
         if job is not None:
-            _start_job(db, job, event)  # запись начинается на своём посту, не переезжает
+            _start_job(db, job, event, move_to_post=_post_to_move_to(db, workshop, bay))
         elif event.ocr_confidence is not None and event.ocr_confidence < MIN_CONFIDENCE_FOR_NEW_JOB:
             # Номер, скорее всего, прочитан неверно: записи на несуществующую машину не плодим.
             event.note = (
@@ -476,17 +489,11 @@ def _roll_over_open_jobs(db: Session, now: datetime) -> int:
         entry = db.get(BayEvent, interval.entry_event_id)
         if entry is None:
             continue
-        track_posts = get_app_settings(db).control_posts_enabled
         job = _find_planned_job(
-            db,
-            workshop,
-            bay.sort_order,
-            local,
-            plate_prefix(interval.plate),
-            any_post=not track_posts,
+            db, workshop, bay.sort_order, local, plate_prefix(interval.plate), any_post=True
         )
         if job is not None:
-            _start_job(db, job, entry)
+            _start_job(db, job, entry, move_to_post=_post_to_move_to(db, workshop, bay))
         else:
             job = _create_job(db, workshop, bay.sort_order, local, entry, from_day_start=True)
         if job is None:
@@ -661,7 +668,7 @@ def correct_plate(
             bay.sort_order,
             entry.occurred_at.astimezone(SHOP_TZ),
             new_prefix,
-            any_post=not get_app_settings(db).control_posts_enabled,
+            any_post=True,
         )
         if planned is not None and (job is None or planned.id != job.id):
             if job is not None:
@@ -676,7 +683,9 @@ def correct_plate(
                 if made_by_camera and cancelled is not None:
                     job.status_id = cancelled.id
                 _log(db, job, before, actor=who)
-            _start_job(db, planned, entry, actor=who)
+            _start_job(
+                db, planned, entry, actor=who, move_to_post=_post_to_move_to(db, workshop, bay)
+            )
             interval.workshop_job_id = planned.id
             db.flush()
             if exit_event is not None:

@@ -182,7 +182,7 @@ def test_with_posts_not_controlled_the_plan_is_found_on_any_post_and_started_the
     assert len(_jobs(db_session, workshop)) == 1  # на посту камеры ничего не создано
 
 
-def test_other_post_or_other_plate_is_not_matched_when_posts_are_controlled(
+def test_with_posts_controlled_the_plan_found_on_another_post_moves_to_the_camera_post(
     client, auth_headers, db_session, workshop, statuses, bay_id
 ) -> None:
     _control_posts(db_session, True)
@@ -190,13 +190,29 @@ def test_other_post_or_other_plate_is_not_matched_when_posts_are_controlled(
     other_post = _job(
         db_session, workshop, statuses["Запись"], time(10), time(11), "А612СМ", post=1, order=order
     )
-    other_plate = _job(db_session, workshop, statuses["Запись"], time(10), time(11), "В999ВВ")
 
     _event(client, auth_headers, bay_id, "entry_confirmed", "А612СМ777", moment(10, 5))
 
     db_session.expire_all()
-    assert db_session.get(WorkshopJob, other_post.id).status_id == statuses["Запись"].id
-    assert db_session.get(WorkshopJob, other_plate.id).status_id == statuses["Запись"].id
+    job = db_session.get(WorkshopJob, other_post.id)
+    assert (job.post_number, job.status_id) == (2, statuses["В работе"].id)  # переехала на пост 2
+    assert len(_jobs(db_session, workshop)) == 1  # новую не создавали
+
+
+def test_with_posts_controlled_other_plate_is_not_matched_and_a_job_is_created_on_the_camera_post(
+    client, auth_headers, db_session, workshop, statuses, bay_id
+) -> None:
+    _control_posts(db_session, True)
+    _order(db_session)
+    other_plate = _job(
+        db_session, workshop, statuses["Запись"], time(10), time(11), "В999ВВ", post=1
+    )
+
+    _event(client, auth_headers, bay_id, "entry_confirmed", "А612СМ777", moment(10, 5))
+
+    db_session.expire_all()
+    other = db_session.get(WorkshopJob, other_plate.id)
+    assert (other.post_number, other.status_id) == (1, statuses["Запись"].id)
     created = [
         j for j in _jobs(db_session, workshop) if j.post_number == 2 and j.plate == "А612СМ777"
     ]

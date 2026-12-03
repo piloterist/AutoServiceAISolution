@@ -272,6 +272,7 @@ export type PaymentHistoryItem = {
 };
 
 export type PaymentEventItem = {
+  id: string;
   // The real 1C payment date - not when we happened to import/observe it.
   paid_at: string;
   amount: string;
@@ -279,6 +280,11 @@ export type PaymentEventItem = {
   source_document_number: string | null;
   // A duplicate line of the same payment - not counted anywhere, shown in red.
   is_fictitious: boolean;
+  // Внесена руками на карточке («Внести оплату»): комментарий вместо документа, кто создал;
+  // только такие строки можно изменить или удалить.
+  is_manual: boolean;
+  comment: string | null;
+  created_by_name: string | null;
 };
 
 // Счёт на оплату linked to this work order - see backend
@@ -1062,6 +1068,10 @@ export type RoleTabVisibility = {
   // "Дисквалификация заявок без попыток": may disqualify a repair request that has fewer than
   // two counted attempts to reach the client.
   request_disqualify_unchecked: boolean;
+  // "Ручная оплата ЗН": may add / change / delete a payment by hand on the work order card.
+  manual_payments: boolean;
+  // "Выбор сотрудника на доске задач": may change the board's employee filter (others: «Все»).
+  task_board_employee_filter: boolean;
 };
 
 export type RoleTabVisibilityWrite = {
@@ -1070,7 +1080,58 @@ export type RoleTabVisibilityWrite = {
   all_departments: boolean;
   cash_correction: boolean;
   request_disqualify_unchecked: boolean;
+  manual_payments: boolean;
+  task_board_employee_filter: boolean;
 };
+
+/** Право роли из «Права доступа» (галка действует и для Админа). Роль без строки - право по
+ * умолчанию только у Админа и Управляющего; сбой чтения - нет. */
+export async function roleHasFlag(
+  role: string,
+  flag: "manual_payments" | "task_board_employee_filter",
+): Promise<boolean> {
+  try {
+    const row = (await getRoleTabVisibility()).find((r) => r.role === role);
+    return row ? row[flag] : role === "Админ" || role === "Управляющий";
+  } catch {
+    return false;
+  }
+}
+
+export type ManualPaymentWrite = { amount: number | null; comment: string };
+
+export function createManualPayment(
+  workOrderId: string,
+  payload: ManualPaymentWrite,
+  actor: { id: string; fullName: string },
+): Promise<PaymentEventItem> {
+  return backendPost<PaymentEventItem>(
+    `/api/v1/work-orders/${workOrderId}/payments`,
+    payload,
+    actorHeaders(actor),
+  );
+}
+
+export function updateManualPayment(
+  workOrderId: string,
+  eventId: string,
+  payload: ManualPaymentWrite,
+  actor: { id: string; fullName: string },
+): Promise<PaymentEventItem> {
+  return backendPut<PaymentEventItem>(
+    `/api/v1/work-orders/${workOrderId}/payments/${eventId}`,
+    payload,
+    actorHeaders(actor),
+  );
+}
+
+export function deleteManualPayment(
+  workOrderId: string,
+  eventId: string,
+  actor: { id: string; fullName: string },
+): Promise<void> {
+  return backendDelete(`/api/v1/work-orders/${workOrderId}/payments/${eventId}`, actorHeaders(actor));
+}
 
 export function getRoleTabVisibility(): Promise<RoleTabVisibility[]> {
   return backendGet<RoleTabVisibility[]>("/api/v1/settings/role-tab-visibility");

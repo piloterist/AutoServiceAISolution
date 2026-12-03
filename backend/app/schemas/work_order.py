@@ -256,14 +256,27 @@ class PaymentHistoryItem(BaseModel):
 class PaymentEventItem(BaseModel):
     """A real, dated payment - see models/work_order_payment_event.py."""
 
+    id: UUID
     paid_at: datetime
     amount: Decimal
     source_document_type: str | None
     source_document_number: str | None
     # A duplicate line (see services/payment_duplicates.py): not counted anywhere.
     is_fictitious: bool = False
+    # Entered by hand on the card (services/manual_payments.py): `comment` replaces the document,
+    # `created_by_name` is who made the line; only such lines can be edited or deleted.
+    is_manual: bool = False
+    comment: str | None = None
+    created_by_name: str | None = None
 
     model_config = {"from_attributes": True}
+
+
+class ManualPaymentWrite(BaseModel):
+    """«Внести оплату»: сумма и комментарий обязательны (проверяет services/manual_payments.py)."""
+
+    amount: Decimal | None = None
+    comment: str | None = None
 
 
 class InvoiceItem(BaseModel):

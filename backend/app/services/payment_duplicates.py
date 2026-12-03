@@ -46,8 +46,11 @@ def mark_duplicate_payments(
 ) -> int:
     """Recomputes is_fictitious for the given orders (all when None); returns how many payment
     lines changed their mark. Does not commit - the caller does (the import commits per chunk)."""
-    query = select(WorkOrderPaymentEvent, WorkOrder.amount).join(
-        WorkOrder, WorkOrder.id == WorkOrderPaymentEvent.work_order_id
+    # Ручные оплаты (is_manual) в проверку дублей не входят: это не повторные строки 1С.
+    query = (
+        select(WorkOrderPaymentEvent, WorkOrder.amount)
+        .join(WorkOrder, WorkOrder.id == WorkOrderPaymentEvent.work_order_id)
+        .where(WorkOrderPaymentEvent.is_manual.is_(False))
     )
     if work_order_ids is not None:
         ids = list(work_order_ids)

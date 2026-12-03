@@ -36,6 +36,7 @@ export function TelephonyTabs({
   employees,
   currentEmployeeId,
   boardEmployeeId,
+  canPickBoardEmployee = true,
   slesarkaStatuses,
   fivesystemsApiEnabled,
   initialTab = "board",
@@ -60,6 +61,8 @@ export function TelephonyTabs({
   currentEmployeeId: string | null;
   /** The board opens on this employee - the user's own, but "Все" (null) for Админ / Управляющий. */
   boardEmployeeId?: string | null;
+  /** Право «Выбор сотрудника на доске задач»: без него фильтр «Сотрудник» закреплён на «Все». */
+  canPickBoardEmployee?: boolean;
   /** The planner record form opened from the board (drag to «Записан на осмотр»). */
   slesarkaStatuses: SlesarkaStatus[];
   fivesystemsApiEnabled: boolean;
@@ -151,6 +154,7 @@ export function TelephonyTabs({
           initialWorkshopId={boardWorkshopId}
           employees={employees}
           initialEmployeeId={boardEmployeeId}
+          employeeFilterLocked={!canPickBoardEmployee}
           slesarkaStatuses={slesarkaStatuses}
           fivesystemsApiEnabled={fivesystemsApiEnabled}
           active={tab === "board"}
