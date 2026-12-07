@@ -7068,6 +7068,9 @@ main:has(.cockpit-page) {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
   gap: 12px;
 }
+.bays-grid > .bay-tile {
+  margin-top: 0; /* иначе .card + .card сдвигает все карточки, кроме первой */
+}
 .bay-tile {
   display: flex;
   flex-direction: column;
