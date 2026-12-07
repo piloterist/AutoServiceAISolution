@@ -477,6 +477,25 @@ def _cancel_false_exit(db: Session, event: BayEvent) -> None:
 # ---- выезд ------------------------------------------------------------------
 
 
+def _finish_job(db: Session, job: WorkshopJob, left_at: datetime) -> None:
+    """Запись плана заканчивается, когда машина уехала: «Готова», конец - минута выезда."""
+    done = _status(db, STATUS_DONE)
+    if done is None or job.status_id == done.id:
+        return
+    before = _snapshot(job)
+    job.status_id = done.id
+    # Запись заканчивается, когда машина уехала (с точностью до минуты, как и начало при
+    # раннем заезде), а не в запланированное время: иначе на доске блок тянется дальше выезда
+    # (2026-11-20: выезд в 10:33, запись до 12:30). Короткий заезд (лампочку заменить) - тоже
+    # запись, но не короче минуты. Старые значения остаются в журнале планировщика.
+    left_at = left_at.astimezone(SHOP_TZ)
+    if job.job_date == left_at.date():
+        new_end = max(_minutes(left_at.time()), _minutes(job.start_time) + 1)
+        if new_end < _minutes(job.end_time):
+            job.end_time = _at(new_end)
+    _log(db, job, before)
+
+
 def on_exit(db: Session, event: BayEvent) -> None:
     interval = db.scalars(
         select(BayOccupancy).where(BayOccupancy.exit_event_id == event.id)
@@ -484,21 +503,31 @@ def on_exit(db: Session, event: BayEvent) -> None:
     if interval is None or interval.workshop_job_id is None:
         return
     job = db.get(WorkshopJob, interval.workshop_job_id)
-    done = _status(db, STATUS_DONE)
-    if job is not None and done is not None and job.status_id != done.id:
-        before = _snapshot(job)
-        job.status_id = done.id
-        # Запись заканчивается, когда машина уехала (с точностью до минуты, как и начало при
-        # раннем заезде), а не в запланированное время: иначе на доске блок тянется дальше выезда
-        # (2026-11-20: выезд в 10:33, запись до 12:30). Короткий заезд (лампочку заменить) - тоже
-        # запись, но не короче минуты. Старые значения остаются в журнале планировщика.
-        left_at = event.occurred_at.astimezone(SHOP_TZ)
-        if job.job_date == left_at.date():
-            new_end = max(_minutes(left_at.time()), _minutes(job.start_time) + 1)
-            if new_end < _minutes(job.end_time):
-                job.end_time = _at(new_end)
-        _log(db, job, before)
+    if job is not None:
+        _finish_job(db, job, event.occurred_at)
     db.commit()
+
+
+def close_plateless_stay(db: Session, bay_id: uuid.UUID, moment: datetime) -> bool:
+    """В боксе открыт заезд машины БЕЗ номера (узел её не видит и выезда не пришлёт), а пришёл
+    уверенный въезд другой машины: старая очевидно уехала. Закрываем её заезд временем нового
+    въезда, запись плана - «Готова». Заезды с номером не трогаем: там выезд присылает узел, а
+    второй въезд при открытом заезде - повод для проверки (bay_service._open_interval)."""
+    interval = db.scalars(
+        select(BayOccupancy)
+        .where(BayOccupancy.bay_id == bay_id, BayOccupancy.ended_at.is_(None))
+        .order_by(BayOccupancy.started_at.desc())
+        .limit(1)
+    ).first()
+    if interval is None or interval.plate is not None:
+        return False
+    interval.ended_at = max(moment, interval.started_at)
+    job = db.get(WorkshopJob, interval.workshop_job_id) if interval.workshop_job_id else None
+    if job is not None:
+        _finish_job(db, job, interval.ended_at)
+    logger.info("bay_plateless_stay_closed_by_new_entry", bay_id=str(bay_id))
+    db.commit()
+    return True
 
 
 # ---- периодическая работа (раз в минуту) -------------------------------------

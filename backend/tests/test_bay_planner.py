@@ -1319,3 +1319,66 @@ def test_correcting_the_plate_looks_the_work_order_up_again(
     [job] = _jobs(db_session, workshop)
     assert job.work_order_id == order.id
     assert db_session.scalars(select(BayIssue).where(BayIssue.resolved_at.is_(None))).all() == []
+
+
+# ---- заезд без номера закрывается въездом следующей машины (2026-12-07, бокс 1) ----------
+
+
+def _manual_plateless_entry(client, headers, bay, at):
+    body = {
+        "event_type": "entry_confirmed",
+        "plate": None,
+        "source": "manual",
+        "occurred_at": at.isoformat(),
+        "note": "машина без номера (отмечено вручную)",
+    }
+    response = client.post(f"/api/v1/bays/{bay}/events", json=body, headers=headers)
+    assert response.status_code == 201, response.text
+
+
+def test_a_confident_entry_closes_the_open_stay_of_a_car_without_plates(
+    client, auth_headers, db_session, workshop, statuses, bay_id
+) -> None:
+    _manual_plateless_entry(client, auth_headers, bay_id, moment(10, 0))
+
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "К555ММ77", 0.95, moment(11, 30)
+    )
+
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert [s.plate for s in stays] == [None, "К555ММ77"]
+    assert stays[0].ended_at == moment(11, 30) and stays[1].ended_at is None
+    first, second = _jobs(db_session, workshop)
+    assert first.status_id == statuses["Готова"].id
+    assert second.status_id == statuses["В работе"].id
+
+
+def test_an_unsure_read_does_not_close_the_stay_of_a_car_without_plates(
+    client, auth_headers, db_session, workshop, statuses, bay_id
+) -> None:
+    _manual_plateless_entry(client, auth_headers, bay_id, moment(10, 0))
+
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "К555ММ77", 0.5, moment(11, 30)
+    )
+
+    db_session.expire_all()
+    [stay] = db_session.scalars(select(BayOccupancy)).all()
+    assert stay.plate is None and stay.ended_at is None
+
+
+def test_a_second_entry_over_a_stay_with_a_plate_still_goes_to_review(
+    client, auth_headers, db_session, workshop, statuses, bay_id
+) -> None:
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "А612СМ777", 0.95, moment(10, 0)
+    )
+
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "К555ММ77", 0.95, moment(11, 30)
+    )
+
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy)).all()
+    assert len(stays) == 2 and all(s.ended_at is None for s in stays)  # как раньше

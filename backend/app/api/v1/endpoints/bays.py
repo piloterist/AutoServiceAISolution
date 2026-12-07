@@ -6,7 +6,7 @@
 """
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Literal
 from urllib.parse import unquote
 
@@ -431,6 +431,17 @@ def create_bay_event(
         except bay_service.InvalidEvent as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
         return BayEventOut(**bay_service.event_out(event))
+    if (
+        payload.event_type == EVENT_ENTRY_CONFIRMED
+        and payload.source == "auto"
+        and payload.plate
+        and (
+            payload.ocr_confidence is None
+            or float(payload.ocr_confidence) >= bay_service.OCCUPIED_NOISE_CONFIDENCE
+        )
+    ):
+        # Новая машина с уверенным номером, а в боксе висит заезд машины без номера: она уехала.
+        bay_planner.close_plateless_stay(db, bay_id, payload.occurred_at or datetime.now(UTC))
     try:
         event = bay_service.record_event(
             db,
