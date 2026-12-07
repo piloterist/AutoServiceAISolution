@@ -849,6 +849,27 @@ def test_the_same_car_returning_the_same_day_continues_its_stay_however_long_the
     assert len(jobs) == 1 and jobs[0].status_id == statuses["В работе"].id
 
 
+def test_the_same_plate_with_a_second_work_order_the_same_day_is_still_the_same_stay(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    # 2026-12-07: в 11:02 номер нашёл один ЗН, к 12:53 завели второй, и заезды не склеились.
+    _order(db_session, "ЗН-А", "Skoda № О942ТВ777 VIN A")
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "О942ТВ777", 0.83, moment(11, 0)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "exit_confirmed", "О942ТВ777", 0.83, moment(11, 9)
+    )
+    _order(db_session, "ЗН-Б", "Skoda № О942ТВ777 VIN A")
+    event = _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "О942ТВ777", 0.85, moment(12, 53)
+    )
+    assert "не учтён" in event["note"]
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).where(BayOccupancy.plate == "О942ТВ777")).all()
+    assert len(stays) == 1 and stays[0].ended_at is None
+
+
 def test_a_confident_other_car_between_two_entries_makes_the_second_a_new_stay(
     client, auth_headers, bay_id, workshop, statuses, db_session
 ) -> None:

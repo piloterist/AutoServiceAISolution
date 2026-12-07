@@ -509,6 +509,12 @@ def same_car_interval(db: Session, event: BayEvent) -> BayOccupancy | None:
     def same_car(interval: BayOccupancy) -> bool:
         entry = db.get(BayEvent, interval.entry_event_id)
         order_id = entry.work_order_id if entry is not None else None
+        # Номер одинаков целиком (первые 6 знаков) - это та же машина, даже если за день у неё
+        # завели второй заказ-наряд (2026-12-07: СЦН0003137 в 11:02, СЦН0003201 в 12:53, номер
+        # О942ТВ777 тот же, и заезды не склеились). Заказ-наряд решает, только когда номера
+        # различаются.
+        if interval.plate and event.plate and interval.plate[:6] == event.plate[:6]:
+            return True
         if event.work_order_id is not None and order_id is not None:
             return order_id == event.work_order_id  # у обоих известен заказ-наряд: он и решает
         return plates_match(interval.plate, event.plate, SAME_DAY_PLATE_MATCH_MIN)
