@@ -26,6 +26,7 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models.bay import (
     EVENT_EXIT_CONFIRMED,
     ISSUE_NO_WORK_ORDER,
@@ -57,6 +58,7 @@ from app.services.bay_service import (
     plate_from_description,
     same_car_interval,
 )
+from app.services.fivesystems_client import lookup_work_order_by_plate
 from app.services.planner_service import _JOB_LOGGED_FIELDS, ENTITY_WORKSHOP_JOB, _jsonable
 from app.services.settings_service import get_app_settings
 
@@ -294,6 +296,68 @@ def _start_job(
     if event.work_order_id and job.work_order_id is None:
         _fill_from_work_order(db, job, event.work_order_id)
     _log(db, job, before, actor)
+
+
+def _live_lookup_into(
+    db: Session, entry: BayEvent, job: WorkshopJob | None, actor: str = ACTOR_NAME
+) -> bool:
+    """Заказ-наряд по номеру заезда ищется в 5Systems - то же, что кнопка «Получить ЗН» в записи
+    планировщика. Нашли: заказ-наряд привязывается к въезду и к записи плана (car/VIN/клиент/
+    телефон). Выключено в настройках, не найден или сервис не ответил - False, ничего не ломаем."""
+    if entry.work_order_id is not None or not entry.plate:
+        return False
+    if NO_PLATE_NOTE in (entry.note or "") or LOW_CONFIDENCE_NOTE in (entry.note or ""):
+        return False
+    if not get_settings().enable_fivesystems_lookup:
+        return False
+    if not get_app_settings(db).fivesystems_api_enabled:
+        return False
+    try:
+        result = lookup_work_order_by_plate(entry.plate)
+        if result is None:
+            return False
+        work_order, _ = planner_service.get_or_create_stub_work_order(db, result)
+    except Exception as exc:  # noqa: BLE001 - чужой сервис не должен ломать видеоконтроль
+        logger.warning("bay_live_lookup_failed", plate=entry.plate, error=str(exc))
+        return False
+    entry.work_order_id = work_order.id
+    if job is not None:
+        before = _snapshot(job)
+        if job.work_order_id is None:
+            _fill_from_work_order(db, job, work_order.id)
+        job.phone = job.phone or result.phone
+        _log(db, job, before, actor)
+    return True
+
+
+def fetch_missing_work_order(db: Session, entry_event_id: uuid.UUID) -> None:
+    """Фоновый поиск заказ-наряда после въезда (чтобы не задерживать узел камеры): ищем в 5Systems,
+    привязываем и закрываем ошибку «нет заказ-наряда»."""
+    entry = db.get(BayEvent, entry_event_id)
+    if entry is None or entry.work_order_id is not None:
+        return
+    interval = db.scalars(
+        select(BayOccupancy).where(BayOccupancy.entry_event_id == entry.id)
+    ).first()
+    if interval is None:
+        return
+    job = db.get(WorkshopJob, interval.workshop_job_id) if interval.workshop_job_id else None
+    if job is not None and job.work_order_id is not None:
+        return  # заказ-наряд уже привязан в плане
+    if not _live_lookup_into(db, entry, job):
+        return
+    for issue in db.scalars(
+        select(BayIssue).where(
+            BayIssue.occupancy_id == interval.id,
+            BayIssue.resolved_at.is_(None),
+            BayIssue.kind == ISSUE_NO_WORK_ORDER,
+        )
+    ):
+        issue.resolved_at = datetime.now(UTC)
+        issue.resolution = ISSUE_RESOLVED_AUTO
+        issue.resolved_by = ACTOR_NAME
+        issue.resolution_note = "Заказ-наряд найден в 5Systems"
+    db.commit()
 
 
 def _open_issue(db: Session, bay: Bay, event: BayEvent, interval: BayOccupancy) -> None:
@@ -714,6 +778,9 @@ def correct_plate(
         _log(db, job, before, actor=who)
     if entry.work_order_id is None and job is not None and job.work_order_id is not None:
         entry.work_order_id = job.work_order_id  # привязан в плане руками
+    # В нашей базе по новому номеру нет - то же, что «Получить ЗН» в записи плана (5Systems).
+    if entry.work_order_id is None and new_plate:
+        _live_lookup_into(db, entry, job, who)
 
     # Нет записи плана (номер читался неуверенно): заводим, чтобы было куда привязать заказ-наряд.
     if job is None and mechanical:

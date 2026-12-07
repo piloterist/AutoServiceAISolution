@@ -43,6 +43,8 @@ class BayCardOut(BaseModel):
     state: BayState
     plate: str | None
     no_plate: bool = False  # оператор отметил «машина без номера»
+    # Номер распознан, заказ-наряда по нему не нашлось: возможно, номер прочитан неверно.
+    plate_check: bool = False
     occupied_since: datetime | None
     # Заказ-наряд, привязанный в момент въезда машины, которая сейчас в боксе.
     work_order_id: uuid.UUID | None

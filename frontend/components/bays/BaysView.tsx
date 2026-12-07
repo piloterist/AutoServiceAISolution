@@ -187,6 +187,14 @@ function BayTile({
           {link.text}. Данные по боксу могут быть неактуальны.
         </div>
       ) : null}
+      {bay.plate_check && (
+        <div className="bay-alert bay-alert--check" role="alert">
+          Заказ-наряд по номеру {bay.plate} не найден — проверьте номер, вероятно, он распознан неверно.{" "}
+          <Link href={`/bays/history?bay=${bay.id}&name=${encodeURIComponent(bay.name)}`} className="bay-link">
+            Исправить номер
+          </Link>
+        </div>
+      )}
       <header className="bay-head">
         <span className={`bay-light bay-light--${bay.state}`} role="img" aria-label={STATE_LABEL[bay.state]} />
         <div>

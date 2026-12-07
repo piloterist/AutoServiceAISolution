@@ -1214,3 +1214,108 @@ def test_a_car_without_plates_is_never_matched_to_a_record_without_a_plate(
     assert db_session.get(BayOccupancy, interval.id).workshop_job_id == camera_job_id
     assert db_session.get(WorkshopJob, other.id).status_id == statuses["Запись"].id
     assert db_session.get(WorkshopJob, camera_job_id).plate is None
+
+
+# ---- поиск заказ-наряда в 5Systems («Получить ЗН») ---------------------------------
+
+
+@pytest.fixture()
+def live_lookup(monkeypatch, db_session):
+    """5Systems включён; lookup подменён: номер -> результат или None. Возвращает список вызовов."""
+    from app.services.fivesystems_client import WorkOrderLookupResult
+
+    class Calls(list):
+        def add(self, plate: str, number: str) -> None:
+            found[plate] = WorkOrderLookupResult(
+                external_number=number,
+                document_date=datetime(2026, 11, 2, tzinfo=UTC),
+                vehicle_description=f"Kia № {plate} VIN Q",
+                vin="Q",
+                plate=plate,
+                customer_name="Петров",
+                amount=None,
+                phone="+79990000000",
+            )
+
+    calls = Calls()
+    found: dict[str, WorkOrderLookupResult] = {}
+
+    class _Settings:
+        enable_fivesystems_lookup = True
+
+    monkeypatch.setattr(bay_planner, "get_settings", lambda: _Settings())
+    monkeypatch.setattr(
+        bay_planner,
+        "lookup_work_order_by_plate",
+        lambda plate: calls.append(plate) or found.get(plate),
+    )
+    get_app_settings(db_session).fivesystems_api_enabled = True
+    db_session.commit()
+
+    return calls
+
+
+def test_an_entry_without_a_work_order_looks_it_up_in_5systems(
+    client, auth_headers, db_session, workshop, statuses, bay_id, live_lookup
+) -> None:
+    live_lookup.add("К555ММ77", "СЦН-777")
+
+    event = _event(client, auth_headers, bay_id, "entry_confirmed", "К555ММ77", moment(10, 0))
+
+    assert live_lookup == ["К555ММ77"]
+    db_session.expire_all()
+    order = db_session.scalars(
+        select(WorkOrder).where(WorkOrder.external_number == "СЦН-777")
+    ).one()
+    [job] = _jobs(db_session, workshop)
+    assert (job.work_order_id, job.client_name, job.phone) == (order.id, "Петров", "+79990000000")
+    assert db_session.scalars(select(BayIssue).where(BayIssue.resolved_at.is_(None))).all() == []
+    assert event["id"]
+
+
+def test_an_entry_not_found_in_5systems_keeps_the_issue_and_marks_the_bay(
+    client, auth_headers, db_session, workshop, statuses, bay_id, live_lookup
+) -> None:
+    _event(client, auth_headers, bay_id, "entry_confirmed", "К555ММ77", moment(10, 0))
+
+    assert live_lookup == ["К555ММ77"]
+    assert client.get("/api/v1/bays/issues/summary", headers=auth_headers).json()["open_count"] == 1
+    bays = client.get(f"/api/v1/bays?workshop_id={workshop.id}", headers=auth_headers).json()[
+        "bays"
+    ]
+    card = next(b for b in bays if b["id"] == bay_id)
+    assert (card["state"], card["plate_check"]) == ("review", True)
+
+
+def test_a_lookup_failure_does_not_break_the_entry(
+    client, auth_headers, db_session, workshop, statuses, bay_id, live_lookup, monkeypatch
+) -> None:
+    def boom(plate):
+        raise RuntimeError("5Systems недоступен")
+
+    monkeypatch.setattr(bay_planner, "lookup_work_order_by_plate", boom)
+
+    _event(client, auth_headers, bay_id, "entry_confirmed", "К555ММ77", moment(10, 0))
+
+    assert len(_jobs(db_session, workshop)) == 1
+    assert client.get("/api/v1/bays/issues/summary", headers=auth_headers).json()["open_count"] == 1
+
+
+def test_correcting_the_plate_looks_the_work_order_up_again(
+    client, auth_headers, db_session, workshop, statuses, bay_id, live_lookup
+) -> None:
+    _event(client, auth_headers, bay_id, "entry_confirmed", "К555ММ77", moment(10, 0))
+    interval = db_session.scalars(select(BayOccupancy)).one()
+    live_lookup.add("К556ММ77", "СЦН-778")
+
+    response = _patch_plate(client, auth_headers, interval.id, plate="К556ММ77")
+
+    assert response.status_code == 200, response.text
+    assert live_lookup == ["К555ММ77", "К556ММ77"]
+    db_session.expire_all()
+    order = db_session.scalars(
+        select(WorkOrder).where(WorkOrder.external_number == "СЦН-778")
+    ).one()
+    [job] = _jobs(db_session, workshop)
+    assert job.work_order_id == order.id
+    assert db_session.scalars(select(BayIssue).where(BayIssue.resolved_at.is_(None))).all() == []

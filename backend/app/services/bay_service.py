@@ -26,6 +26,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.bay import (
+    BAY_KIND_GATE,
     EVENT_ENTRY_CONFIRMED,
     EVENT_EXIT_CONFIRMED,
     EVENT_TYPES,
@@ -374,6 +375,7 @@ def list_bay_cards(db: Session, workshop_id: uuid.UUID | None = None) -> list[di
             .limit(1)
         ).first()
         work_order = None
+        plate_check = False
         if open_interval is None:
             state, plate, since = "free", None, None
             no_plate = False
@@ -384,6 +386,11 @@ def list_bay_cards(db: Session, workshop_id: uuid.UUID | None = None) -> list[di
             no_plate = bool(entry and entry.note and NO_PLATE_NOTE in entry.note)
             if entry is not None and entry.work_order_id is not None:
                 work_order = db.get(WorkOrder, entry.work_order_id)
+            elif plate and not no_plate and bay.kind != BAY_KIND_GATE:
+                # Номер распознан, а заказ-наряда по нему нет (ни в базе, ни в 5Systems): скорее
+                # всего, номер прочитан неверно - просим оператора проверить.
+                plate_check = True
+                state = "review"
         cards.append(
             {
                 "id": bay.id,
@@ -403,6 +410,7 @@ def list_bay_cards(db: Session, workshop_id: uuid.UUID | None = None) -> list[di
                 "state": state,
                 "plate": plate,
                 "no_plate": no_plate,
+                "plate_check": plate_check,
                 "occupied_since": since,
                 # Окно присылки кадров узлом (не часы работы цеха), см. VIDEO_FRAMES_FROM.
                 "work_start": _clock(VIDEO_FRAMES_FROM + NODE_FRAME_MARGIN) if workshop else None,

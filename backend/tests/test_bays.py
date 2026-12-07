@@ -104,7 +104,8 @@ def test_entry_makes_the_bay_occupied_and_exit_frees_it(
     assert entered.json()["has_snapshot"] is True
 
     [bay] = [b for b in _bays(client, auth_headers, workshop.id) if b["id"] == bay_id]
-    assert (bay["state"], bay["plate"]) == ("occupied", "А123ВС77")
+    # Заказ-наряда по номеру нет: бокс подсвечен - возможно, номер прочитан неверно.
+    assert (bay["state"], bay["plate"], bay["plate_check"]) == ("review", "А123ВС77", True)
     assert bay["last_entry"]["id"] == entered.json()["id"]
 
     left = _event(client, auth_headers, bay_id, "exit_confirmed", snapshot_base64=JPEG)

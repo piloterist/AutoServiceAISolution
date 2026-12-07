@@ -2390,6 +2390,8 @@ export type BayCard = {
   state: BayState;
   plate: string | null;
   no_plate?: boolean;
+  // Номер распознан, а заказ-наряда по нему нет: возможно, номер прочитан неверно.
+  plate_check?: boolean;
   occupied_since: string | null;
   // Заказ-наряд, привязанный в момент въезда машины, которая сейчас в боксе.
   work_order_id: string | null;

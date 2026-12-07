@@ -10,7 +10,17 @@ from datetime import date
 from typing import Literal
 from urllib.parse import unquote
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+import structlog
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Header,
+    HTTPException,
+    Query,
+    Response,
+    status,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -382,10 +392,23 @@ def delete_bay(bay_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+logger = structlog.get_logger(__name__)
+
+
+def _fetch_work_order_live(bind, entry_event_id: uuid.UUID) -> None:
+    with Session(bind=bind) as session:
+        try:
+            bay_planner.fetch_missing_work_order(session, entry_event_id)
+        except Exception:  # noqa: BLE001 - фоновая задача не должна падать молча без следа
+            session.rollback()
+            logger.exception("bay_live_lookup_task_failed")
+
+
 @router.post("/{bay_id}/events", response_model=BayEventOut, status_code=status.HTTP_201_CREATED)
 def create_bay_event(
     bay_id: uuid.UUID,
     payload: BayEventCreate,
+    background: BackgroundTasks,
     x_actor_name: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> BayEventOut:
@@ -431,6 +454,9 @@ def create_bay_event(
     # Планировщик и лист «Ошибки»: запись плана «В работе»/«Готова», ошибка без заказ-наряда.
     if event.event_type == EVENT_ENTRY_CONFIRMED:
         bay_planner.on_entry(db, event)
+        if event.work_order_id is None:
+            # Заказ-наряда в базе нет: ищем в 5Systems (как «Получить ЗН»), узел не ждёт.
+            background.add_task(_fetch_work_order_live, db.get_bind(), event.id)
         paired = db.scalars(
             select(BayOccupancy).where(BayOccupancy.entry_event_id == event.id)
         ).first()
