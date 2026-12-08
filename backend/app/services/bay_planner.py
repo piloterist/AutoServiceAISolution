@@ -867,6 +867,32 @@ def count_open_issues(db: Session) -> int:
     return len(db.scalars(select(BayIssue.id).where(BayIssue.resolved_at.is_(None))).all())
 
 
+def _format_stay(delta: timedelta) -> str:
+    minutes = max(int(delta.total_seconds() // 60), 0)
+    days, rest = divmod(minutes, 24 * 60)
+    hours, mins = divmod(rest, 60)
+    parts = []
+    if days:
+        parts.append(f"{days} дн")
+    if hours:
+        parts.append(f"{hours} ч")
+    if mins or not parts:
+        parts.append(f"{mins} мин")
+    return " ".join(parts)
+
+
+def _message_with_stay(issue: BayIssue, interval: BayOccupancy | None) -> str:
+    """Текст ошибки «нет заказ-наряда» + сколько машина провела в ремонте: пока не выехала -
+    «Машина в боксе.», после выезда - длительность заезда. Считается при показе, в базе текст прежний."""
+    if issue.kind != ISSUE_NO_WORK_ORDER or interval is None:
+        return issue.message
+    if interval.ended_at is None:
+        return f"{issue.message} Машина в боксе."
+    stay = _format_stay(interval.ended_at - interval.started_at)
+    message = issue.message.replace(" стоит в боксе ", " стояла в боксе ", 1)
+    return f"{message} Провела в ремонте: {stay}."
+
+
 def list_issues(db: Session, *, status: str = "all") -> list[dict]:
     query = (
         select(BayIssue, Bay, Workshop, Department)
@@ -880,7 +906,15 @@ def list_issues(db: Session, *, status: str = "all") -> list[dict]:
     elif status == "resolved":
         query = query.where(BayIssue.resolved_at.is_not(None))
     items = []
-    for issue, bay, workshop, department in db.execute(query.limit(500)).all():
+    rows = db.execute(query.limit(500)).all()
+    occupancy_ids = {issue.occupancy_id for issue, *_ in rows if issue.occupancy_id}
+    intervals = (
+        {o.id: o for o in db.scalars(select(BayOccupancy).where(BayOccupancy.id.in_(occupancy_ids)))}
+        if occupancy_ids
+        else {}
+    )
+    for issue, bay, workshop, department in rows:
+        message = _message_with_stay(issue, intervals.get(issue.occupancy_id))
         items.append(
             {
                 "id": issue.id,
@@ -893,7 +927,7 @@ def list_issues(db: Session, *, status: str = "all") -> list[dict]:
                 ),
                 "kind": issue.kind,
                 "plate": issue.plate,
-                "message": issue.message,
+                "message": message,
                 "occurred_at": issue.occurred_at,
                 "entry_event_id": issue.entry_event_id,
                 "resolved_at": issue.resolved_at,

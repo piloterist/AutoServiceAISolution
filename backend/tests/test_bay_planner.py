@@ -501,6 +501,20 @@ def test_a_car_without_a_work_order_creates_an_issue_that_can_be_resolved(
     )
 
 
+def test_issue_message_shows_the_stay_in_the_bay(
+    client, auth_headers, db_session, workshop, statuses, bay_id
+) -> None:
+    _event(client, auth_headers, bay_id, "entry_confirmed", "К555ММ77", moment(10, 0))
+    [issue] = client.get("/api/v1/bays/issues?status=open", headers=auth_headers).json()["issues"]
+    assert issue["message"].endswith("Машина в боксе.")
+
+    _event(client, auth_headers, bay_id, "exit_confirmed", at=moment(12, 15))
+    [issue] = client.get("/api/v1/bays/issues?status=open", headers=auth_headers).json()["issues"]
+    assert "Машина в боксе" not in issue["message"]
+    assert "стояла в боксе" in issue["message"]
+    assert issue["message"].endswith("Провела в ремонте: 2 ч 15 мин.")
+
+
 def test_the_issue_closes_itself_when_the_work_order_appears(
     client, auth_headers, db_session, workshop, statuses, bay_id
 ) -> None:
