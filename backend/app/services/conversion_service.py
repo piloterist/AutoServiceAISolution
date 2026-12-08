@@ -32,11 +32,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, timezone
 from typing import NamedTuple
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models.call_record import TOPIC_UNDETERMINED, CallRecord
+from app.models.call_record import CallRecord
 from app.models.work_order import WorkOrder
 from app.models.work_order_status_history import WorkOrderStatusHistory
 from app.models.workshop_source_department import WorkshopSourceDepartment
@@ -298,30 +298,22 @@ class ConversionSummary:
     unanswered_existing: int  # the same for counted-existing numbers
 
 
-# A conversation longer than this counts as a target call even when its topic is
-# not defined / not transcribed (product ask, 2026-10-27: the calls of the first
-# days of October have no transcript, and "тема не определена" is often a real
-# client).
-TARGET_TALK_SEC = 20
-
-
-def _has_defined_topic(topic_tag: str | None) -> bool:
-    return bool(topic_tag) and topic_tag != TOPIC_UNDETERMINED
-
-
-def _is_target_conversation(talk_sec: int, topic_tag: str | None) -> bool:
-    """A real conversation (>= MIN_REAL_TALK_SEC) that is a target call: it has
-    a defined topic, or it lasted longer than TARGET_TALK_SEC."""
+def _is_target_conversation(talk_sec: int, is_target: bool) -> bool:
+    """A real conversation (>= MIN_REAL_TALK_SEC) that is a target call: the
+    «Целевой» flag is set (CallRecord.is_target - automatically once the topic
+    is recognized, or by hand; product ask, 2026-12-08). The flag is the only
+    criterion: a call without it is out of the conversion whatever its topic or
+    length, and one with it counts even when its topic is not defined."""
     if talk_sec < telephony_stats_service.MIN_REAL_TALK_SEC:
         return False
-    return _has_defined_topic(topic_tag) or talk_sec > TARGET_TALK_SEC
+    return is_target
 
 
 def _next_conversation_after(
     db: Session, phones: set[str], after_utc: datetime
 ) -> dict[str, datetime]:
-    """For each phone, when its first target conversation (a defined topic, or
-    longer than TARGET_TALK_SEC; either direction) happened at/after
+    """For each phone, when its first target conversation (the «Целевой» flag;
+    either direction) happened at/after
     `after_utc` - the end of that phone's work-order search window in
     get_conversion_summary. Phones with no later conversation are absent (= no
     limit)."""
@@ -333,13 +325,7 @@ def _next_conversation_after(
             CallRecord.client.in_(phones),
             CallRecord.occurred_at >= after_utc,
             CallRecord.talk_sec >= telephony_stats_service.MIN_REAL_TALK_SEC,
-            or_(
-                and_(
-                    CallRecord.topic_tag.is_not(None),
-                    CallRecord.topic_tag != TOPIC_UNDETERMINED,
-                ),
-                CallRecord.talk_sec > TARGET_TALK_SEC,
-            ),
+            CallRecord.is_target.is_(True),
         )
         .group_by(CallRecord.client)
     ).all()
@@ -532,8 +518,7 @@ def classify_phones(
     conversion (product ask, 2026-10-24) - one entry per unique number.
 
     A CALL counts as a TARGET call if it was answered for >= MIN_REAL_TALK_SEC
-    AND has a defined topic, OR lasted longer than TARGET_TALK_SEC whatever its
-    topic (see _is_target_conversation); outbound calls count only as a
+    AND has the «Целевой» flag (see _is_target_conversation); outbound calls count only as a
     callback to a missed inbound (CALLBACK_WINDOW).
 
     Each such call is judged on its own, to the minute, against the number's
@@ -595,7 +580,7 @@ def classify_phones(
         counts = rec.type == "IN" or telephony_stats_service.has_earlier_miss(rec, by_client)
         if is_conversation and counts:
             talk_phones.add(rec.client)
-            if _is_target_conversation(rec.talk, rec.topic_tag):
+            if _is_target_conversation(rec.talk, rec.is_target):
                 qualifying.setdefault(rec.client, []).append(rec)
 
     # With a department filter, a number whose target call went to ANOTHER
@@ -613,7 +598,7 @@ def classify_phones(
             if (
                 rec.talk >= telephony_stats_service.MIN_REAL_TALK_SEC
                 and counts
-                and _is_target_conversation(rec.talk, rec.topic_tag)
+                and _is_target_conversation(rec.talk, rec.is_target)
             ):
                 qualifying_all.setdefault(rec.client, []).append(rec)
 

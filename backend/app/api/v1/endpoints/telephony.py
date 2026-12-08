@@ -17,11 +17,14 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import verify_api_token
+from app.api.v1.endpoints.planner import actor as planner_actor
 from app.db.session import SessionLocal, get_db
-from app.models.call_record import CallRecord
+from app.models.call_record import WORKSHOP_SOURCE_MANUAL, CallRecord
 from app.schemas.telephony import (
     CallRecordingExportRequest,
     CallRecordingExportResponse,
+    CallUpdate,
+    CallUpdateResult,
     ClientCallHistoryResponse,
     ConversionGroupOut,
     ConversionResponse,
@@ -49,6 +52,7 @@ from app.services import (
     call_recording_service,
     call_workshop_service,
     conversion_service,
+    telephony_call_service,
     telephony_settings_service,
     telephony_stats_service,
     zeon_client,
@@ -402,6 +406,8 @@ def line_calls(
                     workshop_labels.get(event.workshop_id) if event.workshop_id else None
                 ),
                 workshop_id=event.workshop_id,
+                is_target=event.is_target,
+                workshop_manual=event.workshop_manual,
                 dst=event.dst,
                 dst_extension=event.dst_extension,
                 answered_phone=event.answered_phone,
@@ -604,6 +610,44 @@ def open_missed_calls(db: Session = Depends(get_db)) -> OpenMissedCallsResponse:
             )
             for call in calls
         ],
+    )
+
+
+@router.patch("/calls/{call_id}", response_model=CallUpdateResult)
+def update_call(
+    call_id: uuid.UUID,
+    payload: CallUpdate,
+    who: tuple[uuid.UUID | None, str] = Depends(planner_actor),
+    db: Session = Depends(get_db),
+) -> CallUpdateResult:
+    """Ручная правка звонка (вкладки «Звонки» и «Конверсия звонков»): цех из справочника и/или
+    галка «Целевой». Изменение пишется в журнал и влияет на конверсию соответствующего цеха."""
+    try:
+        call = telephony_call_service.update_call(
+            db,
+            call_id,
+            workshop_id=(
+                payload.workshop_id
+                if payload.workshop_id is not None
+                else telephony_call_service.UNSET
+            ),
+            is_target=payload.is_target,
+            actor_user_id=who[0],
+            actor_name=who[1],
+        )
+    except telephony_call_service.CallNotFound as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Call not found") from exc
+    except telephony_call_service.WorkshopNotFound as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Unknown workshop"
+        ) from exc
+    labels = _workshop_label_map(db)
+    return CallUpdateResult(
+        call_id=call.id,
+        workshop_id=call.workshop_id,
+        workshop_label=labels.get(call.workshop_id) if call.workshop_id else None,
+        workshop_manual=call.workshop_source == WORKSHOP_SOURCE_MANUAL,
+        is_target=call.is_target,
     )
 
 

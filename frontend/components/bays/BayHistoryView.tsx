@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { BayHistoryItem } from "@/lib/backend-api";
 import { baysClient, eventSnapshotUrl } from "@/lib/bays-client";
@@ -148,14 +148,23 @@ export function BayHistoryView({
   bayId,
   bayName,
   jobId = null,
+  initialDate,
+  focusEventId = null,
+  fromErrors = false,
 }: {
   bayId: string | null;
   bayName: string | null;
   /** Заезды одной записи планировщика (кнопка «Фото» в записи): без выбора дат. */
   jobId?: string | null;
+  /** Из листа «Ошибки»: открыть день, в который случилась ошибка (по умолчанию - сегодня). */
+  initialDate?: string;
+  /** Из листа «Ошибки»: заезд (событие въезда), который подсветить и показать. */
+  focusEventId?: string | null;
+  /** Из листа «Ошибки»: кнопка «назад» ведёт к листу ошибок. */
+  fromErrors?: boolean;
 }) {
-  const [dateFrom, setDateFrom] = useState(shopDate());
-  const [dateTo, setDateTo] = useState(shopDate());
+  const [dateFrom, setDateFrom] = useState(initialDate ?? shopDate());
+  const [dateTo, setDateTo] = useState(initialDate ?? shopDate());
   const [items, setItems] = useState<BayHistoryItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<Lightbox>(null);
@@ -175,6 +184,16 @@ export function BayHistoryView({
     setItems(null);
     void load();
   }, [load]);
+
+  // Пришли из ошибки: прокрутить к её заезду, как только список загрузился.
+  const focusedRef = useRef(false);
+  useEffect(() => {
+    if (!focusEventId || !items || focusedRef.current) return;
+    const target = items.find((item) => item.entry?.id === focusEventId);
+    if (!target) return;
+    focusedRef.current = true;
+    document.getElementById(`bay-hist-${target.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [items, focusEventId]);
 
   useEffect(() => {
     if (!lightbox) return;
@@ -196,6 +215,10 @@ export function BayHistoryView({
           <button type="button" className="admin-btn" onClick={() => window.history.back()}>
             ← Назад
           </button>
+        ) : fromErrors ? (
+          <Link href="/errors" className="admin-btn">
+            ← К листу ошибок
+          </Link>
         ) : (
           <Link href="/bays" className="admin-btn">
             ← Боксы
@@ -239,7 +262,13 @@ export function BayHistoryView({
       )}
 
       {items?.map((item) => (
-        <section key={item.id} className="card bay-hist-row">
+        <section
+          key={item.id}
+          id={`bay-hist-${item.id}`}
+          className={
+            focusEventId && item.entry?.id === focusEventId ? "card bay-hist-row bay-hist-row--focus" : "card bay-hist-row"
+          }
+        >
           <div className="bay-hist-info">
             <span className="bay-plate">{item.plate ?? (item.no_plate ? "без номера" : "номер не распознан")}</span>
             {!bayId && <div className="settings-description">{item.bay_name}</div>}

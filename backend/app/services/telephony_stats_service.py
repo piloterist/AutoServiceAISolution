@@ -35,7 +35,12 @@ from datetime import UTC, date, datetime, time, timedelta, timezone
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.models.call_record import CALL_TYPE_IN, CALL_TYPE_OUT, CallRecord
+from app.models.call_record import (
+    CALL_TYPE_IN,
+    CALL_TYPE_OUT,
+    WORKSHOP_SOURCE_MANUAL,
+    CallRecord,
+)
 from app.models.employee import Employee
 from app.models.phone_source import GROUP_OTHER, SOURCE_GROUPS, PhoneSource
 from app.services import call_recording_service, call_workshop_service
@@ -107,6 +112,10 @@ class _Rec:
     # _workshop_label_map), not here - this module doesn't otherwise know
     # about models.workshop.Workshop.
     workshop_id: uuid.UUID | None
+    # «Целевой» звонок (models.call_record.CallRecord.is_target) - только такие идут в конверсию;
+    # workshop_manual - цех выставлен вручную.
+    is_target: bool = False
+    workshop_manual: bool = False
 
     @property
     def answered(self) -> bool:
@@ -133,6 +142,8 @@ def _row_to_rec(row: CallRecord) -> _Rec:
         quality_score=row.quality_score,
         quality_review=row.quality_review,
         workshop_id=row.workshop_id,
+        is_target=row.is_target,
+        workshop_manual=row.workshop_source == WORKSHOP_SOURCE_MANUAL,
     )
 
 
@@ -641,6 +652,8 @@ class LineCallEvent:
     quality_score: int | None
     quality_review: str | None
     workshop_id: uuid.UUID | None
+    is_target: bool
+    workshop_manual: bool
     # "Куда звонили" / "Кто ответил" columns (product ask, 2026-10-04) - raw
     # dst, the добавочный it unambiguously resolves to (if any), and the
     # phone number that answered the call (see call_workshop_service.
@@ -725,6 +738,8 @@ def list_line_calls(
                 quality_score=rec.quality_score,
                 quality_review=rec.quality_review,
                 workshop_id=rec.workshop_id,
+                is_target=rec.is_target,
+                workshop_manual=rec.workshop_manual,
                 dst=rec.dst,
                 dst_extension=dst_extension,
                 answered_phone=answered_phone,
@@ -915,6 +930,8 @@ def build_history_events(
                 quality_score=r.quality_score,
                 quality_review=r.quality_review,
                 workshop_id=r.workshop_id,
+                is_target=r.is_target,
+                workshop_manual=r.workshop_manual,
                 dst=r.dst,
                 dst_extension=dst_extension,
                 answered_phone=answered_phone,

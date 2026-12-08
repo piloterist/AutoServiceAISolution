@@ -2860,6 +2860,36 @@ table.admin-data-table td.audit-changes-cell {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 
+/* Звонки: правка цеха и галка «Целевой». */
+/* Колонка «Цех» вдвое шире, чтобы читалось «Каховка — Слесарный»; ширину задаём самой ячейке
+   (а не только содержимому), иначе список выпадает за её границы и налезает на «Разговор». */
+.call-workshop-col {
+  min-width: 14rem;
+  width: 14rem;
+}
+
+.call-workshop-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.call-workshop-cell .telephony-col-filter {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.call-manual-mark {
+  opacity: 0.6;
+  cursor: help;
+}
+
+.call-target-cell input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  cursor: pointer;
+}
+
 .planner-header {
   display: flex;
   align-items: center;
@@ -4428,6 +4458,28 @@ table.bt {
   color: var(--text);
   font-size: 0.8rem;
   font-family: inherit;
+}
+
+/* Таблица «Конверсия звонков» (только её колонки, не вложенный список звонков): «Звонков» 6 rem, «Заявка на ремонт» и «Заказ-наряд» по центру. */
+.telephony-conversion-table > thead > tr > th:nth-child(5),
+.telephony-conversion-table > tbody > tr > td:nth-child(5) {
+  width: 6rem;
+  min-width: 6rem;
+  max-width: 6rem;
+}
+
+.telephony-conversion-table > thead > tr > th:nth-child(9),
+.telephony-conversion-table > tbody > tr > td:nth-child(9) {
+  width: 7rem;
+  min-width: 7rem;
+  max-width: 7rem;
+}
+
+.telephony-conversion-table > thead > tr > th:nth-child(13),
+.telephony-conversion-table > thead > tr > th:nth-child(14),
+.telephony-conversion-table > tbody > tr > td:nth-child(13),
+.telephony-conversion-table > tbody > tr > td:nth-child(14) {
+  text-align: center;
 }
 
 .telephony-open-wo-btn {
@@ -7279,6 +7331,12 @@ main:has(.cockpit-page) {
   gap: 8px;
   margin-left: auto;
 }
+/* Заезд, на который указала ошибка из листа «Ошибки». */
+.bay-hist-row--focus {
+  outline: 2px solid var(--down, #dc2626);
+  outline-offset: 2px;
+}
+
 .bay-hist-row {
   display: grid;
   grid-template-columns: minmax(180px, 240px) 1fr 1fr;

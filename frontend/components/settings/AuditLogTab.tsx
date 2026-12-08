@@ -17,6 +17,7 @@ const ENTITY_TYPE_LABELS: Record<string, string> = {
   cash_entry: "Запись кассы",
   crm_task: "Задача CRM",
   work_order_payment: "Оплата заказ-наряда (ручная)",
+  telephony_call: "Звонок (телефония)",
 };
 
 // Backend field names, not something a non-technical user should ever see
@@ -59,6 +60,8 @@ const FIELD_LABELS: Record<string, string> = {
   request_number: "Заявка на ремонт",
   planner_record: "Запись планировщика",
   inspection_date: "Дата осмотра",
+  // Телефония: правка звонка вручную (workshop_label - «Цех», выше)
+  is_target: "Целевой",
 };
 
 function formatDateTime(iso: string): string {
@@ -94,7 +97,7 @@ function formatValue(field: string, value: unknown): string {
       })
       .join(", ");
   }
-  if (field === "on_site") return value ? "да" : "нет";
+  if (field === "on_site" || field === "is_target") return value ? "да" : "нет";
   return String(value);
 }
 

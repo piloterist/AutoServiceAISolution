@@ -24,6 +24,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.call_record import (
+    TOPIC_UNDETERMINED,
     TRANSCRIPT_STATUS_CLASSIFIED,
     TRANSCRIPT_STATUS_FAILED,
     TRANSCRIPT_STATUS_SKIPPED,
@@ -293,6 +294,10 @@ def _summarize_topic(
         db.commit()
         return False
     row.topic_tag = summary
+    # Тема распознана - звонок целевой (галку «Целевой» можно снять вручную; после ручного
+    # изменения автоматика её не трогает).
+    if summary and summary != TOPIC_UNDETERMINED and not row.is_target_manual:
+        row.is_target = True
     row.transcript_status = TRANSCRIPT_STATUS_CLASSIFIED
     row.transcript_error = None
     db.commit()

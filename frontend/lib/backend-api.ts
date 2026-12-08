@@ -1656,6 +1656,9 @@ export type LineCallEvent = {
   workshop_label: string | null;
   // The same цех as an id - preselected in the "На контроль" dialog (Доска задач).
   workshop_id?: string | null;
+  // «Целевой» звонок (идёт в конверсию) и «цех выбран вручную» - см. components/telephony/CallEditCells.tsx.
+  is_target?: boolean;
+  workshop_manual?: boolean;
   // "Куда звонили"/"Кто ответил" columns - dst is the raw destination
   // dialed (client's own line for IN, the number we dialed for OUT/
   // callback); dst_extension/answered_phone are its paired добавочный/
@@ -2938,4 +2941,21 @@ export function createManualCrmTask(
     input,
     actorHeaders(actor),
   );
+}
+
+/** Ручная правка звонка во вкладках «Звонки»/«Конверсия звонков»: цех из справочника и/или галка «Целевой». */
+export type CallUpdateResult = {
+  call_id: string;
+  workshop_id: string | null;
+  workshop_label: string | null;
+  workshop_manual: boolean;
+  is_target: boolean;
+};
+
+export function updateTelephonyCall(
+  callId: string,
+  body: { workshop_id?: string; is_target?: boolean },
+  actor: { id: string; fullName: string },
+): Promise<CallUpdateResult> {
+  return backendPatch<CallUpdateResult>(`/api/v1/telephony/calls/${callId}`, body, actorHeaders(actor));
 }

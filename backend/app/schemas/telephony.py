@@ -211,6 +211,10 @@ class LineCallEventOut(BaseModel):
     workshop_label: str | None
     # The same цех as an id - preselected in the "На контроль" dialog (Доска задач).
     workshop_id: uuid.UUID | None = None
+    # «Целевой» звонок (идёт в конверсию) и «цех выставлен вручную» -
+    # см. services/telephony_call_service.py.
+    is_target: bool = False
+    workshop_manual: bool = False
     # "Куда звонили"/"Кто ответил" (product ask, 2026-10-04) - dst is the
     # raw destination dialed (the client's own line for IN, the number we
     # dialed for OUT/callback); dst_extension/answered_phone are resolved
@@ -356,3 +360,18 @@ class CallRecordingExportResponse(BaseModel):
     status: str  # "started" - runs in the background, see endpoints/telephony.py
     start_date: date
     end_date: date
+
+
+class CallUpdate(BaseModel):
+    """Ручная правка звонка: цех (из справочника) и/или «Целевой». Не переданное не меняется."""
+
+    workshop_id: uuid.UUID | None = None
+    is_target: bool | None = None
+
+
+class CallUpdateResult(BaseModel):
+    call_id: uuid.UUID
+    workshop_id: uuid.UUID | None
+    workshop_label: str | None
+    workshop_manual: bool
+    is_target: bool

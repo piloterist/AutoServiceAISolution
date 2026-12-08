@@ -29,7 +29,13 @@ def _call(
     topic_tag: str | None = None,
     minute_msk: int = 0,
     workshop_id: uuid.UUID | None = None,
+    is_target: bool | None = None,
 ) -> CallRecord:
+    if is_target is None:
+        # По умолчанию - как раньше считались целевыми (тема определена или разговор дольше 20 с):
+        # так тесты не переписываются; конверсия теперь смотрит только на галку.
+        defined = bool(topic_tag) and topic_tag != "Тема не определена"
+        is_target = talk_sec >= 5 and (defined or talk_sec > 20)
     call = CallRecord(
         id=uuid.uuid4(),
         provider="zeon",
@@ -46,6 +52,7 @@ def _call(
         answered=talk_sec > 0,
         topic_tag=topic_tag,
         workshop_id=workshop_id,
+        is_target=is_target,
     )
     db.add(call)
     return call

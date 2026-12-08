@@ -125,9 +125,11 @@ def _patch_happy_path(
     monkeypatch.setattr(
         yandexgpt_client,
         "assess_call_quality",
-        lambda client, settings, text: quality
-        or yandexgpt_client.QualityAssessment(
-            score=7, review="Хорошо отработал, но не взял контакт."
+        lambda client, settings, text: (
+            quality
+            or yandexgpt_client.QualityAssessment(
+                score=7, review="Хорошо отработал, но не взял контакт."
+            )
         ),
     )
 
@@ -182,6 +184,28 @@ def test_process_pending_calls_transcribes_and_classifies(monkeypatch, db_sessio
     assert call.topic_tag == TOPIC_SAMPLE
     assert call.transcript_text == "Говорящий 1: Нужна покраска бампера"
     assert call.transcript_error is None
+    assert call.is_target is True  # тема распознана - звонок целевой
+
+
+def test_target_flag_follows_topic_unless_set_by_hand(monkeypatch, db_session: Session) -> None:
+    from app.models.call_record import TOPIC_UNDETERMINED
+
+    # Тема не определена - галка не ставится.
+    undetermined = _call(db_session)
+    _patch_happy_path(monkeypatch, topic=TOPIC_UNDETERMINED)
+    svc.process_pending_calls(db_session, _settings(classify=True), limit=10, now=NOW)
+    db_session.refresh(undetermined)
+    assert undetermined.is_target is False
+
+    # Галку сняли руками - тема распознана, но автоматика её не возвращает.
+    manual = _call(db_session)
+    manual.is_target_manual = True
+    db_session.commit()
+    _patch_happy_path(monkeypatch)
+    svc.process_pending_calls(db_session, _settings(classify=True), limit=10, now=NOW)
+    db_session.refresh(manual)
+    assert manual.topic_tag == TOPIC_SAMPLE
+    assert manual.is_target is False
 
 
 def test_process_pending_calls_transcribes_only_when_classification_disabled(

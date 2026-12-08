@@ -83,6 +83,8 @@ WORKSHOP_SOURCE_RING_GROUP = "ring_group"  # matched by the set of extensions th
 WORKSHOP_SOURCE_NO_MATCH = "no_match"  # nothing in workshop_phone_mappings matched
 WORKSHOP_SOURCE_MULTIPLE = "multiple_workshops"  # matched rows disagree on the workshop
 WORKSHOP_SOURCE_IVR_NO_ANSWER = "ivr_no_answer"  # IVR/queue, no staff extension ever answered
+# цех поставил сотрудник вручную (пересчёт и импорт его не трогают)
+WORKSHOP_SOURCE_MANUAL = "manual"
 WORKSHOP_SOURCES = (
     WORKSHOP_SOURCE_LINE,
     WORKSHOP_SOURCE_OPERATOR,
@@ -90,6 +92,7 @@ WORKSHOP_SOURCES = (
     WORKSHOP_SOURCE_NO_MATCH,
     WORKSHOP_SOURCE_MULTIPLE,
     WORKSHOP_SOURCE_IVR_NO_ANSWER,
+    WORKSHOP_SOURCE_MANUAL,
 )
 
 
@@ -208,6 +211,17 @@ class CallRecord(Base):
         index=True,
     )
     workshop_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
+    # «Целевой» звонок: только такие звонки учитываются в конверсии
+    # (services/conversion_service.py). Ставится автоматически, когда распознана тема звонка
+    # (call_transcription_service); сотрудник может поставить и снять галку вручную, после чего
+    # (is_target_manual) автоматика её больше не трогает.
+    is_target: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    is_target_manual: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

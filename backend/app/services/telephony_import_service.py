@@ -17,11 +17,11 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from app.models.call_record import CallRecord
+from app.models.call_record import WORKSHOP_SOURCE_MANUAL, CallRecord
 from app.models.telephony_settings import PROVIDER_ZEON, TelephonySettings
 from app.services import zeon_client
 from app.services.call_workshop_service import WorkshopIndex, determine_workshop
@@ -119,8 +119,15 @@ def _upsert_calls(db: Session, provider: str, calls: list[NormalizedCall]) -> in
             "dst": stmt.excluded.dst,
             "exten": stmt.excluded.exten,
             "rang_extensions": stmt.excluded.rang_extensions,
-            "workshop_id": stmt.excluded.workshop_id,
-            "workshop_source": stmt.excluded.workshop_source,
+            # Цех, выставленный вручную, повторный импорт окна не перезаписывает.
+            "workshop_id": case(
+                (table.c.workshop_source == WORKSHOP_SOURCE_MANUAL, table.c.workshop_id),
+                else_=stmt.excluded.workshop_id,
+            ),
+            "workshop_source": case(
+                (table.c.workshop_source == WORKSHOP_SOURCE_MANUAL, table.c.workshop_source),
+                else_=stmt.excluded.workshop_source,
+            ),
             "updated_at": func.now(),
         },
     )

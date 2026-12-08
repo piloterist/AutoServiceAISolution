@@ -11,6 +11,7 @@ import {
 } from "@/components/crm/WorkshopsContext";
 import { LeadsView } from "@/components/leads/LeadsView";
 import { WorkOrdersTable } from "@/components/WorkOrdersTable";
+import { CallEditProvider } from "@/components/telephony/CallEditCells";
 import { ConversionView } from "@/components/telephony/ConversionView";
 import { TelephonyStatsView } from "@/components/telephony/TelephonyStatsView";
 import type { CrmTask, CrmTaskListResponse, Employee, SlesarkaStatus, SourceSummaryResponse, WebsiteLead, Workshop } from "@/lib/backend-api";
@@ -135,6 +136,7 @@ export function TelephonyTabs({
     <WorkshopsProvider value={workshops}>
       <EmployeesProvider value={{ employees, currentEmployeeId }}>
       <ControlTasksProvider value={controlValue}>
+      <CallEditProvider>
       <div className="admin-tabs">
         {TABS.map((t) => (
           <button
@@ -192,6 +194,7 @@ export function TelephonyTabs({
           <WorkOrdersTable requestsMode />
         </div>
       )}
+      </CallEditProvider>
       </ControlTasksProvider>
       </EmployeesProvider>
     </WorkshopsProvider>

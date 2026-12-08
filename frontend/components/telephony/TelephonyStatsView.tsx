@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 
 import { DateInput } from "@/components/DateInput";
 import { AdminModal } from "@/components/settings/AdminModal";
+import { TargetCell, WorkshopCell } from "@/components/telephony/CallEditCells";
 import { CallRecordingPlayer } from "@/components/telephony/CallRecordingPlayer";
 import { PutOnControlButton } from "@/components/telephony/PutOnControlButton";
 import type {
@@ -317,10 +318,11 @@ export function CallEventsTable({
             {showSource && <th>Источник</th>}
             <th>Куда звонили</th>
             <th>Кто ответил</th>
-            <th>Цех</th>
+            <th className="call-workshop-col">Цех</th>
             <th className="telephony-num">Ожидание</th>
             <th className="telephony-num">Разговор</th>
             <th>Тема</th>
+            <th title="Целевой звонок: учитывается в конверсии">Целевой</th>
             <th>Оценка</th>
             <th>Запись</th>
           </tr>
@@ -334,11 +336,16 @@ export function CallEventsTable({
               {showSource && <td>{event.source_name ?? "—"}</td>}
               <td>{calledLineCell(event)}</td>
               <td>{answeredByCell(event)}</td>
-              <td>{event.workshop_label ?? "—"}</td>
+              <td className="call-workshop-col">
+                <WorkshopCell event={event} />
+              </td>
               <td className="telephony-num">{event.wait_sec} с</td>
               <td className="telephony-num">{event.answered ? `${event.talk_sec} с` : "—"}</td>
               <td>
                 <TopicCell event={event} onOpenTranscript={setTranscriptEvent} />
+              </td>
+              <td>
+                <TargetCell event={event} />
               </td>
               <td>
                 {event.quality_score !== null ? (

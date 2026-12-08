@@ -41,6 +41,28 @@ const ISSUE_KIND_LABEL: Record<string, string> = {
   import_stale: "Нет данных из 1С",
 };
 
+// День ошибки по Москве (YYYY-MM-DD) для открытия истории бокса именно в этот день.
+function shopDay(iso: string): string {
+  return new Date(iso).toLocaleDateString("sv-SE", { timeZone: SHOP_TZ });
+}
+
+/** «Перейти к истории»: история бокса за день ошибки, заезд ошибки подсвечен; «назад» ведёт в лист ошибок. */
+function HistoryLink({ issue }: { issue: BayIssue }) {
+  if (!issue.bay_id || issue.kind === "import_stale") return null;
+  const params = new URLSearchParams({
+    bay: issue.bay_id,
+    name: issue.bay_name,
+    date: shopDay(issue.occurred_at),
+    from: "errors",
+  });
+  if (issue.entry_event_id) params.set("event", issue.entry_event_id);
+  return (
+    <Link href={`/bays/history?${params.toString()}`} className="admin-btn">
+      Перейти к истории
+    </Link>
+  );
+}
+
 function IssueHead({ issue }: { issue: BayIssue }) {
   const kindLabel = ISSUE_KIND_LABEL[issue.kind];
   if (issue.kind === "import_stale") {
@@ -227,6 +249,7 @@ export function ErrorsView({ initialIssues }: { initialIssues: BayIssue[] }) {
                 <IssueHead issue={issue} />
                 <div>{issue.message}</div>
               </div>
+              <HistoryLink issue={issue} />
               <button type="button" className="admin-btn" disabled={busyId === issue.id} onClick={() => resolve(issue)}>
                 Исправлено
               </button>
@@ -249,6 +272,7 @@ export function ErrorsView({ initialIssues }: { initialIssues: BayIssue[] }) {
                     {issue.resolution_note ? ` — ${issue.resolution_note}` : ""}
                   </div>
                 </div>
+                <HistoryLink issue={issue} />
               </li>
             ))}
           </ul>

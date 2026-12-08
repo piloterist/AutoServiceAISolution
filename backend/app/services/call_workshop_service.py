@@ -28,6 +28,7 @@ from app.models.call_record import (
     CALL_TYPE_OUT,
     WORKSHOP_SOURCE_IVR_NO_ANSWER,
     WORKSHOP_SOURCE_LINE,
+    WORKSHOP_SOURCE_MANUAL,
     WORKSHOP_SOURCE_MULTIPLE,
     WORKSHOP_SOURCE_NO_MATCH,
     WORKSHOP_SOURCE_OPERATOR,
@@ -239,6 +240,9 @@ def recompute_all(db: Session, *, batch_size: int = RECOMPUTE_BATCH_SIZE) -> int
                 call.dst = dst
                 call.exten = exten
                 call.rang_extensions = rang_extensions or None
+            if call.workshop_source == WORKSHOP_SOURCE_MANUAL:
+                processed += 1  # цех поставили руками - пересчёт его не трогает
+                continue
             workshop_id, source = determine_workshop(
                 call_type=call.call_type,
                 dst=call.dst,

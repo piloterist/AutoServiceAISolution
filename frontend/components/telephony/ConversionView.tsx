@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 
 import { DateInput } from "@/components/DateInput";
 import { CallRecordingPlayer } from "@/components/telephony/CallRecordingPlayer";
+import { TargetCell, useCallEditVersion, WorkshopCell } from "@/components/telephony/CallEditCells";
 import { PutOnControlButton } from "@/components/telephony/PutOnControlButton";
 import {
   CallEventsTable,
@@ -232,8 +233,10 @@ export function ConversionView({
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [transcriptEvent, setTranscriptEvent] = useState<LineCallEvent | null>(null);
 
-  const load = useCallback(async (from: string, to: string, depts: string[]) => {
-    setLoading(true);
+  // silent: после ручной правки звонка (цех / «Целевой») числа пересчитываются, но раскрытые строки,
+  // страница списка и индикатор загрузки остаются как были.
+  const load = useCallback(async (from: string, to: string, depts: string[], silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const result = await getConversionClient({
@@ -243,15 +246,24 @@ export function ConversionView({
         includeRequests,
       });
       setGroups(result.groups);
-      setExpanded(new Set());
-      setVisibleCount(PAGE_SIZE);
+      if (!silent) {
+        setExpanded(new Set());
+        setVisibleCount(PAGE_SIZE);
+      }
     } catch (err) {
       setGroups(null);
       setError(err instanceof Error ? err.message : "Не удалось загрузить звонки");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [includeRequests]);
+
+  const editVersion = useCallEditVersion();
+  useEffect(() => {
+    if (editVersion > 0) void load(startDate, endDate, departments, true);
+    // Only a manual edit of a call re-runs it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editVersion]);
 
   useEffect(() => {
     void load(initial.start, initial.end, departments);
@@ -495,10 +507,10 @@ export function ConversionView({
                 <th className="telephony-num">Звонков</th>
                 <th>Куда звонили</th>
                 <th>Кто ответил</th>
-                <th>Цех</th>
-                <th className="telephony-num">Ожидание</th>
+                <th className="call-workshop-col">Цех</th>
                 <th className="telephony-num">Разговор</th>
                 <th>Тема</th>
+                <th title="Целевой звонок: учитывается в конверсии">Целевой</th>
                 <th>Запись</th>
                 <th>Заявка на ремонт</th>
                 <th>Заказ-наряд</th>
@@ -514,7 +526,6 @@ export function ConversionView({
                 <th>{textInput("dst", "Куда звонили")}</th>
                 <th>{textInput("operator", "Кто ответил")}</th>
                 <th>{selectInput("workshop", "Цех", options.workshop)}</th>
-                <th>{textInput("wait", "Ожидание", ">30")}</th>
                 <th>{textInput("talk", "Разговор", ">30")}</th>
                 <th>
                   <select
@@ -528,6 +539,7 @@ export function ConversionView({
                     <option value="none">Нет</option>
                   </select>
                 </th>
+                <th />
                 <th />
                 <th>{yesNoInput("hasRequest", "Заявка на ремонт")}</th>
                 <th>{yesNoInput("hasWorkOrder", "Заказ-наряд")}</th>
@@ -564,11 +576,15 @@ export function ConversionView({
                       </td>
                       <td>{calledLineCell(call)}</td>
                       <td>{answeredByCell(call)}</td>
-                      <td>{call.workshop_label ?? "—"}</td>
-                      <td className="telephony-num">{call.wait_sec} с</td>
+                      <td className="call-workshop-col">
+                        <WorkshopCell event={call} />
+                      </td>
                       <td className="telephony-num">{call.answered ? `${call.talk_sec} с` : "—"}</td>
                       <td>
                         <TopicCell event={call} onOpenTranscript={setTranscriptEvent} />
+                      </td>
+                      <td>
+                        <TargetCell event={call} />
                       </td>
                       <td>
                         <span className="call-actions">
@@ -617,8 +633,9 @@ export function ConversionView({
                           target="_blank"
                           rel="noopener"
                           className="admin-btn telephony-open-wo-btn"
+                          title="Открыть заказ-наряды клиента"
                         >
-                          Открыть ЗН
+                          Открыть
                         </Link>
                       </td>
                     </tr>
@@ -658,8 +675,8 @@ export function ConversionView({
         расшифровкой и записью. Если у номера за период было несколько заказ-нарядов, будет несколько строк;
         звонки после последнего заказ-наряда — отдельная строка без заказ-наряда. В группу входят и наши перезвоны на
         пропущенные; в строке показан первый звонок, по которому состоялся разговор (иначе — первый звонок). «Существующий: Да» — на номер уже был хотя бы один заказ-наряд (любой статус) до первого звонка
-        строки. Статистика считает уникальные номера. Звонки сотрудников не учитываются. В полях «Звонков»,
-        «Ожидание» и «Разговор» можно вводить условия со знаками &gt; &lt; &gt;= &lt;= = (например «&gt;30» или
+        строки. Статистика считает уникальные номера. Звонки сотрудников не учитываются. В полях «Звонков»
+        и «Разговор» можно вводить условия со знаками &gt; &lt; &gt;= &lt;= = (например «&gt;30» или
         диапазон «&gt;30 &lt;60»), число без знака — точное значение. Тема «Нет» — тема пустая или «Тема не
         определена».
       </p>
