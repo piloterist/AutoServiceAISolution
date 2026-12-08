@@ -9,6 +9,7 @@ import type { Employee, PlannerWorkOrder, SlesarkaStatus, WorkshopJob, WorkshopJ
 import { lookupWorkOrderByPlate } from "@/lib/planner-client";
 import { minutesToTime, timeToMinutes } from "@/lib/planner-time";
 
+import { IdleWatcher } from "./useAutoRefresh";
 import { WorkOrderAutocomplete } from "./WorkOrderAutocomplete";
 
 export type JobDraft = {
@@ -78,6 +79,7 @@ export function WorkshopJobDialog({
   workshopStartTime,
   workshopEndTime,
   fivesystemsApiEnabled,
+  idleSec = 0,
   onClose,
   onSave,
   onDelete,
@@ -95,6 +97,8 @@ export function WorkshopJobDialog({
   /** Настройки → Интеграции → "Включить API" - "Получить ЗН" stays
    * disabled regardless of the Гос.номер field when this is off. */
   fivesystemsApiEnabled: boolean;
+  /** Через сколько секунд бездействия запись сама сохраняется и закрывается (0 или не задано - не закрывать). */
+  idleSec?: number;
   onClose: () => void;
   onSave: (write: WorkshopJobWrite) => Promise<void>;
   onDelete: () => Promise<void>;
@@ -178,6 +182,13 @@ export function WorkshopJobDialog({
 
   return (
     <>
+      {/* Забытое окно: через idleSec секунд без действий - сохранить (если менялось) и закрыть. */}
+      <IdleWatcher
+        active={open}
+        idleSec={idleSec}
+        busy={confirmingDelete || plateLookupBusy}
+        onIdle={() => (JSON.stringify(form) !== JSON.stringify(draft) ? void save() : onClose())}
+      />
       <AdminModal
         open={open}
         title={form.jobId ? "Запись на пост" : "Новая запись"}

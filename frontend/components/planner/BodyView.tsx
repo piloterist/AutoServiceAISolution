@@ -15,6 +15,7 @@ import {
 import { addDaysIso, addMonthsIso, diffDaysIso, formatShortDate, formatShortDay, todayIso } from "@/lib/planner-time";
 
 import { BodyCarDialog, carToDraft, emptyCarDraft, type CarDraft } from "./BodyCarDialog";
+import { RefreshBadge, useAutoRefresh } from "./useAutoRefresh";
 
 const DAY_WIDTH = 92;
 const DAYS_OPTIONS = [7, 14, 21, 28, 35] as const;
@@ -176,6 +177,9 @@ export function BodyView(props: {
   workshop: Workshop;
   employees: Employee[];
   fivesystemsApiEnabled: boolean;
+  /** Автообновление записей, секунд (0 - выключено). */
+  refreshSec: number;
+  dialogIdleSec: number;
   defaultRepairType: string;
   /** "Перейти к записи" deep link (see PlannerShell.tsx) - seeds the
    * search box and positions the date window on arrival, same as if the
@@ -210,6 +214,8 @@ function BodyViewInner({
   workshop,
   employees,
   fivesystemsApiEnabled,
+  refreshSec,
+  dialogIdleSec,
   defaultRepairType,
   initialSearch,
   currentDate,
@@ -222,6 +228,8 @@ function BodyViewInner({
   workshop: Workshop;
   employees: Employee[];
   fivesystemsApiEnabled: boolean;
+  refreshSec: number;
+  dialogIdleSec: number;
   defaultRepairType: string;
   initialSearch?: string;
   currentDate: string;
@@ -296,6 +304,16 @@ function BodyViewInner({
   };
 
   useEffect(reload, [workshop.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Автообновление: открыт диалог или тянут границу этапа - пропускаем, сотрудника не дёргаем.
+  const refreshing = useAutoRefresh({
+    intervalSec: refreshSec,
+    busy: dialogOpen || stageDrag !== null,
+    refresh: () =>
+      bodyCarsApi
+        .list(workshop.id)
+        .then((fresh) => setCars((prev) => (JSON.stringify(prev) === JSON.stringify(fresh) ? prev : fresh))),
+  });
 
   // "Перейти к записи" deep link (per product ask, 2026-10-01): once cars
   // have loaded, scroll the matched row into view - `initialDate` already
@@ -509,6 +527,7 @@ function BodyViewInner({
 
   return (
     <div className="planner-flex-col">
+      <RefreshBadge visible={refreshing} />
       <div className="planner-toolbar">
         <div className="grp">
           <button type="button" onClick={() => setCurrentDate(addDaysIso(currentDate, -1))}>
@@ -794,6 +813,7 @@ function BodyViewInner({
         employees={employees}
         workshopId={workshop.id}
         fivesystemsApiEnabled={fivesystemsApiEnabled}
+        idleSec={dialogIdleSec}
         onClose={closeDialog}
         onSave={save}
         onDelete={remove}

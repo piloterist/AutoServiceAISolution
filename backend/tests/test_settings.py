@@ -169,3 +169,28 @@ def test_order_exclusion_mode_accepts_only_the_three_values(client, auth_headers
 
     bad = client.put(SETTINGS_URL, headers=auth_headers, json={"order_exclusion_mode": "all"})
     assert bad.status_code == 422
+
+
+def test_planner_refresh_sec_default_save_and_limits(client, auth_headers) -> None:
+    current = client.get("/api/v1/settings", headers=auth_headers).json()
+    assert (current["planner_refresh_sec"], current["planner_dialog_idle_sec"]) == (60, 120)
+
+    saved = client.put("/api/v1/settings", json={"planner_refresh_sec": 30}, headers=auth_headers)
+    assert saved.status_code == 200
+    assert saved.json()["planner_refresh_sec"] == 30
+    assert client.get("/api/v1/settings", headers=auth_headers).json()["planner_refresh_sec"] == 30
+
+    off = client.put("/api/v1/settings", json={"planner_refresh_sec": 0}, headers=auth_headers)
+    assert off.json()["planner_refresh_sec"] == 0  # 0 - автообновление выключено
+
+    for bad in (5, -1, 4000):  # чаще раза в 10 секунд и больше часа нельзя
+        payload = {"planner_refresh_sec": bad}
+        res = client.put("/api/v1/settings", json=payload, headers=auth_headers)
+        assert res.status_code == 422
+
+    payload = {"planner_dialog_idle_sec": 90}
+    idle = client.put("/api/v1/settings", json=payload, headers=auth_headers)
+    assert idle.json()["planner_dialog_idle_sec"] == 90
+    for bad in (10, -5, 4000):  # меньше 30 секунд - окно закроется, пока человек печатает
+        payload = {"planner_dialog_idle_sec": bad}
+        assert client.put("/api/v1/settings", json=payload, headers=auth_headers).status_code == 422

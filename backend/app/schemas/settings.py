@@ -53,6 +53,8 @@ class AppSettingsResponse(BaseModel):
     crm_task_archive_days: int
     # Видеоконтроль: пост закреплён за записью - see models/app_settings.py.
     control_posts_enabled: bool
+    planner_refresh_sec: int
+    planner_dialog_idle_sec: int
 
     model_config = {"from_attributes": True}
 
@@ -91,6 +93,16 @@ class AppSettingsUpdate(BaseModel):
     crm_task_overdue_days: int = Field(default=3, ge=1, le=365)
     crm_task_archive_days: int = Field(default=30, ge=1, le=3650)
     control_posts_enabled: bool = False
+    planner_refresh_sec: int = Field(default=60, ge=0, le=3600)
+    planner_dialog_idle_sec: int = Field(default=120, ge=0, le=3600)
+
+    @model_validator(mode="after")
+    def _check_planner_refresh(self) -> "AppSettingsUpdate":
+        if 0 < self.planner_refresh_sec < 10:
+            raise ValueError("Автообновление планировщика: 0 (выключено) или не реже 10 секунд")
+        if 0 < self.planner_dialog_idle_sec < 30:
+            raise ValueError("Автозакрытие записи: 0 (выключено) или не меньше 30 секунд")
+        return self
 
     @model_validator(mode="after")
     def _check_crm_task_days(self) -> "AppSettingsUpdate":

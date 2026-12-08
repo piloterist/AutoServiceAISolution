@@ -36,6 +36,9 @@ export default async function PlannerPage({
   // if Settings can't be reached, "Получить ЗН" should be unavailable, not
   // silently assumed on.
   let fivesystemsApiEnabled = false;
+  // Автообновление записей, секунд (0 - выключено); при сбое настроек - значение по умолчанию.
+  let refreshSec = 60;
+  let dialogIdleSec = 120;
   // Кузовной's "Сотрудник" stage field - defaults to empty rather than
   // failing the whole Planner page if this one fetch has a hiccup (same
   // isolation as fivesystemsApiEnabled below).
@@ -52,7 +55,10 @@ export default async function PlannerPage({
   }
 
   try {
-    fivesystemsApiEnabled = (await getAppSettings()).fivesystems_api_enabled;
+    const appSettings = await getAppSettings();
+    fivesystemsApiEnabled = appSettings.fivesystems_api_enabled;
+    refreshSec = appSettings.planner_refresh_sec ?? 60;
+    dialogIdleSec = appSettings.planner_dialog_idle_sec ?? 120;
   } catch {
     // Already defaults to false above - the rest of the Planner still
     // works fine without this one setting.
@@ -90,6 +96,8 @@ export default async function PlannerPage({
           defaultWorkshopId={user?.workshopId ?? null}
           defaultRepairType={user?.defaultRepairType ?? "Все"}
           fivesystemsApiEnabled={fivesystemsApiEnabled}
+          refreshSec={refreshSec}
+          dialogIdleSec={dialogIdleSec}
           linkWorkshopId={params.workshop ?? null}
           linkSearch={params.zn ?? null}
           linkDate={params.date ?? null}

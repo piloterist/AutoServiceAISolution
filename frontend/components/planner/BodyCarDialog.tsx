@@ -10,6 +10,7 @@ import { lookupWorkOrderByPlate } from "@/lib/planner-client";
 import { BODY_STAGE_TYPES, CAR_STATUSES } from "@/lib/planner-constants";
 import { addDaysIso, diffDaysIso, formatShortDate, todayIso } from "@/lib/planner-time";
 
+import { IdleWatcher } from "./useAutoRefresh";
 import { WorkOrderAutocomplete } from "./WorkOrderAutocomplete";
 
 type StageDraft = {
@@ -134,6 +135,7 @@ export function BodyCarDialog({
   employees,
   workshopId,
   fivesystemsApiEnabled,
+  idleSec = 0,
   onClose,
   onSave,
   onDelete,
@@ -147,6 +149,8 @@ export function BodyCarDialog({
   /** Настройки → Интеграции → "Включить API" - "Получить ЗН" stays
    * disabled regardless of the Гос.номер field when this is off. */
   fivesystemsApiEnabled: boolean;
+  /** Через сколько секунд бездействия запись сама сохраняется и закрывается (0 или не задано - не закрывать). */
+  idleSec?: number;
   onClose: () => void;
   onSave: (write: BodyCarWrite) => Promise<void>;
   onDelete: () => Promise<void>;
@@ -302,6 +306,13 @@ export function BodyCarDialog({
 
   return (
     <>
+      {/* Забытое окно: через idleSec секунд без действий - сохранить (если менялось) и закрыть. */}
+      <IdleWatcher
+        active={open}
+        idleSec={idleSec}
+        busy={confirmingDelete || plateLookupBusy}
+        onIdle={() => (JSON.stringify(form) !== JSON.stringify(draft) ? void save() : onClose())}
+      />
       <AdminModal
         open={open}
         title={form.carId ? "Карточка автомобиля" : "Новая машина в кузовном цехе"}

@@ -883,7 +883,8 @@ def _format_stay(delta: timedelta) -> str:
 
 def _message_with_stay(issue: BayIssue, interval: BayOccupancy | None) -> str:
     """Текст ошибки «нет заказ-наряда» + сколько машина провела в ремонте: пока не выехала -
-    «Машина в боксе.», после выезда - длительность заезда. Считается при показе, в базе текст прежний."""
+    «Машина в боксе.», после выезда - длительность заезда. Считается при показе, в базе текст
+    прежний."""
     if issue.kind != ISSUE_NO_WORK_ORDER or interval is None:
         return issue.message
     if interval.ended_at is None:
@@ -909,7 +910,10 @@ def list_issues(db: Session, *, status: str = "all") -> list[dict]:
     rows = db.execute(query.limit(500)).all()
     occupancy_ids = {issue.occupancy_id for issue, *_ in rows if issue.occupancy_id}
     intervals = (
-        {o.id: o for o in db.scalars(select(BayOccupancy).where(BayOccupancy.id.in_(occupancy_ids)))}
+        {
+            o.id: o
+            for o in db.scalars(select(BayOccupancy).where(BayOccupancy.id.in_(occupancy_ids)))
+        }
         if occupancy_ids
         else {}
     )

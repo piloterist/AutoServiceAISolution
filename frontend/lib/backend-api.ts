@@ -193,6 +193,10 @@ export type AppSettings = {
   // search (WorkOrderAutocomplete) - see backend services/planner_service.
   // search_work_orders. Off by default.
   planner_search_exclude_closed_orders: boolean;
+  // Планировщик: автообновление страницы, секунд (0 - выключено).
+  planner_refresh_sec: number;
+  // Планировщик: через сколько секунд бездействия открытая запись сама сохраняется и закрывается (0 - не закрывать).
+  planner_dialog_idle_sec: number;
 };
 
 export type StatusSummaryItem = {

@@ -116,6 +116,18 @@ class AppSettings(Base):
         Integer, nullable=False, default=180, server_default="180"
     )
 
+    # Планировщик: как часто (секунд) страница сама подтягивает записи, чтобы у администратора
+    # не висели устаревшие данные (видеоконтроль, другие сотрудники). 0 - не обновлять.
+    planner_refresh_sec: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=60, server_default="60"
+    )
+
+    # Планировщик: если открытая запись не тронута столько секунд, она сама сохраняется (когда
+    # менялась) и закрывается, чтобы забытое окно не блокировало автообновление. 0 - не закрывать.
+    planner_dialog_idle_sec: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=120, server_default="120"
+    )
+
     # Hides ЗН already in a terminal status ("Закрыт"/"Выполнен") from the
     # Planner's "Заказ-наряд" search (services/planner_service.
     # search_work_orders) - product ask, 2026-10-05: linking a new Planner

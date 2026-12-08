@@ -83,6 +83,10 @@ export function SettingsForm({
   const [plannerAutoMatchIntervalMinutes, setPlannerAutoMatchIntervalMinutes] = useState(
     String(initialSettings.planner_auto_match_interval_minutes),
   );
+  const [plannerRefreshSec, setPlannerRefreshSec] = useState(String(initialSettings.planner_refresh_sec ?? 60));
+  const [plannerDialogIdleSec, setPlannerDialogIdleSec] = useState(
+    String(initialSettings.planner_dialog_idle_sec ?? 120),
+  );
   const [plannerSearchExcludeClosedOrders, setPlannerSearchExcludeClosedOrders] = useState(
     initialSettings.planner_search_exclude_closed_orders,
   );
@@ -145,6 +149,8 @@ export function SettingsForm({
           crm_task_overdue_days: Number(crmTaskOverdueDays) || 3,
           crm_task_archive_days: Number(crmTaskArchiveDays) || 30,
           control_posts_enabled: controlPostsEnabled,
+          planner_refresh_sec: plannerRefreshSec.trim() === "" ? 60 : Number(plannerRefreshSec),
+          planner_dialog_idle_sec: plannerDialogIdleSec.trim() === "" ? 120 : Number(plannerDialogIdleSec),
         } satisfies AppSettings),
       });
       if (!res.ok) throw new Error(await res.text());
@@ -349,6 +355,44 @@ export function SettingsForm({
 
       <div className="settings-subgroup">
         <h3 className="settings-subgroup-title">Планировщик</h3>
+
+        <div className="settings-field">
+          <label htmlFor="planner-refresh-sec">Автообновление страницы (сек)</label>
+          <input
+            id="planner-refresh-sec"
+            type="number"
+            min={0}
+            max={3600}
+            value={plannerRefreshSec}
+            onChange={(event) => setPlannerRefreshSec(event.target.value)}
+          />
+        </div>
+
+        <p className="settings-description">
+          Как часто открытый планировщик сам подтягивает свежие записи (сверху на секунду
+          появляется «Обновление…»). 0 — не обновлять; допустимо от 10 до 3600 секунд. Пока у
+          сотрудника открыта запись или он перетаскивает карточку, обновление пропускается и ничего
+          не закрывается.
+        </p>
+
+        <div className="settings-field">
+          <label htmlFor="planner-dialog-idle-sec">Закрывать открытую запись при бездействии (сек)</label>
+          <input
+            id="planner-dialog-idle-sec"
+            type="number"
+            min={0}
+            max={3600}
+            value={plannerDialogIdleSec}
+            onChange={(event) => setPlannerDialogIdleSec(event.target.value)}
+          />
+        </div>
+
+        <p className="settings-description">
+          Если в открытой записи столько секунд ничего не нажимали, она сама сохраняется (если в
+          ней что-то меняли; иначе просто закрывается) — чтобы забытое окно не мешало
+          автообновлению. 0 — не закрывать; допустимо от 30 до 3600 секунд. Если сохранить не
+          удалось (например, не заполнено обязательное поле), окно остаётся открытым с ошибкой.
+        </p>
 
         <label className="settings-checkbox">
           <input

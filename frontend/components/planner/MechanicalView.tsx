@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { RefreshBadge, useAutoRefresh } from "./useAutoRefresh";
+
 import { DateInput } from "@/components/DateInput";
 import type { Employee, SlesarkaStatus, Workshop, WorkshopJob, WorkshopJobWrite } from "@/lib/backend-api";
 import { workshopJobsApi } from "@/lib/planner-client";
@@ -119,6 +121,9 @@ export function MechanicalView(props: {
   statuses: SlesarkaStatus[];
   employees: Employee[];
   fivesystemsApiEnabled: boolean;
+  /** Автообновление записей, секунд (0 - выключено): Настройки → «Автообновление планировщика». */
+  refreshSec: number;
+  dialogIdleSec: number;
   /** "Перейти к записи" deep link (see PlannerShell.tsx) - seeds the
    * search box and positions the date window on arrival, same as if the
    * operator had typed the ЗН number in themselves. */
@@ -167,6 +172,8 @@ function MechanicalViewInner({
   statuses,
   employees,
   fivesystemsApiEnabled,
+  refreshSec,
+  dialogIdleSec,
   initialSearch,
   viewSpan,
   setViewSpan,
@@ -179,6 +186,8 @@ function MechanicalViewInner({
   statuses: SlesarkaStatus[];
   employees: Employee[];
   fivesystemsApiEnabled: boolean;
+  refreshSec: number;
+  dialogIdleSec: number;
   initialSearch?: string;
   viewSpan: ViewSpan;
   setViewSpan: (span: ViewSpan) => void;
@@ -275,6 +284,17 @@ function MechanicalViewInner({
   };
 
   useEffect(reload, [workshop.id, days[0], days[days.length - 1]]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Автообновление: тихо подменяет записи на свежие, пока открыт диалог или идёт перетаскивание -
+  // пропускает (сотрудника не выбрасывает из формы). Не изменилось - состояние не трогаем.
+  const refreshing = useAutoRefresh({
+    intervalSec: refreshSec,
+    busy: dialogOpen || dragState !== null,
+    refresh: () =>
+      workshopJobsApi
+        .list(workshop.id, days[0], days[days.length - 1])
+        .then((fresh) => setJobs((prev) => (JSON.stringify(prev) === JSON.stringify(fresh) ? prev : fresh))),
+  });
 
   // "Перейти к записи" deep link (per product ask, 2026-10-01): once jobs
   // for the (already correctly positioned, via `initialDate` above)
@@ -509,6 +529,7 @@ function MechanicalViewInner({
 
   return (
     <div className="planner-flex-col">
+      <RefreshBadge visible={refreshing} />
       <div className="planner-toolbar">
         <div className="grp">
           <button type="button" onClick={() => setCurrentDate(addDaysIso(currentDate, -1))}>
@@ -792,6 +813,7 @@ function MechanicalViewInner({
         workshopStartTime={workshop.start_time}
         workshopEndTime={workshop.end_time}
         fivesystemsApiEnabled={fivesystemsApiEnabled}
+        idleSec={dialogIdleSec}
         onClose={closeDialog}
         onSave={save}
         onDelete={remove}

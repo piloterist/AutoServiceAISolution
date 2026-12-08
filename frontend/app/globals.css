@@ -2843,6 +2843,23 @@ table.admin-data-table td.audit-changes-cell {
    read as one control instead of two. Both rows stay flex-shrink: 0
    (they're inside .planner-flex-col) so the grid below is what actually
    gives up space, never these. */
+/* Автообновление планировщика: плашка поверх страницы, ничего не сдвигает. */
+.planner-refresh-badge {
+  position: fixed;
+  top: 0.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  padding: 0.25rem 0.9rem;
+  border-radius: 999px;
+  background: var(--accent, #2563eb);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
 .planner-header {
   display: flex;
   align-items: center;

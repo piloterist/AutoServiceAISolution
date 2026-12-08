@@ -53,6 +53,8 @@ def update_app_settings(
     crm_task_overdue_days: int = 3,
     crm_task_archive_days: int = 30,
     control_posts_enabled: bool = False,
+    planner_refresh_sec: int = 60,
+    planner_dialog_idle_sec: int = 120,
     allocate_external: bool = False,
 ) -> AppSettings:
     settings = get_app_settings(db)
@@ -81,6 +83,8 @@ def update_app_settings(
     settings.crm_task_overdue_days = crm_task_overdue_days
     settings.crm_task_archive_days = crm_task_archive_days
     settings.control_posts_enabled = control_posts_enabled
+    settings.planner_refresh_sec = planner_refresh_sec
+    settings.planner_dialog_idle_sec = planner_dialog_idle_sec
     settings.allocate_external = allocate_external
     db.commit()
     db.refresh(settings)
