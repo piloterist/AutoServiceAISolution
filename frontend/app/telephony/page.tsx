@@ -79,13 +79,16 @@ export default async function TelephonyPage({
   // The planner's record form (drag to «Записан на осмотр»): статусы слесарки and the 5Systems switch.
   let slesarkaStatuses: SlesarkaStatus[] = [];
   let fivesystemsApiEnabled = false;
+  let boardRefreshSec = 120; // автообновление доски, сек (0 - выключено); при сбое настроек - по умолчанию
   try {
     slesarkaStatuses = await getSlesarkaStatuses();
   } catch {
     slesarkaStatuses = [];
   }
   try {
-    fivesystemsApiEnabled = (await getAppSettings()).fivesystems_api_enabled;
+    const appSettings = await getAppSettings();
+    fivesystemsApiEnabled = appSettings.fivesystems_api_enabled;
+    boardRefreshSec = appSettings.crm_board_refresh_sec ?? 120;
   } catch {
     fivesystemsApiEnabled = false;
   }
@@ -127,6 +130,7 @@ export default async function TelephonyPage({
           canPickBoardEmployee={canPickBoardEmployee}
           slesarkaStatuses={slesarkaStatuses}
           fivesystemsApiEnabled={fivesystemsApiEnabled}
+          boardRefreshSec={boardRefreshSec}
           initialTab={
             params.tab === "conversion"
               ? "conversion"

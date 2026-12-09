@@ -22,6 +22,7 @@ import {
 import { TaskDetailModal } from "@/components/crm/TaskDetailModal";
 import { AdminModal } from "@/components/settings/AdminModal";
 import { InspectionBookingDialog } from "@/components/crm/InspectionBookingDialog";
+import { RefreshBadge, useAutoRefresh } from "@/components/planner/useAutoRefresh";
 import type {
   CrmTask,
   CrmTaskListResponse,
@@ -31,7 +32,6 @@ import type {
   Workshop,
 } from "@/lib/backend-api";
 
-const REFRESH_MS = 60_000;
 const ALL_WORKSHOPS = "";
 
 /** "2 дн. 3 ч" / "5 ч" / "меньше часа" - how long the card has been in its column. */
@@ -68,6 +68,7 @@ export function TaskBoard({
   highlightId = null,
   onClearHighlight,
   active = true,
+  refreshSec = 120,
 }: {
   workshops: Workshop[];
   /** The user's own цех or the one from a deep link (planner badge); "Все" if none. */
@@ -87,6 +88,8 @@ export function TaskBoard({
    * would not show up until the next poll: every switch to the board reloads it, and the periodic
    * poll runs only while it is visible. */
   active?: boolean;
+  /** Автообновление, секунд (0 - выключено): Настройки → «Автообновление доски». */
+  refreshSec?: number;
 }) {
   const [workshopId, setWorkshopId] = useState(
     initialWorkshopId && workshops.some((w) => w.id === initialWorkshopId) ? initialWorkshopId : ALL_WORKSHOPS,
@@ -174,12 +177,19 @@ export function TaskBoard({
     }
   }, [workshopId, employeeId, showArchived]);
 
+  // На вкладку вернулись (или сменили фильтр) - обновляем сразу.
   useEffect(() => {
     if (!active) return;
     void load();
-    const timer = setInterval(() => void load(), REFRESH_MS);
-    return () => clearInterval(timer);
   }, [load, active]);
+
+  // Периодическое обновление: пока открыто окно карточки / диалог или идёт перетаскивание - пропускаем,
+  // ничего не закрываем. Вкладка браузера в фоне тоже пропускается (см. useAutoRefresh).
+  const refreshing = useAutoRefresh({
+    intervalSec: active ? refreshSec : 0,
+    busy: dragId !== null || refusing !== null || booking !== null || opened !== null || creating,
+    refresh: load,
+  });
 
   // A highlighted card must be visible: drop the filters, and bring it into view once loaded.
   useEffect(() => {
@@ -277,6 +287,7 @@ export function TaskBoard({
 
   return (
     <div className="task-board">
+      <RefreshBadge visible={refreshing} />
       {highlightId && (
         <div className="task-board-highlight">
           Показана задача по звонку, остальные приглушены.

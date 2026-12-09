@@ -122,6 +122,11 @@ class AppSettings(Base):
         Integer, nullable=False, default=60, server_default="60"
     )
 
+    # Доска задач CRM: как часто (секунд) страница сама подтягивает карточки. 0 - не обновлять.
+    crm_board_refresh_sec: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=120, server_default="120"
+    )
+
     # Планировщик: если открытая запись не тронута столько секунд, она сама сохраняется (когда
     # менялась) и закрывается, чтобы забытое окно не блокировало автообновление. 0 - не закрывать.
     planner_dialog_idle_sec: Mapped[int] = mapped_column(

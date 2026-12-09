@@ -109,6 +109,7 @@ export function SettingsForm({
   const [crmTaskWarnDays, setCrmTaskWarnDays] = useState(String(initialSettings.crm_task_warn_days));
   const [crmTaskOverdueDays, setCrmTaskOverdueDays] = useState(String(initialSettings.crm_task_overdue_days));
   const [crmTaskArchiveDays, setCrmTaskArchiveDays] = useState(String(initialSettings.crm_task_archive_days));
+  const [crmBoardRefreshSec, setCrmBoardRefreshSec] = useState(String(initialSettings.crm_board_refresh_sec ?? 120));
   const [controlPostsEnabled, setControlPostsEnabled] = useState(initialSettings.control_posts_enabled ?? false);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [autoMatchState, setAutoMatchState] = useState<"idle" | "running" | "done" | "error">(
@@ -148,6 +149,7 @@ export function SettingsForm({
           crm_task_warn_days: Number(crmTaskWarnDays) || 1,
           crm_task_overdue_days: Number(crmTaskOverdueDays) || 3,
           crm_task_archive_days: Number(crmTaskArchiveDays) || 30,
+          crm_board_refresh_sec: crmBoardRefreshSec.trim() === "" ? 120 : Number(crmBoardRefreshSec),
           control_posts_enabled: controlPostsEnabled,
           planner_refresh_sec: plannerRefreshSec.trim() === "" ? 60 : Number(plannerRefreshSec),
           planner_dialog_idle_sec: plannerDialogIdleSec.trim() === "" ? 120 : Number(plannerDialogIdleSec),
@@ -587,13 +589,27 @@ export function SettingsForm({
             onChange={(event) => setCrmTaskArchiveDays(event.target.value)}
           />
         </div>
+        <div className="settings-field">
+          <label htmlFor="crm-board-refresh-sec">Автообновление доски (сек)</label>
+          <input
+            id="crm-board-refresh-sec"
+            type="number"
+            min={0}
+            max={3600}
+            value={crmBoardRefreshSec}
+            onChange={(event) => setCrmBoardRefreshSec(event.target.value)}
+          />
+        </div>
 
         <p className="settings-description">
           Телефон попадает на доску кнопкой «На контроль» у звонка. Пока карточка висит в столбце
           «На контроле» дольше первого срока, она розовая, дольше второго — красная; сроки считаются
           от попадания карточки в столбец. Рядом с трубкой в планировщике показывается число карточек
           цеха, дошедших хотя бы до розового срока. Карточки «Отказ» и «Заказ-наряд» старше срока
-          архива скрываются с доски; вернуть их можно галкой «Показать архивные».
+          архива скрываются с доски; вернуть их можно галкой «Показать архивные». Открытая доска сама
+          подтягивает карточки раз в «Автообновление доски» секунд (сверху на секунду появляется
+          «Обновление…»; 0 — не обновлять, допустимо от 10 до 3600). Пока открыто окно карточки или
+          идёт перетаскивание, обновление пропускается.
         </p>
       </div>
 

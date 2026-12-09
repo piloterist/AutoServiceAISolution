@@ -195,6 +195,8 @@ export type AppSettings = {
   planner_search_exclude_closed_orders: boolean;
   // Планировщик: автообновление страницы, секунд (0 - выключено).
   planner_refresh_sec: number;
+  // Доска задач CRM: автообновление, секунд (0 - выключено).
+  crm_board_refresh_sec: number;
   // Планировщик: через сколько секунд бездействия открытая запись сама сохраняется и закрывается (0 - не закрывать).
   planner_dialog_idle_sec: number;
 };

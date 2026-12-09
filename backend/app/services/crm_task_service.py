@@ -373,20 +373,25 @@ def _cutoff(task: CrmTask) -> datetime:
     return max(moments)
 
 
+def _car_inspection_dates(db: Session, car_id: uuid.UUID) -> tuple[date | None, date | None]:
+    """Даты осмотра записи кузовного цеха: этап «Осмотр», а если его нет (запись создана руками
+    с доски или этап переименовали) - все этапы записи."""
+    stages = select(func.min(BodyCarStage.start_date), func.max(BodyCarStage.end_date)).where(
+        BodyCarStage.body_car_id == car_id
+    )
+    first, last = db.execute(stages.where(BodyCarStage.stage_name == INSPECTION_STAGE)).one()
+    if first is None:
+        first, last = db.execute(stages).one()
+    return first, last
+
+
 def _take_inspection(db: Session, task: CrmTask, car: BodyCar) -> None:
     """Данные записи на осмотр на карточку: когда создана, автомобиль, клиент, даты осмотра."""
     task.inspection_at = car.created_at
     task.body_car_id = car.id
     task.car_description = car.car_description or car.plate
     task.client_name = task.client_name or car.client_name
-    stages = select(func.min(BodyCarStage.start_date), func.max(BodyCarStage.end_date)).where(
-        BodyCarStage.body_car_id == car.id
-    )
-    first, last = db.execute(stages.where(BodyCarStage.stage_name == INSPECTION_STAGE)).one()
-    if first is None:  # запись создана руками с доски: этапа «Осмотр» может не быть
-        first, last = db.execute(stages).one()
-    task.inspection_date = first
-    task.inspection_end_date = last
+    task.inspection_date, task.inspection_end_date = _car_inspection_dates(db, car.id)
 
 
 def _take_job(task: CrmTask, job: WorkshopJob) -> None:
@@ -515,6 +520,37 @@ def sync_tasks(db: Session) -> None:
                 task.request_number = request.external_number
                 task.client_name = task.client_name or request.customer_name
                 changed = True
+
+    # Запись планировщика, с которой связана карточка, могли перенести на другой день: дата осмотра
+    # на карточке следует за записью.
+    for task in tasks:
+        if task.status != TASK_STATUS_INSPECTION or not task.inspection_at:
+            continue
+        old_date = task.inspection_date
+        old_end = task.inspection_end_date
+        if task.body_car_id is not None:
+            if db.get(BodyCar, task.body_car_id) is not None:
+                task.inspection_date, task.inspection_end_date = _car_inspection_dates(
+                    db, task.body_car_id
+                )
+        elif task.workshop_job_id is not None:
+            job = db.get(WorkshopJob, task.workshop_job_id)
+            if job is not None:
+                task.inspection_date = task.inspection_end_date = job.job_date
+        if (task.inspection_date, task.inspection_end_date) != (old_date, old_end):
+            _log(
+                db,
+                task,
+                {
+                    "inspection_date": {
+                        "old": _fmt_date(old_date),
+                        "new": _fmt_date(task.inspection_date),
+                    }
+                },
+                actor_id=None,
+                actor_name=SYSTEM_ACTOR,
+            )
+            changed = True
 
     for task in tasks:
         if task.status == before[task.id]:

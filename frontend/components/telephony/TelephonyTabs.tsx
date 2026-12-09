@@ -40,6 +40,7 @@ export function TelephonyTabs({
   canPickBoardEmployee = true,
   slesarkaStatuses,
   fivesystemsApiEnabled,
+  boardRefreshSec = 120,
   initialTab = "board",
   conversionFrom,
   conversionTo,
@@ -67,6 +68,8 @@ export function TelephonyTabs({
   /** The planner record form opened from the board (drag to «Записан на осмотр»). */
   slesarkaStatuses: SlesarkaStatus[];
   fivesystemsApiEnabled: boolean;
+  /** Автообновление доски задач, секунд (0 - выключено): Настройки → «Автообновление доски». */
+  boardRefreshSec?: number;
   initialTab?: TabKey;
   // Deep link from the Аналитика donuts (see ConversionView's props).
   conversionFrom?: string;
@@ -159,6 +162,7 @@ export function TelephonyTabs({
           employeeFilterLocked={!canPickBoardEmployee}
           slesarkaStatuses={slesarkaStatuses}
           fivesystemsApiEnabled={fivesystemsApiEnabled}
+          refreshSec={boardRefreshSec}
           active={tab === "board"}
           highlightId={highlightId}
           onClearHighlight={() => setHighlightId(null)}

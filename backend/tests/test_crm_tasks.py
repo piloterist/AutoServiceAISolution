@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.body_car import BodyCar
@@ -1319,3 +1320,42 @@ def test_manual_card_through_the_api(client, db_session, auth_headers) -> None:
         headers=auth_headers,
     ).json()
     assert standalone["linked"] is None and standalone["task"]["source"] == "manual"
+
+
+# ---- дата осмотра на карточке следует за записью планировщика -----------------------------
+
+
+def test_the_inspection_date_follows_a_body_car_moved_to_another_day(db_session) -> None:
+    workshop = _workshop(db_session)
+    task = _task(db_session, _call(db_session, at=_now() - timedelta(hours=1)), workshop.id)
+    car = _body_car(db_session, workshop, created_at=_now(), phone="123")
+    service.move_task(
+        db_session, task.id, "inspection", reason=None, body_car_id=car.id, actor_name="Тест"
+    )
+    assert task.inspection_date == date(2026, 11, 16)
+
+    # В планировщике осмотр перенесли на другой день.
+    stage = db_session.scalars(select(BodyCarStage).where(BodyCarStage.body_car_id == car.id)).one()
+    stage.start_date = stage.end_date = date(2026, 12, 5)
+    db_session.commit()
+
+    assert _status(db_session, task) == "inspection"
+    assert task.inspection_date == task.inspection_end_date == date(2026, 12, 5)
+    assert task.body_car_id == car.id
+
+
+def test_the_inspection_date_follows_a_workshop_job_moved_to_another_day(db_session) -> None:
+    workshop = _workshop(db_session, "Слесарный")
+    task = _task(db_session, _call(db_session, at=_now() - timedelta(hours=1)), workshop.id)
+    job = _manual_job(db_session, workshop, created_at=_now())
+    service.move_task(
+        db_session, task.id, "inspection", reason=None, workshop_job_id=job.id, actor_name="Тест"
+    )
+    assert task.inspection_date == date(2026, 11, 18)
+
+    job.job_date = date(2026, 12, 7)
+    db_session.commit()
+
+    assert _status(db_session, task) == "inspection"
+    assert task.inspection_date == task.inspection_end_date == date(2026, 12, 7)
+    assert task.workshop_job_id == job.id

@@ -194,3 +194,21 @@ def test_planner_refresh_sec_default_save_and_limits(client, auth_headers) -> No
     for bad in (10, -5, 4000):  # меньше 30 секунд - окно закроется, пока человек печатает
         payload = {"planner_dialog_idle_sec": bad}
         assert client.put("/api/v1/settings", json=payload, headers=auth_headers).status_code == 422
+
+
+def test_crm_board_refresh_sec_default_save_and_limits(client, auth_headers) -> None:
+    current = client.get("/api/v1/settings", headers=auth_headers).json()
+    assert current["crm_board_refresh_sec"] == 120
+
+    saved = client.put("/api/v1/settings", json={"crm_board_refresh_sec": 45}, headers=auth_headers)
+    assert saved.status_code == 200 and saved.json()["crm_board_refresh_sec"] == 45
+    assert (
+        client.get("/api/v1/settings", headers=auth_headers).json()["crm_board_refresh_sec"] == 45
+    )
+
+    off = client.put("/api/v1/settings", json={"crm_board_refresh_sec": 0}, headers=auth_headers)
+    assert off.json()["crm_board_refresh_sec"] == 0  # 0 - автообновление выключено
+
+    for bad in (5, -1, 4000):
+        payload = {"crm_board_refresh_sec": bad}
+        assert client.put("/api/v1/settings", json=payload, headers=auth_headers).status_code == 422

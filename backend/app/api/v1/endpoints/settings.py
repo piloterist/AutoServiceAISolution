@@ -53,6 +53,7 @@ def write_settings(
         crm_task_archive_days=payload.crm_task_archive_days,
         control_posts_enabled=payload.control_posts_enabled,
         planner_refresh_sec=payload.planner_refresh_sec,
+        crm_board_refresh_sec=payload.crm_board_refresh_sec,
         planner_dialog_idle_sec=payload.planner_dialog_idle_sec,
         allocate_external=payload.allocate_external,
     )
