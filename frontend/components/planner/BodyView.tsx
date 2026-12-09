@@ -196,10 +196,26 @@ export function BodyView(props: {
   // viewport) - see MechanicalView's identical scrollLeftRef for the full
   // explanation of why this needs its own, separate fix from currentDate.
   const scrollLeftRef = useRef(0);
+  // Фильтры сверху (поиск, «Вид ремонта», «Показать») живут здесь же, по той же причине: после
+  // сохранения записи BodyViewInner пересоздаётся, и фильтры не должны сбрасываться. Они сбрасываются
+  // только при заходе на страницу заново или кнопкой «Сбросить».
+  const defaultFilter: RepairTypeFilter = REPAIR_TYPE_FILTERS.includes(props.defaultRepairType as RepairTypeFilter)
+    ? (props.defaultRepairType as RepairTypeFilter)
+    : "Все";
+  const [search, setSearch] = useState(props.initialSearch ?? "");
+  const [repairTypeFilter, setRepairTypeFilter] = useState<RepairTypeFilter>(defaultFilter);
+  const [scope, setScope] = useState<BodyScope>("current");
   return (
     <BodyViewInner
       key={instanceKey}
       {...props}
+      search={search}
+      setSearch={setSearch}
+      repairTypeFilter={repairTypeFilter}
+      setRepairTypeFilter={setRepairTypeFilter}
+      scope={scope}
+      setScope={setScope}
+      defaultFilter={defaultFilter}
       currentDate={currentDate}
       setCurrentDate={setCurrentDate}
       daysCount={daysCount}
@@ -216,8 +232,14 @@ function BodyViewInner({
   fivesystemsApiEnabled,
   refreshSec,
   dialogIdleSec,
-  defaultRepairType,
   initialSearch,
+  search,
+  setSearch,
+  repairTypeFilter,
+  setRepairTypeFilter,
+  scope,
+  setScope,
+  defaultFilter,
   currentDate,
   setCurrentDate,
   daysCount,
@@ -232,6 +254,14 @@ function BodyViewInner({
   dialogIdleSec: number;
   defaultRepairType: string;
   initialSearch?: string;
+  search: string;
+  setSearch: (value: string) => void;
+  repairTypeFilter: RepairTypeFilter;
+  setRepairTypeFilter: (value: RepairTypeFilter) => void;
+  scope: BodyScope;
+  setScope: (value: BodyScope) => void;
+  /** Значение «Вида ремонта» по умолчанию (своё у пользователя): к нему возвращает «Сбросить». */
+  defaultFilter: RepairTypeFilter;
   currentDate: string;
   setCurrentDate: (date: string) => void;
   daysCount: (typeof DAYS_OPTIONS)[number];
@@ -239,21 +269,14 @@ function BodyViewInner({
   scrollLeftRef: { current: number };
   onWritten: () => void;
 }) {
-  const [search, setSearch] = useState(initialSearch ?? "");
   // Scrolls the matched row into view once it's actually on the page - see
   // the effect right after `reload` below. A ref map (not one ref) since
   // the vertical list can be long and which row needs it isn't known until
   // `cars` loads.
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
   const didScrollToLinkRef = useRef(false);
-  const [repairTypeFilter, setRepairTypeFilter] = useState<RepairTypeFilter>(
-    REPAIR_TYPE_FILTERS.includes(defaultRepairType as RepairTypeFilter)
-      ? (defaultRepairType as RepairTypeFilter)
-      : "Все",
-  );
   // «Показ» (product ask, 2026-11-23): текущие - машины, попавшие в выбранный период (как раньше);
   // активные - все машины, чей ЗН не «Закрыт», независимо от периода; все - вообще все записи.
-  const [scope, setScope] = useState<BodyScope>("current");
   const [cars, setCars] = useState<BodyCar[]>([]);
   const [dialogDraft, setDialogDraft] = useState<CarDraft | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -580,7 +603,14 @@ function BodyViewInner({
         </div>
         <div className="grp planner-search-grp">
           <input type="search" placeholder="Поиск автомобиля" value={search} onChange={(e) => setSearch(e.target.value)} />
-          <button type="button" onClick={() => setSearch("")}>
+          <button
+            type="button"
+            onClick={() => {
+              setSearch("");
+              setRepairTypeFilter(defaultFilter);
+              setScope("current");
+            }}
+          >
             Сбросить
           </button>
         </div>
