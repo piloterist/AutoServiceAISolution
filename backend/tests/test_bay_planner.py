@@ -1396,3 +1396,184 @@ def test_a_second_entry_over_a_stay_with_a_plate_still_goes_to_review(
     db_session.expire_all()
     stays = db_session.scalars(select(BayOccupancy)).all()
     assert len(stays) == 2 and all(s.ended_at is None for s in stays)  # как раньше
+
+
+# ---- объединение заездов одной машины после исправления номера (2026-12-09, Бокс 3) ----
+
+
+def _two_overlapping_stays(client, headers, bay_id):
+    """Машина заехала в 10:00; в 11:30 камера увидела «другой» номер, открыв второй заезд (11:30
+    - 11:50), а в 12:30 первая машина уехала."""
+    _event_with_confidence(
+        client, headers, bay_id, "entry_confirmed", "А612СМ777", 0.95, moment(10)
+    )
+    _event_with_confidence(
+        client, headers, bay_id, "entry_confirmed", "К555ММ77", 0.95, moment(11, 30)
+    )
+    _event_with_confidence(
+        client, headers, bay_id, "exit_confirmed", "К555ММ77", 0.95, moment(11, 50)
+    )
+    _event_with_confidence(
+        client, headers, bay_id, "exit_confirmed", "А612СМ777", 0.95, moment(12, 30)
+    )
+
+
+def test_fixing_a_plate_to_that_of_an_earlier_stay_merges_the_two_stays(
+    client, auth_headers, db_session, workshop, statuses, bay_id
+) -> None:
+    _two_overlapping_stays(client, auth_headers, bay_id)
+    db_session.expire_all()
+    first, second = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert first.plate == "А612СМ777" and second.plate == "К555ММ77"
+    first_job, second_job = first.workshop_job_id, second.workshop_job_id
+    assert first_job != second_job
+
+    response = _patch_plate(client, auth_headers, second.id, plate="а612см777")
+
+    assert response.status_code == 200, response.text
+    item = response.json()
+    assert item["id"] == str(first.id)  # остаётся более ранний заезд
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy)).all()
+    assert [s.id for s in stays] == [first.id]
+    kept = stays[0]
+    assert kept.started_at == moment(10) and kept.ended_at == moment(12, 30)
+    assert kept.workshop_job_id == first_job
+    # Запись плана второго заезда (её завела камера) отменена, у первой конец - время выезда.
+    assert db_session.get(WorkshopJob, second_job).status_id == statuses["Отмена"].id
+    assert db_session.get(WorkshopJob, first_job).end_time == time(12, 30)
+    # Ошибка «нет заказ-наряда» осталась одна, у общего заезда.
+    open_issues = db_session.scalars(select(BayIssue).where(BayIssue.resolved_at.is_(None))).all()
+    assert [i.occupancy_id for i in open_issues] == [first.id]
+
+
+def test_fixing_a_plate_to_that_of_a_still_open_later_stay_reopens_the_first(
+    client, auth_headers, db_session, workshop, statuses, bay_id
+) -> None:
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "А612СМ777", 0.95, moment(10)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "exit_confirmed", "А612СМ777", 0.95, moment(10, 40)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "К555ММ77", 0.95, moment(11, 30)
+    )
+    db_session.expire_all()
+    first, second = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert first.ended_at is not None and second.ended_at is None
+
+    response = _patch_plate(client, auth_headers, second.id, plate="А612СМ777")
+
+    assert response.status_code == 200, response.text
+    db_session.expire_all()
+    (kept,) = db_session.scalars(select(BayOccupancy)).all()
+    assert kept.id == first.id and kept.ended_at is None and kept.exit_event_id is None
+    assert db_session.get(WorkshopJob, kept.workshop_job_id).status_id == statuses["В работе"].id
+
+
+def test_stays_with_another_confident_car_between_them_are_not_merged(
+    client, auth_headers, db_session, workshop, statuses, bay_id
+) -> None:
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "А612СМ777", 0.95, moment(9)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "exit_confirmed", "А612СМ777", 0.95, moment(9, 30)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "Е560КС977", 0.95, moment(10)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "exit_confirmed", "Е560КС977", 0.95, moment(11)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "К555ММ77", 0.95, moment(12)
+    )
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert len(stays) == 3
+
+    response = _patch_plate(client, auth_headers, stays[2].id, plate="А612СМ777")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["id"] == str(stays[2].id)
+    db_session.expire_all()
+    assert len(db_session.scalars(select(BayOccupancy)).all()) == 3  # между ними другая машина
+
+
+def test_a_plate_fix_without_an_earlier_stay_of_that_car_merges_nothing(
+    client, auth_headers, db_session, workshop, statuses, bay_id
+) -> None:
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "А612СМ777", 0.95, moment(10)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "exit_confirmed", "А612СМ777", 0.95, moment(10, 40)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "К555ММ77", 0.95, moment(11, 30)
+    )
+    db_session.expire_all()
+    second = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()[1]
+
+    _patch_plate(client, auth_headers, second.id, plate="Е560КС977")
+
+    db_session.expire_all()
+    assert len(db_session.scalars(select(BayOccupancy)).all()) == 2
+
+
+def test_fixing_a_plate_merges_with_the_stay_left_open_overnight(
+    client, auth_headers, db_session, workshop, statuses, bay_id
+) -> None:
+    """Машина осталась на ночь, узел оборвался (выезда нет), утром та же машина читается по-другому:
+    предыдущий заезд - вчерашний, и объединяются именно они."""
+    evening = datetime(2026, 10, 30, 15, 0, tzinfo=UTC)  # 18:00 по Москве
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "А612СМ777", 0.95, evening
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "К555ММ77", 0.95, moment(9)
+    )
+    db_session.expire_all()
+    first, second = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    yesterday_job, today_job = first.workshop_job_id, second.workshop_job_id
+    assert yesterday_job != today_job
+
+    response = _patch_plate(client, auth_headers, second.id, plate="А612СМ777")
+
+    assert response.status_code == 200, response.text
+    db_session.expire_all()
+    (kept,) = db_session.scalars(select(BayOccupancy)).all()
+    assert kept.id == first.id and kept.ended_at is None and kept.started_at == evening
+    # Запись плана - сегодняшняя; вчерашняя остаётся как была.
+    assert kept.workshop_job_id == today_job
+    assert db_session.get(WorkshopJob, today_job).status_id != statuses["Отмена"].id
+    assert db_session.get(WorkshopJob, yesterday_job).status_id != statuses["Отмена"].id
+
+
+def test_it_is_merged_with_the_nearest_previous_stay_not_with_any_earlier_one_of_that_plate(
+    client, auth_headers, db_session, workshop, statuses, bay_id
+) -> None:
+    for kind, plate, at in (
+        ("entry_confirmed", "А612СМ777", moment(9)),
+        ("exit_confirmed", "А612СМ777", moment(9, 30)),
+        ("entry_confirmed", "Е560КС977", moment(10)),
+        ("exit_confirmed", "Е560КС977", moment(11)),
+        ("entry_confirmed", "А612СМ777", moment(11, 30)),
+        ("exit_confirmed", "А612СМ777", moment(12)),
+        ("entry_confirmed", "К555ММ77", moment(13)),
+    ):
+        _event_with_confidence(client, auth_headers, bay_id, kind, plate, 0.95, at)
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert [s.plate for s in stays] == ["А612СМ777", "Е560КС977", "А612СМ777", "К555ММ77"]
+
+    response = _patch_plate(client, auth_headers, stays[3].id, plate="А612СМ777")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["id"] == str(stays[2].id)  # с ближайшим предыдущим, а не с первым
+    db_session.expire_all()
+    left = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert [s.id for s in left] == [stays[0].id, stays[1].id, stays[2].id]
+    assert left[2].ended_at is None  # третья машина-то же авто, ещё стоит в боксе

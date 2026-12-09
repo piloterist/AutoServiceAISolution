@@ -48,11 +48,14 @@ from app.models.workshop_job import WorkshopJob
 from app.services import audit_log_service, gate_service, planner_service
 from app.services.bay_service import (
     CANCELLED_EXIT_MARK,
+    IGNORED_MARK,
     NO_PLATE_NOTE,
     OFFLINE_NOTE,
+    OTHER_CAR_MIN_STAY,
     REENTRY_NOTE,
     SAME_CAR_NOTE,
     SHOP_TZ,
+    _confident,
     known_plates,
     normalize_plate,
     plate_from_description,
@@ -843,9 +846,173 @@ def correct_plate(
             issue.resolution_note = "Номер исправлен, заказ-наряд найден"
     if entry.work_order_id is None:  # и у уехавшей машины: работа без заказ-наряда остаётся ошибкой
         _open_issue(db, bay, entry, interval)
+    interval = merge_same_plate_stay(db, interval, who=who) or interval
     db.commit()
     db.refresh(interval)
     return interval, bay
+
+
+# ---- объединение заездов одной машины (после исправления номера) -----------------
+
+
+def _is_real_stay(db: Session, stay: BayOccupancy) -> bool:
+    """Настоящая машина, а не ложное срабатывание: простояла не меньше OTHER_CAR_MIN_STAY (или ещё
+    стоит), номер прочитан уверенно при въезде и выезде либо заезд подтвердил оператор."""
+    if stay.ended_at is not None and stay.ended_at - stay.started_at < OTHER_CAR_MIN_STAY:
+        return False
+    if stay.review_status == REVIEW_CONFIRMED:
+        return True
+    entry = db.get(BayEvent, stay.entry_event_id)
+    exit_event = db.get(BayEvent, stay.exit_event_id) if stay.exit_event_id else None
+    return _confident(entry) and (stay.ended_at is None or _confident(exit_event))
+
+
+def _find_same_plate_stay(db: Session, interval: BayOccupancy) -> BayOccupancy | None:
+    """ПРЕДЫДУЩИЙ по времени заезд этого бокса, если у него тот же номер (первые 6 знаков), - с
+    ним надо объединить `interval`. Сутки не важны: машина могла остаться на ночь, узел
+    оборвался, а утром она та же. Ложные срабатывания между ними (короткие или неуверенные
+    заезды) пропускаются; если предыдущая настоящая машина другая - None: это разные заезды."""
+    if not interval.plate:
+        return None
+    previous = db.scalars(
+        select(BayOccupancy)
+        .where(
+            BayOccupancy.bay_id == interval.bay_id,
+            BayOccupancy.id != interval.id,
+            BayOccupancy.started_at <= interval.started_at,
+        )
+        .order_by(BayOccupancy.started_at.desc())
+        .limit(30)
+    )
+    for stay in previous:
+        if stay.plate and stay.plate[:6] == interval.plate[:6]:
+            return stay
+        if _is_real_stay(db, stay):
+            return None  # перед ним стояла другая машина
+    return None
+
+
+def _fmt_stay(interval: BayOccupancy) -> str:
+    start = interval.started_at.astimezone(SHOP_TZ).strftime("%H:%M")
+    if interval.ended_at is None:
+        return f"{start}-"
+    return f"{start}-{interval.ended_at.astimezone(SHOP_TZ).strftime('%H:%M')}"
+
+
+def _add_note(event: BayEvent | None, text: str) -> None:
+    if event is not None:
+        event.note = f"{event.note}; {text}" if event.note else text
+
+
+def _cancel_camera_job(db: Session, job: WorkshopJob | None, who: str, by_camera) -> None:
+    """Запись плана, которую завела камера и которая стала лишней, - «Отмена» (запись, созданную
+    людьми, не трогаем)."""
+    if job is None or not by_camera(job):
+        return
+    cancelled = _status(db, STATUS_CANCELLED)
+    if cancelled is not None and job.status_id != cancelled.id:
+        before = _snapshot(job)
+        job.status_id = cancelled.id
+        _log(db, job, before, actor=who)
+
+
+def merge_same_plate_stay(db: Session, interval: BayOccupancy, *, who: str) -> BayOccupancy | None:
+    """После исправления номера: если ПРЕДЫДУЩИЙ по времени заезд этого бокса (в том числе
+    вчерашний, когда машина осталась на ночь) с таким же номером (камера прочитала номер той
+    же машины по-разному и открыла второй заезд, 2026-12-09 Бокс 3), заезды объединяются в один - от
+    первого въезда до последнего выезда. Возвращает оставшийся заезд или None, если объединять
+    не с чем.
+
+    Остаётся более ранний заезд: его первый въезд и запись плана. События второго заезда
+    сохраняются в истории с пометкой «не учтён», его запись плана (если её завела камера)
+    отменяется, ошибка «нет заказ-наряда» закрывается."""
+    other = _find_same_plate_stay(db, interval)
+    if other is None:
+        return None
+    keep, absorb = other, interval
+    keep_entry = db.get(BayEvent, keep.entry_event_id)
+    absorb_entry = db.get(BayEvent, absorb.entry_event_id)
+    keep_exit = db.get(BayEvent, keep.exit_event_id) if keep.exit_event_id else None
+    absorb_exit = db.get(BayEvent, absorb.exit_event_id) if absorb.exit_event_id else None
+    label = f"{IGNORED_MARK}: объединён с заездом {_fmt_stay(keep)} ({who})"
+
+    # Конец общего заезда: позже из двух выездов; если одна из машин ещё в боксе - заезд открыт.
+    if keep.ended_at is None or absorb.ended_at is None:
+        if keep.ended_at is not None:  # keep уже закрывали, а второй заезд ещё открыт
+            _add_note(keep_exit, f"{CANCELLED_EXIT_MARK}: заезды объединены")
+        keep.ended_at = None
+        keep.exit_event_id = None
+        if absorb_exit is not None and absorb.ended_at is not None:
+            _add_note(absorb_exit, label)
+    elif absorb.ended_at > keep.ended_at:
+        _add_note(keep_exit, label)
+        keep.ended_at = absorb.ended_at
+        keep.exit_event_id = absorb.exit_event_id
+    else:
+        _add_note(absorb_exit, label)
+    if absorb_exit is not None and keep.exit_event_id != absorb_exit.id:
+        absorb_exit.review_status = REVIEW_CONFIRMED
+    _add_note(absorb_entry, label)
+    if keep_entry is not None and keep_entry.work_order_id is None and absorb_entry is not None:
+        keep_entry.work_order_id = absorb_entry.work_order_id
+
+    # Записи плана: остаётся одна (созданная людьми важнее созданной камерой).
+    keep_job = db.get(WorkshopJob, keep.workshop_job_id) if keep.workshop_job_id else None
+    absorb_job = db.get(WorkshopJob, absorb.workshop_job_id) if absorb.workshop_job_id else None
+
+    def by_camera(job: WorkshopJob | None) -> bool:
+        return (
+            job is not None
+            and planner_service.audit_creator_name(db, ENTITY_WORKSHOP_JOB, job.id) == ACTOR_NAME
+        )
+
+    if absorb_job is not None and (keep_job is None or absorb_job.id != keep_job.id):
+        if keep_job is not None and keep_job.job_date != absorb_job.job_date:
+            # Заезды в разные сутки: у каждого дня своя запись плана. Вчерашняя остаётся как была,
+            # заезд привязывается к записи последнего дня.
+            keep_job = absorb_job
+            keep.workshop_job_id = keep_job.id
+        elif keep_job is None or (by_camera(keep_job) and not by_camera(absorb_job)):
+            loser, keep_job = keep_job, absorb_job
+            keep.workshop_job_id = keep_job.id
+            _cancel_camera_job(db, loser, who, by_camera)
+        else:
+            _cancel_camera_job(db, absorb_job, who, by_camera)
+            keep.workshop_job_id = keep_job.id
+    if keep_job is not None:
+        before = _snapshot(keep_job)
+        in_work = _status(db, STATUS_IN_WORK)
+        done = _status(db, STATUS_DONE)
+        today = absorb.started_at.astimezone(SHOP_TZ).date()
+        if keep.ended_at is None:
+            # Запись прошлых суток остаётся закрытой: новую создаст _roll_over_open_jobs.
+            if (
+                in_work is not None
+                and keep_job.job_date >= today
+                and keep_job.status_id != in_work.id
+            ):
+                keep_job.status_id = in_work.id
+        else:
+            ended = keep.ended_at.astimezone(SHOP_TZ)
+            if done is not None and keep_job.job_date == ended.date():
+                keep_job.end_time = _at(
+                    max(_minutes(ended.time()), _minutes(keep_job.start_time) + 1)
+                )
+        _log(db, keep_job, before, actor=who)
+
+    # Ошибки «нет заказ-наряда» второго заезда закрываются: остаётся ошибка общего заезда.
+    for issue in db.scalars(select(BayIssue).where(BayIssue.occupancy_id == absorb.id)):
+        if issue.resolved_at is None:
+            issue.resolved_at = datetime.now(UTC)
+            issue.resolution = ISSUE_RESOLVED_AUTO
+            issue.resolved_by = who
+            issue.resolution_note = f"Заезд объединён с заездом {_fmt_stay(keep)}"
+        issue.occupancy_id = keep.id
+    db.flush()
+    db.delete(absorb)
+    db.flush()
+    logger.info("bay_stays_merged", keep=str(keep.id), absorbed=str(absorb.id), who=who)
+    return keep
 
 
 def tick(db: Session, now: datetime | None = None) -> tuple[int, int]:
