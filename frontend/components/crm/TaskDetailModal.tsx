@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { DateInput } from "@/components/DateInput";
@@ -17,11 +18,14 @@ import { getClientCallHistoryClient } from "@/lib/telephony-client";
  * этапе, с историей. */
 export function TaskDetailModal({
   task,
+  backHref,
   onClose,
   onCommentCountChange,
   onChanged,
 }: {
   task: CrmTask | null;
+  /** Окно открыто по «Перейти к задаче» из записи планировщика: ссылка назад в эту запись. */
+  backHref?: string;
   onClose: () => void;
   /** A comment / a planned action was saved - the board reloads (the card's colour may change). */
   onChanged: () => void;
@@ -47,6 +51,11 @@ export function TaskDetailModal({
       closeOnBackdropClick
       wide
     >
+      {task && backHref && (
+        <Link href={backHref} className="admin-btn task-back-link">
+          ← Назад в планировщик
+        </Link>
+      )}
       {task && (
         <TaskDetail
           key={task.id}

@@ -4049,6 +4049,27 @@ table.bt {
   padding: 0.3rem 0.6rem;
 }
 
+/* «Перейти к задаче» внизу записи: название кнопки и ниже - текущий столбец задачи на доске. */
+.planner-task-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: flex-start;
+  gap: 0.1rem;
+  text-decoration: none;
+}
+
+.task-back-link {
+  display: inline-block;
+  margin-bottom: 0.6rem;
+  text-decoration: none;
+}
+
+.planner-task-link small {
+  font-size: 0.75rem;
+  opacity: 0.8;
+}
+
 .planner-plate-lookup-error {
   margin: 0;
   font-size: 0.78rem;

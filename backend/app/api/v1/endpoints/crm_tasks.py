@@ -140,6 +140,26 @@ def read_overdue_count(
     )
 
 
+@router.get("/by-phone", response_model=CrmTaskOut | None)
+def read_task_by_phone(
+    phone: str = Query(description="Телефон записи планировщика"),
+    db: Session = Depends(get_db),
+) -> CrmTaskOut | None:
+    """Задача доски по телефону (любой статус, кроме «На контроле») или null."""
+    task = service.find_task_by_phone(db, phone)
+    if task is None:
+        return None
+    settings = get_app_settings(db)
+    return _out(
+        task,
+        _workshop_labels(db),
+        settings.crm_task_warn_days,
+        settings.crm_task_overdue_days,
+        datetime.now(UTC),
+        employees=_employee_names(db),
+    )
+
+
 @router.post("", response_model=CrmTaskCreateOut)
 def create_task(
     payload: CrmTaskCreateIn,

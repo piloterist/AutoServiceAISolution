@@ -49,6 +49,8 @@ export function TelephonyTabs({
   conversionIncludeRequests,
   initialLeads,
   initialLeadId,
+  initialTaskId,
+  backHref,
   historyPhones,
   historySince,
 }: {
@@ -81,6 +83,9 @@ export function TelephonyTabs({
   initialLeads: WebsiteLead[] | null;
   // /telephony?tab=leads&id=... (the planner's envelope icon) opens this lead.
   initialLeadId?: string;
+  // /telephony?tab=board&task=... (кнопка «Перейти к задаче» в записи планировщика): открывает эту карточку.
+  initialTaskId?: string;
+  backHref?: string;
   // /telephony?phone=...&since=... (repair request's "Все звонки"): opens the phone-number history.
   historyPhones?: string;
   historySince?: string;
@@ -165,6 +170,8 @@ export function TelephonyTabs({
           refreshSec={boardRefreshSec}
           active={tab === "board"}
           highlightId={highlightId}
+          openTaskId={initialTaskId}
+          backHref={backHref}
           onClearHighlight={() => setHighlightId(null)}
         />
       </div>

@@ -2731,6 +2731,11 @@ export function createCrmTask(
   );
 }
 
+/** Задача доски по телефону записи планировщика (любой статус, кроме «На контроле») или null. */
+export function getCrmTaskByPhone(phone: string): Promise<CrmTask | null> {
+  return backendGet<CrmTask | null>(`/api/v1/crm-tasks/by-phone?phone=${encodeURIComponent(phone)}`);
+}
+
 export function moveCrmTask(
   id: string,
   payload: {

@@ -794,6 +794,22 @@ def overdue_count(db: Session, *, workshop_id: uuid.UUID | None = None) -> Overd
 # ---- карточка лида: комментарии и ссылки ---------------------------------------------
 
 
+def find_task_by_phone(db: Session, raw_phone: str | None) -> CrmTask | None:
+    """Задача доски по телефону записи планировщика - для кнопки «Перейти к задаче». Берём любую,
+    кроме «На контроле» (осмотр мог быть записан, потом заявка, потом отказ - запись в планировщике
+    остаётся); если задач несколько - самую свежую. Телефона нет или он короче 10 цифр - None."""
+    digits = re.sub(r"\D", "", raw_phone or "")
+    if len(digits) < 10:
+        return None
+    sync_tasks(db)
+    return db.scalars(
+        select(CrmTask)
+        .where(CrmTask.phone == digits[-10:], CrmTask.status != TASK_STATUS_CONTROL)
+        .order_by(CrmTask.created_at.desc())
+        .limit(1)
+    ).first()
+
+
 def get_task(db: Session, task_id: uuid.UUID) -> CrmTask:
     task = db.get(CrmTask, task_id)
     if task is None:

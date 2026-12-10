@@ -10,6 +10,7 @@ import { lookupWorkOrderByPlate } from "@/lib/planner-client";
 import { BODY_STAGE_TYPES, CAR_STATUSES } from "@/lib/planner-constants";
 import { addDaysIso, diffDaysIso, formatShortDate, todayIso } from "@/lib/planner-time";
 
+import { TaskLinkButton } from "./TaskLinkButton";
 import { IdleWatcher } from "./useAutoRefresh";
 import { WorkOrderAutocomplete } from "./WorkOrderAutocomplete";
 
@@ -491,6 +492,16 @@ export function BodyCarDialog({
             <span>Создан: {form.createdAt ? formatDateTime(form.createdAt) : "—"}</span>
             <span>Создал: {form.createdByName ?? "—"}</span>
           </div>
+        )}
+
+        {/* Телефон берём из сохранённой записи: правка поля без сохранения кнопку не меняет. */}
+        {form.carId && draft?.phone && (
+          <TaskLinkButton
+            phone={draft.phone}
+            backHref={`/planner?workshop=${workshopId}&zn=${encodeURIComponent(form.carId)}${
+              span ? `&date=${span.start}` : ""
+            }`}
+          />
         )}
 
         {error && <p className="admin-form-error">{error}</p>}

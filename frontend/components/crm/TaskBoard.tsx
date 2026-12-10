@@ -25,6 +25,7 @@ import { InspectionBookingDialog } from "@/components/crm/InspectionBookingDialo
 import { RefreshBadge, useAutoRefresh } from "@/components/planner/useAutoRefresh";
 import type {
   CrmTask,
+  CrmTaskDetail,
   CrmTaskListResponse,
   CrmTaskStatus,
   Employee,
@@ -67,6 +68,8 @@ export function TaskBoard({
   fivesystemsApiEnabled,
   highlightId = null,
   onClearHighlight,
+  openTaskId,
+  backHref,
   active = true,
   refreshSec = 120,
 }: {
@@ -84,6 +87,10 @@ export function TaskBoard({
   /** A card shown from the calls' status button: it stays bright, the others are dimmed. */
   highlightId?: string | null;
   onClearHighlight?: () => void;
+  /** Глубокая ссылка из записи планировщика: при открытии страницы показать окно этой карточки. */
+  openTaskId?: string;
+  /** Куда ведёт «Назад в планировщик» в окне карточки, открытой по ссылке из планировщика. */
+  backHref?: string;
   /** The board's tab is the one shown. The tabs stay mounted, so a card put on control from "Звонки"
    * would not show up until the next poll: every switch to the board reloads it, and the periodic
    * poll runs only while it is visible. */
@@ -155,6 +162,20 @@ export function TaskBoard({
       setOpened(result.task);
     }
   };
+  // Открыть карточку по ссылке - один раз; задача может быть и вне видимой части доски (архив, другой цех).
+  useEffect(() => {
+    if (!openTaskId) return;
+    let cancelled = false;
+    fetch(`/api/crm-tasks/${openTaskId}`, { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<CrmTaskDetail>) : null))
+      .then((detail) => {
+        if (!cancelled && detail) setOpened(detail.task);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [openTaskId]);
   // Responses of an older filter must not overwrite a newer one.
   const requestSeq = useRef(0);
 
@@ -500,6 +521,7 @@ export function TaskBoard({
 
       <TaskDetailModal
         task={opened}
+        backHref={opened && opened.id === openTaskId ? backHref : undefined}
         onClose={() => setOpened(null)}
         onChanged={() => void load()}
         onCommentCountChange={(taskId, count) => {

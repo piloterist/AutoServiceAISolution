@@ -25,6 +25,10 @@ type SearchParams = {
   cohort?: string;
   departments?: string;
   id?: string;
+  // «Перейти к задаче» в записи планировщика: на доске открывается эта карточка.
+  task?: string;
+  // Откуда пришли по «Перейти к задаче» (только /planner...): в окне задачи кнопка «Назад в планировщик».
+  back?: string;
   // From the repair request's "Все звонки" (контроль заявок): the calls of these numbers
   // (comma-separated, 10 digits each) after "since" (Moscow-local "YYYY-MM-DD HH:MM:SS").
   phone?: string;
@@ -149,6 +153,8 @@ export default async function TelephonyPage({
           conversionIncludeRequests={includeRequests}
           initialLeads={leads}
           initialLeadId={params.id}
+          initialTaskId={params.task}
+          backHref={params.back?.startsWith("/planner") ? params.back : undefined}
           historyPhones={params.phone}
           historySince={params.since}
         />

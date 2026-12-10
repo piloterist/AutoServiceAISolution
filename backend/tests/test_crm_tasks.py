@@ -1359,3 +1359,24 @@ def test_the_inspection_date_follows_a_workshop_job_moved_to_another_day(db_sess
     assert _status(db_session, task) == "inspection"
     assert task.inspection_date == task.inspection_end_date == date(2026, 12, 7)
     assert task.workshop_job_id == job.id
+
+
+def test_task_by_phone_finds_any_status_except_control(client, db_session, auth_headers) -> None:
+    """Кнопка «Перейти к задаче» в записи планировщика: задача по телефону записи, в любом столбце
+    кроме «На контроле» (записи в планировщике остаются после отказа / закрытия)."""
+    workshop = _workshop(db_session)
+    task = _task(db_session, _call(db_session, at=_now() - timedelta(hours=1)), workshop.id)
+    url = "/api/v1/crm-tasks/by-phone"
+
+    # «На контроле» - ещё не повод для перехода: записи планировщика к ней не привязаны.
+    assert client.get(url, params={"phone": RAW_PHONE}, headers=auth_headers).json() is None
+
+    task.status = "refused"
+    db_session.commit()
+    found = client.get(url, params={"phone": RAW_PHONE}, headers=auth_headers).json()
+    assert found["id"] == str(task.id)
+    assert found["status"] == "refused"
+
+    # Другой телефон и слишком короткий номер - ничего.
+    assert client.get(url, params={"phone": "9112223344"}, headers=auth_headers).json() is None
+    assert client.get(url, params={"phone": "123"}, headers=auth_headers).json() is None
