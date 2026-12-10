@@ -29,11 +29,13 @@ import keyring
 from dotenv import load_dotenv
 
 import bay_events as be
+from camera_locator import CameraLocator
 from stream_check import build_url, get_password, open_capture
 
 BACKEND_KEYRING_SERVICE = "esp-backend"
 BACKEND_KEYRING_USER = "api"
 POLL_SECONDS = 3.0
+DISCOVER_EVERY_SEC = 300  # как часто искать новые камеры справочника ESP (раз в 5 минут)
 WARMUP_FRAMES = 15  # первые кадры после подключения бывают битыми/серыми
 MAX_WIDTH = 1920  # снимок для страницы уменьшаем: полный 2560x1440 не нужен
 JPEG_QUALITY = 85
@@ -126,24 +128,48 @@ def main() -> int:
     config = be.load_config()
     cameras = {c["id"]: c for c in config["camera"]}
     headers = {"Authorization": f"Bearer {backend_token()}"}
-    if not args.no_detect:
+    # IP камер по MAC из справочника ESP (Настройки -> Камеры): при старте и при потере камеры.
+    locator = CameraLocator(
+        args.backend, headers, cameras, be.ROOT / "bays.toml", be.ROOT / "camera_macs.json", log
+    )  # fmt: skip
+    started: set[str] = set()
+
+    def start_watcher(camera: dict) -> None:
+        """Наблюдение за камерой: и для камер из bays.toml, и для найденных по справочнику."""
+        if args.no_detect or not camera.get("detect") or camera["id"] in started:
+            return
         from watcher import CameraWatcher  # тяжёлые модели грузим только если нужны
 
-        for camera in cameras.values():
-            if camera.get("detect"):
-                CameraWatcher(
-                    camera, config.get("defaults", {}), config.get("detection", {}),
-                    args.backend, headers,
-                ).start()  # fmt: skip
+        started.add(camera["id"])
+        CameraWatcher(
+            camera, config.get("defaults", {}), config.get("detection", {}),
+            args.backend, headers, locator,
+        ).start()  # fmt: skip
+
+    locator.on_new_camera = start_watcher
+    try:
+        locator.sync_all()
+    except Exception as exc:  # noqa: BLE001 - без поиска узел всё равно работает по адресам из bays.toml
+        log(f"поиск камер по MAC при старте не удался: {type(exc).__name__}: {exc}")
+    for camera in list(cameras.values()):
+        start_watcher(camera)
     log(f"узел запущен, бэкенд {args.backend}, камеры: {', '.join(cameras)}")
 
     failures = 0
+    next_discovery = time.monotonic() + DISCOVER_EVERY_SEC
     # trust_env=False: системные прокси (корпоративный VPN/Cisco) не должны перехватывать
     # обращения узла к бэкенду; при необходимости прокси можно будет сделать настройкой.
     with httpx.Client(
         base_url=args.backend, headers=headers, timeout=30.0, trust_env=False
     ) as client:
         while True:
+            if time.monotonic() >= next_discovery:
+                next_discovery = time.monotonic() + DISCOVER_EVERY_SEC
+                try:  # новые камеры справочника ESP: найти по MAC, завести, начать наблюдение
+                    locator.refresh_directory()
+                    locator.discover_new()
+                except Exception as exc:  # noqa: BLE001 - поиск не должен останавливать узел
+                    log(f"поиск новых камер не удался: {type(exc).__name__}: {exc}")
             try:
                 pending = client.get("/api/v1/bays/snapshot-requests/pending")
                 pending.raise_for_status()

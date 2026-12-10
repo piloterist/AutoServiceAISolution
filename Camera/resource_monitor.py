@@ -283,7 +283,9 @@ def _num(row: dict, key: str):
         return None
 
 
-def load_rows(days: int | None) -> list[dict]:
+def load_rows(
+    days: int | None, since: str | None = None, until: str | None = None
+) -> list[dict]:
     limit = (datetime.now() - timedelta(days=days)).date() if days else None
     rows = []
     for path in sorted(LOG_DIR.glob("resources-*.csv")):
@@ -297,6 +299,10 @@ def load_rows(days: int | None) -> list[dict]:
             continue
         with open(path, newline="", encoding="utf-8") as f:
             rows.extend(csv.DictReader(f))
+    if since:  # "2026-12-04 11:30": сравниваем ISO-строки
+        rows = [r for r in rows if r["ts"] >= since.replace(" ", "T")]
+    if until:
+        rows = [r for r in rows if r["ts"] <= until.replace(" ", "T")]
     return rows
 
 
@@ -331,6 +337,7 @@ def build_report(rows: list[dict]) -> str:
         f"  память занято, % : {_stats(rows, 'ram_pct')}",
         f"  подкачка, % : {_stats(rows, 'swap_pct')}",
         f"  сеть принято, МБ/с : {_stats(rows, 'net_recv_mbps')}",
+        f"  сеть отдано, МБ/с (x8 = Мбит/с) : {_stats(rows, 'net_sent_mbps')}",
         f"  диск запись, МБ/с : {_stats(rows, 'disk_write_mbps')}",
         f"  видеокарта, % : {_stats(rows, 'gpu_util_pct')}",
         "",
@@ -394,7 +401,8 @@ def build_report(rows: list[dict]) -> str:
 
 
 def main() -> int:
-    sys.stdout.reconfigure(encoding="utf-8")
+    if sys.stdout is not None:  # под pythonw окна нет
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
@@ -405,11 +413,17 @@ def main() -> int:
         "--days", type=int, default=None, help="только последние N суток"
     )
     parser.add_argument(
+        "--since", default=None, help='с момента, например "2026-12-04 11:30"'
+    )
+    parser.add_argument(
+        "--until", default=None, help='по момент, например "2026-12-04 12:00"'
+    )
+    parser.add_argument(
         "--every", type=float, default=DEFAULT_EVERY_SEC, help="секунд между замерами"
     )
     args = parser.parse_args()
     if args.report:
-        text = build_report(load_rows(args.days))
+        text = build_report(load_rows(args.days, args.since, args.until))
         print(text)
         try:
             LOG_DIR.mkdir(parents=True, exist_ok=True)

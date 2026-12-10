@@ -198,6 +198,52 @@ class BayTrackerTest(unittest.TestCase):
         self.assertEqual([e.kind for e in run.events], ["entry_confirmed"])
         self.assertEqual(run.tracker.state, PARKED)
 
+    def test_a_dirty_plate_after_the_car_drove_away_is_a_new_car(self):
+        # 2026-11-24: уехала одна машина, на подъёмник встала другая с грязным номером; чтение
+        # ненадёжное, и узел считал, что стоит прежняя машина (выезд и въезд не были записаны).
+        run = Run(BayTracker(TrackerConfig(vehicle_check=True), known=KNOWN))
+        parked(run)
+        for width in (250, 200, 150):
+            run.feed(1.0, width=width)
+        run.feed(25, vehicle=True)  # номера нет, детектор видит машину: выезд ждёт
+        run.feed(25, width=330, text="M511AA99", sure=0.15)
+        self.assertEqual(
+            [e.kind for e in run.events], ["entry_confirmed", "exit_confirmed", "entry_confirmed"]
+        )
+        self.assertEqual(run.events[1].result.plate, "Е560КС977")
+        self.assertFalse(run.events[2].result.reliable)
+        self.assertEqual(run.tracker.state, PARKED)
+
+    def test_a_car_that_left_unnoticed_is_closed_by_the_vehicle_check(self):
+        # 2026-11-24: номер уехавшей машины в кадре не пропадал «уезжая», трекер оставался PARKED.
+        run = Run(tracker(vehicle_check=True))
+        parked(run)
+        run.feed(30)  # номера нет, но ещё рано проверять
+        self.assertFalse(run.tracker.exit_check_due(run.t))
+        run.feed(40)
+        self.assertTrue(run.tracker.exit_check_due(run.t))
+        run.feed(DT, vehicle=False)  # две проверки «пусто» (по кадру) - ещё не выезд
+        run.feed(DT, vehicle=False)
+        self.assertEqual([e.kind for e in run.events], ["entry_confirmed"])
+        run.feed(DT, vehicle=False)
+        self.assertEqual([e.kind for e in run.events], ["entry_confirmed", "exit_confirmed"])
+        self.assertEqual(run.tracker.state, EMPTY)
+        run.approach(text="M511AA99")  # потом встаёт другая машина с грязным номером
+        run.feed(25, width=330, text="M511AA99", sure=0.15)
+        self.assertEqual(
+            [e.kind for e in run.events], ["entry_confirmed", "exit_confirmed", "entry_confirmed"]
+        )
+
+    def test_a_car_hidden_from_plate_reading_stays_while_the_detector_sees_it(self):
+        run = Run(tracker(vehicle_check=True))
+        parked(run)
+        run.feed(70)
+        run.feed(5, vehicle=True)  # машина на месте, номер закрыт
+        self.assertFalse(run.tracker.exit_check_due(run.t))  # следующая проверка нескоро
+        run.feed(300)
+        self.assertEqual([e.kind for e in run.events], ["entry_confirmed"])
+        self.assertEqual(run.tracker.state, PARKED)
+
     def test_restart_with_occupied_bay_does_not_repeat_the_entry(self):
         run = Run(BayTracker(TrackerConfig(), known=KNOWN, occupied_plate="Е560КС977"))
         run.feed(15, width=330)
@@ -207,16 +253,93 @@ class BayTrackerTest(unittest.TestCase):
         run.feed(25)
         self.assertEqual([e.kind for e in run.events], ["exit_confirmed"])
 
-    def _leaving(self, **kw):
+    def _restarted(self, **kw):
+        return Run(
+            BayTracker(
+                TrackerConfig(vehicle_check=True, **kw), known=KNOWN, occupied_plate="Е560КС977"
+            )
+        )
+
+    def test_restart_with_no_plate_and_no_car_empties_the_bay(self):
+        # 2026-11-24: узел включили, машина за ночь уехала - бокс висел «занят» до вмешательства.
+        run = self._restarted()
+        run.feed(25)  # номера нет, но выдержка после включения ещё не прошла
+        self.assertFalse(run.tracker.exit_check_due(run.t))
+        run.feed(6)
+        self.assertTrue(run.tracker.exit_check_due(run.t))
+        run.feed(6, vehicle=False)  # проверки кадром: машины нет
+        self.assertEqual([e.kind for e in run.events], ["exit_confirmed"])
+        self.assertEqual(run.tracker.state, EMPTY)
+        self.assertIn("ни номера, ни машины", run.events[0].extra)
+
+    def test_restart_keeps_the_bay_occupied_when_a_car_is_seen_without_a_plate(self):
+        run = self._restarted()
+        run.feed(40)
+        run.feed(10, vehicle=True)  # номер не виден, но машина в боксе
+        self.assertEqual(run.events, [])
+        self.assertEqual(run.tracker.state, PARKED)
+        run.feed(30, vehicle=False)  # дальше обычные правила: пропажа номера выездом не считается
+        self.assertEqual(run.events, [])
+
+    def test_restart_keeps_the_bay_occupied_when_the_plate_is_visible(self):
+        run = self._restarted()
+        run.feed(40, width=330)
+        run.feed(30, vehicle=False)  # номер был виден: бокс занят, пустую проверку не слушаем
+        self.assertEqual(run.events, [])
+        self.assertEqual(run.tracker.state, PARKED)
+
+    def test_restart_keeps_the_bay_occupied_when_a_weak_plate_is_seen_big(self):
+        # Машина на подъёмнике: номер у края кадра, уверенность 0,27 < min_conf (0,35), а детектор
+        # машин видит только днище. Слабый, но крупный номер - бокс занят.
+        run = self._restarted()
+        run.feed(60, width=230, conf=0.27)
+        run.feed(30, vehicle=False)
+        self.assertEqual(run.events, [])
+        self.assertEqual(run.tracker.state, PARKED)
+
+    def test_restart_with_a_too_weak_or_small_plate_still_empties_the_bay(self):
+        for kwargs in ({"width": 230, "conf": 0.15}, {"width": 60, "conf": 0.27}):
+            run = self._restarted()
+            run.feed(40, **kwargs)  # ниже порогов присутствия: как «номера нет»
+            run.feed(8, vehicle=False)
+            self.assertEqual([e.kind for e in run.events], ["exit_confirmed"], kwargs)
+
+    def test_parked_car_with_a_weak_big_plate_is_not_taken_for_gone(self):
+        run = Run(tracker(vehicle_check=True))
+        parked(run)
+        run.feed(150, width=230, conf=0.27)  # номер слабый, но крупный
+        run.feed(10, vehicle=False)
+        self.assertEqual([e.kind for e in run.events], ["entry_confirmed"])
+        self.assertEqual(run.tracker.state, PARKED)
+
+    def test_restart_without_the_car_detector_does_not_empty_the_bay(self):
+        run = self._restarted()
+        run.feed(120)  # проверок нет (модель ещё не скачана): сами бокс не освобождаем
+        self.assertEqual(run.events, [])
+        self.assertEqual(run.tracker.state, PARKED)
+
+    def _leaving(self, near=False, **kw):
+        """near: номер пропал, едва сдвинувшись (не «вдаль»): детектор машин ещё решает; без near
+        номер успел стать мелким - уехала вдаль, выезд подтверждается без проверки кадром."""
         run = Run(tracker(vehicle_check=True, **kw))
         parked(run)
-        for width in (300, 250, 200, 150, 110, 90):  # машина уезжает, номер мельчает
+        widths = (300, 250, 240) if near else (300, 250, 200, 150, 110, 90)
+        for width in widths:  # машина уезжает, номер мельчает
             run.feed(1.0, width=width)
         self.assertEqual(run.tracker.state, LEAVING)
         return run
 
-    def test_a_car_still_in_the_bay_blocks_the_exit_and_returns_to_parked(self):
+    def test_a_car_that_went_far_is_not_held_by_the_vehicle_check(self):
+        # 2026-12-07: уехала Hyundai, на её место встала новая машина без номера - детектор видел
+        # её и держал выезд около 7 минут. Номер мельчал и пропал: выезд подтверждается сразу.
         run = self._leaving()
+        run.feed(25, vehicle=True)
+        self.assertEqual([e.kind for e in run.events], ["entry_confirmed", "exit_confirmed"])
+        self.assertEqual(run.events[1].extra, "машина уехала вдаль, номер пропал")
+        self.assertEqual(run.tracker.state, EMPTY)
+
+    def test_a_car_still_in_the_bay_blocks_the_exit_and_returns_to_parked(self):
+        run = self._leaving(near=True, exit_hold_max_sec=20)
         run.feed(25, vehicle=True)  # номер пропал, но детектор видит машину
         self.assertEqual([e.kind for e in run.events], ["entry_confirmed"])
         self.assertTrue(run.tracker.exit_check_due(run.t))
@@ -233,7 +356,7 @@ class BayTrackerTest(unittest.TestCase):
         self.assertEqual(run.tracker.state, EMPTY)
 
     def test_a_vehicle_seen_between_empty_checks_restarts_the_count(self):
-        run = self._leaving(vehicle_empty_checks=3)
+        run = self._leaving(near=True, exit_hold_max_sec=20, vehicle_empty_checks=3)
         run.feed(21)  # дошли до срока выезда, проверок ещё не было
         run.tracker.update(run.t, None, vehicle=False)
         run.tracker.update(run.t + 1, None, vehicle=False)
@@ -245,7 +368,7 @@ class BayTrackerTest(unittest.TestCase):
         self.assertEqual([e.kind for e in events], ["exit_confirmed"])
 
     def test_a_check_that_never_answers_does_not_block_the_exit_forever(self):
-        run = self._leaving()
+        run = self._leaving(near=True, exit_hold_max_sec=20)
         run.feed(100)  # проверка не отвечает (vehicle=None)
         self.assertEqual([e.kind for e in run.events], ["entry_confirmed"])
         run.feed(60)
@@ -259,6 +382,93 @@ class BayTrackerTest(unittest.TestCase):
         run.feed(25, vehicle=True)  # ответ игнорируется
         self.assertEqual([e.kind for e in run.events], ["entry_confirmed", "exit_confirmed"])
         self.assertFalse(run.tracker.exit_check_due(run.t))
+
+    # ---- въезд без номера: пустой бокс, а детектор видит стоящую машину -------------------
+
+    def _empty_checks(self, run, seconds, vehicle=True, dark=False):
+        """Ответы проверки кадра в пустом боксе: раз в 15 секунд (как в узле)."""
+        end = run.t + seconds
+        while run.t < end:
+            run.events += run.tracker.update(run.t, None, frame="car", vehicle=vehicle, dark=dark)
+            run.t += 15.0
+
+    def test_a_standing_car_without_a_plate_makes_an_entry_with_review(self):
+        run = Run(tracker(vehicle_check=True))
+        self._empty_checks(run, 170)
+        self.assertEqual(run.events, [])  # меньше трёх минут: ещё не въезд
+        self._empty_checks(run, 30)
+        self.assertEqual([e.kind for e in run.events], ["entry_confirmed"])
+        result = run.events[0].result
+        self.assertIsNone(result.plate)
+        self.assertFalse(result.reliable)  # сервер: needs_review, бокс «Проверить номер»
+        self.assertEqual(run.tracker.state, PARKED)
+        self._empty_checks(run, 300)
+        self.assertEqual(len(run.events), 1)  # один раз за эпизод
+
+    def test_the_entry_without_a_plate_starts_when_the_car_was_first_seen(self):
+        run = Run(tracker(vehicle_check=True))
+        run.t = 1000.0
+        self._empty_checks(run, 200)
+        self.assertEqual(run.events[0].t, 1000.0)
+
+    def test_an_empty_check_in_between_restarts_the_wait(self):
+        run = Run(tracker(vehicle_check=True))
+        self._empty_checks(run, 120)  # человек, тележка: то видно «машину», то нет
+        self._empty_checks(run, 15, vehicle=False)
+        self._empty_checks(run, 120)
+        self.assertEqual(run.events, [])
+
+    def test_a_dark_frame_is_neither_a_car_nor_an_empty_bay(self):
+        run = Run(tracker(vehicle_check=True))
+        self._empty_checks(run, 600, dark=True)  # свет выключен: «машина есть» ничего не значит
+        self.assertEqual(run.events, [])
+        self._empty_checks(run, 120)
+        self._empty_checks(run, 15, dark=True)  # темнота обрывает серию
+        self._empty_checks(run, 120)
+        self.assertEqual(run.events, [])
+
+    def test_an_empty_bay_never_gives_an_entry(self):
+        run = Run(tracker(vehicle_check=True))
+        self._empty_checks(run, 3600, vehicle=False)
+        self.assertEqual(run.events, [])
+
+    def test_without_the_vehicle_check_there_is_no_entry_without_a_plate(self):
+        run = Run(tracker())
+        self._empty_checks(run, 600)
+        self.assertEqual(run.events, [])
+
+    def test_a_plate_that_shows_up_wins_over_the_waiting(self):
+        run = Run(tracker(vehicle_check=True))
+        self._empty_checks(run, 100)  # стоит минуту-другую, номер не виден
+        run.approach()
+        run.feed(8, width=330)  # а потом номер прочитался
+        self.assertEqual([e.kind for e in run.events], ["entry_confirmed"])
+        self.assertEqual(run.events[0].result.plate, "Е560КС977")
+
+    def test_the_car_without_a_plate_is_closed_when_it_leaves(self):
+        run = Run(tracker(vehicle_check=True))
+        self._empty_checks(run, 200)
+        self.assertEqual(run.tracker.state, PARKED)
+        run.feed(70)  # номера нет, пора проверять кадром
+        run.feed(DT, vehicle=False)
+        run.feed(DT, vehicle=False)
+        run.feed(DT, vehicle=False)
+        self.assertEqual([e.kind for e in run.events], ["entry_confirmed", "exit_confirmed"])
+        self.assertIsNone(run.events[1].result.plate)
+        self.assertEqual(run.tracker.state, EMPTY)
+
+    def test_a_new_car_after_an_exit_is_not_dated_before_the_server_grace_period(self):
+        # Сервер отбрасывает въезд раньше 2 минут после выезда (считает возвратом уехавшей).
+        run = Run(tracker(vehicle_check=True))
+        parked(run)
+        for width in (300, 250, 200, 150, 110, 90):
+            run.feed(1.0, width=width)
+        run.feed(25)
+        exit_t = run.events[1].t
+        self._empty_checks(run, 200)  # новая машина встала сразу и не читается
+        entry = run.events[2]
+        self.assertEqual(entry.kind, "entry_confirmed")
+        self.assertGreaterEqual(entry.t, exit_t + 130)
 
     def test_known_plates_may_be_passed_as_a_plain_dict(self):
         run = Run(BayTracker(TrackerConfig(), known={"Е560КС977": "ЗН-1"}))

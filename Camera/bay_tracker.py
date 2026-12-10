@@ -50,6 +50,13 @@ class TrackerConfig:
     frame_width: float = 2560.0
     min_conf: float = 0.35
     approach_min_width: float = 100.0  # меньше - номер ещё слишком мелкий, не считаем
+    # Слабая находка номера (уверенность ниже min_conf: номер у края кадра, на подъёмнике) для чтения
+    # не годится, но говорит «в боксе машина»: пока стоящая машина (PARKED, в том числе после
+    # перезапуска узла) даёт такой номер крупнее presence_min_width, бокс не считается пустым.
+    # На въезд и чтение номера это не влияет (2026-12-08: поднятая на подъёмник машина с номером
+    # у верхнего края кадра, уверенность 0,27 < 0,35, узел закрывал её заезд).
+    presence_min_conf: float = 0.20
+    presence_min_width: float = 100.0
     park_min_width: float = 150.0  # номер должен быть не мельче (машина у подъёмника)
     park_still_sec: float = 4.0
     still_shift_frac: float = 0.012  # допустимое смещение по горизонтали (доля ширины кадра)
@@ -75,6 +82,25 @@ class TrackerConfig:
     vehicle_empty_checks: int = 3
     vehicle_back_sec: float = 30.0
     vehicle_wait_sec: float = 120.0
+    # После перезапуска узла сервер говорит «бокс занят», но пока узел был выключен, машина могла
+    # уехать. Если startup_hold_sec секунд номера в кадре нет и vehicle_empty_checks проверок подряд
+    # не нашли машину, бокс пуст: подтверждаем выезд (2026-11-24: бокс висел «занят» после ночи).
+    startup_hold_sec: float = 30.0
+    # Машина стоит в боксе, а номера в кадре нет parked_absent_sec: проверяем кадром, на месте ли
+    # она. Бокс пуст vehicle_empty_checks проверок подряд - машина уехала незаметно для номера
+    # (2026-11-24: уехала, на подъёмник встала другая с грязным номером, выезд не записался).
+    # Машина на месте - следующая проверка через parked_recheck_sec, чтобы не гонять модель зря.
+    parked_absent_sec: float = 60.0
+    parked_recheck_sec: float = 60.0
+    # Пустой бокс: номера нет, но машина могла встать и не читаться (закрыт, грязный, низко, мелкий).
+    # Раз в empty_check_sec секунд кадр проверяет детектор машин; машина подряд noplate_entry_sec
+    # секунд (проверки «есть», тёмный кадр и «нет» серию сбрасывают) - въезд БЕЗ номера с пометкой
+    # «проверить номер»: бокс становится занятым, оператор вводит номер руками (2026-12-10).
+    empty_check_sec: float = 15.0
+    noplate_entry_sec: float = 180.0
+    # Сервер считает въезд раньше чем через 2 минуты после выезда возвратом уехавшей машины и
+    # отбрасывает его: время въезда без номера не раньше выезда плюс столько секунд.
+    noplate_after_exit_sec: float = 130.0
     lost_timeout_sec: float = 6.0
     min_reads: int = 5  # сколько прочтений неподвижной машины нужно для решения о въезде
     # Если номер за park_still_sec не стал надёжным, ждём ещё столько секунд (больше кадров),
@@ -104,9 +130,18 @@ class BayTracker:
         self.parked: plates.PlateResult | None = None
         self.ref: tuple[float, float] | None = None  # (cx, width) машины на месте
         self._reset_track()
+        # «Бокс занят» со слов сервера ещё не подтверждено кадром: ни номер, ни машину не видели.
+        self.startup_unverified = False
+        self.startup_t: float | None = None
+        self.plate_absent_since: float | None = None  # PARKED: с какого момента номера не видно
+        self.next_presence_check = 0.0
+        self.next_empty_check = 0.0  # EMPTY: когда следующая проверка кадра детектором машин
+        self.noplate_since: float | None = None  # EMPTY: с какой проверки подряд видна машина
+        self.last_exit_t: float | None = None  # когда трекер последний раз записал выезд
         if occupied_plate:  # узел перезапустили, а бокс уже занят - второй въезд не пишем
             self.state = PARKED
             self.parked = plates.PlateResult(occupied_plate, 1.0, True)
+            self.startup_unverified = True
 
     # ---- служебное -------------------------------------------------------------
 
@@ -133,6 +168,9 @@ class BayTracker:
         self.far_width = float("inf")
         self.far_frame = None
         self.far_closed = False  # снимок выезда закрыт: номер снова виден после паузы - другая машина
+        # Номер вернулся после паузы, за которую выезд по номеру уже можно было подтверждать (машина
+        # уехала вдаль и номера не было 20+ секунд): это другая машина, даже если номер не читается.
+        self.after_exit_gap = False
         self._reset_vehicle()
 
     def _reset_vehicle(self) -> None:
@@ -196,31 +234,95 @@ class BayTracker:
         self._set_reference(t)
         frame = self.best_frame
         self.leave_votes, self.leave_t, self.leave_frame = 0, None, None
+        self.after_exit_gap = False
+        self.plate_absent_since, self.next_presence_check = None, 0.0
         return Event("entry_confirmed", t, result, frame)
 
     # ---- основной шаг ----------------------------------------------------------
 
     def update(
-        self, t: float, det: Detection | None, frame=None, vehicle: bool | None = None
+        self,
+        t: float,
+        det: Detection | None,
+        frame=None,
+        vehicle: bool | None = None,
+        dark: bool = False,
     ) -> list[Event]:
         """vehicle: итог свежей проверки «в боксе есть машина» (True - есть, False - нет); None -
-        новой проверки нет (её просят, когда exit_check_due())."""
+        новой проверки нет (её просят, когда exit_check_due()). dark: кадр почти чёрный, проверка
+        ничего не доказывает (в пустом боксе такой ответ не считается ни «есть», ни «нет»)."""
+        events = self._dispatch(t, det, frame, vehicle, dark)
+        for event in events:
+            if event.kind == "exit_confirmed":
+                self.last_exit_t = event.t
+        return events
+
+    def _dispatch(self, t, det, frame, vehicle, dark) -> list[Event]:
+        weak_plate = False
         if det is not None and det.conf < self.cfg.min_conf:
+            weak_plate = (
+                det.conf >= self.cfg.presence_min_conf and det.width >= self.cfg.presence_min_width
+            )
             det = None
+        if weak_plate and det is None and self.state == PARKED:
+            # Номер виден слабо, но крупно: машина на месте. Выезд не выводим и отсчёт «номера нет»
+            # начинаем заново, как при хорошо видимом номере.
+            self.startup_unverified = False
+            self.plate_absent_since = None
+            self.empty_checks = 0
+            return []
         if self.state == EMPTY:
-            return self._update_empty(t, det, frame)
+            return self._update_empty(t, det, frame, vehicle, dark)
         if self.state == APPROACH:
             return self._update_approach(t, det, frame)
         if self.state == PARKED:
-            return self._update_parked(t, det, frame)
+            return self._update_parked(t, det, frame, vehicle)
         return self._update_leaving(t, det, frame, vehicle)
 
-    def _update_empty(self, t, det, frame) -> list[Event]:
+    def _update_empty(self, t, det, frame, vehicle=None, dark=False) -> list[Event]:
         if det is not None and det.width >= self.cfg.approach_min_width:
             self._reset_track()
+            self.noplate_since = None
             self.state = APPROACH
             self._observe(t, det, frame)
+            return []
+        if det is None and vehicle is not None and self.cfg.vehicle_check:
+            return self._check_empty_box(t, frame, vehicle, dark)
         return []
+
+    def _check_empty_box(self, t, frame, vehicle, dark) -> list[Event]:
+        """Бокс «пуст», номера нет: машина, стоящая подряд noplate_entry_sec секунд, - это въезд
+        без номера. Проверки идут раз в empty_check_sec (лишние ответы пропускаем)."""
+        if t < self.next_empty_check:
+            return []
+        self.next_empty_check = t + self.cfg.empty_check_sec
+        if dark or not vehicle:
+            self.noplate_since = None
+            return []
+        if self.noplate_since is None:
+            self.noplate_since = t
+        if t - self.noplate_since < self.cfg.noplate_entry_sec:
+            return []
+        since = self.noplate_since
+        if self.last_exit_t is not None:
+            since = max(since, self.last_exit_t + self.cfg.noplate_after_exit_sec)
+        since = min(since, t)
+        minutes = round((t - self.noplate_since) / 60)
+        result = plates.PlateResult(
+            None,
+            0.0,
+            False,
+            summary=f"номер не виден, машина стоит в боксе уже {minutes} мин (проверка кадром)",
+        )
+        self.state = PARKED
+        self.parked, self.ref = result, None
+        self._reset_track()
+        self.leave_votes, self.leave_t, self.leave_frame = 0, None, None
+        self.after_exit_gap = False
+        self.startup_unverified = False
+        self.plate_absent_since, self.next_presence_check = None, 0.0
+        self.noplate_since = None
+        return [Event("entry_confirmed", since, result, frame, extra="въезд без номера")]
 
     def _update_approach(self, t, det, frame) -> list[Event]:
         if det is None:
@@ -243,9 +345,43 @@ class BayTracker:
             or abs(det.cx - ref_cx) > self.cfg.leave_shift_frac * self.cfg.frame_width
         )
 
-    def _update_parked(self, t, det, frame) -> list[Event]:
+    def _verify_after_restart(self, t, frame, vehicle) -> list[Event]:
+        """Узел включили при «занятом» боксе: номера в кадре нет. Если и машины нет - бокс пуст."""
+        if self.startup_t is None:
+            self.startup_t = t
+        if t - self.startup_t < self.cfg.startup_hold_sec or vehicle is None:
+            return []
+        if vehicle:  # машина стоит, номер просто не виден (закрыт, не читается): бокс занят
+            self.startup_unverified = False
+            return []
+        self.empty_checks += 1
+        if self.empty_checks < self.cfg.vehicle_empty_checks:
+            return []
+        event = Event(
+            "exit_confirmed",
+            t,
+            self.parked,
+            frame,
+            extra="после включения узла в боксе нет ни номера, ни машины",
+        )
+        self.state = EMPTY
+        self.parked, self.ref = None, None
+        self.startup_unverified = False
+        self._reset_track()
+        return [event]
+
+    def _update_parked(self, t, det, frame, vehicle=None) -> list[Event]:
+        if self.startup_unverified:
+            if det is not None and det.width >= self.cfg.approach_min_width * 0.4:
+                self.startup_unverified = False  # номер виден: бокс занят, дальше как обычно
+            else:
+                return self._verify_after_restart(t, frame, vehicle)
         if det is None or det.width < self.cfg.approach_min_width * 0.4:
-            return []  # номер не виден (человек, подъёмник): выезд из этого не выводим
+            # Номер не виден (человек, подъёмник): выезд по номеру не выводим, но если машину
+            # давно не видно по номеру, сверяемся с детектором машин.
+            return self._check_presence_without_plate(t, frame, vehicle)
+        self.plate_absent_since = None
+        self.empty_checks = 0
         if self.ref is None:  # после перезапуска узла: первое наблюдение - эталон
             if det.width >= self.cfg.approach_min_width:
                 self.ref = (det.cx, det.width)
@@ -270,6 +406,30 @@ class BayTracker:
             self._reset_vehicle()
         return []
 
+    def _check_presence_without_plate(self, t, frame, vehicle) -> list[Event]:
+        if self.plate_absent_since is None:
+            self.plate_absent_since = t
+        if vehicle is None or t - self.plate_absent_since < self.cfg.parked_absent_sec:
+            return []
+        if vehicle:  # машина на месте, номер просто не виден
+            self.empty_checks = 0
+            self.next_presence_check = t + self.cfg.parked_recheck_sec
+            return []
+        self.empty_checks += 1
+        if self.empty_checks < self.cfg.vehicle_empty_checks:
+            return []
+        event = Event(
+            "exit_confirmed",
+            self.plate_absent_since,
+            self.parked,
+            frame,
+            extra="номер не виден, машины в боксе нет (проверка кадром)",
+        )
+        self.state = EMPTY
+        self.parked, self.ref = None, None
+        self._reset_track()
+        return [event]
+
     def _went_far(self) -> bool:
         """Номер перед пропажей стал мелким - машина уехала вдаль, а не пропал на месте."""
         if self.ref is None:
@@ -282,6 +442,21 @@ class BayTracker:
 
     def exit_check_due(self, t: float) -> bool:
         """Номера нет, и выезд по номеру пора подтверждать: нужна проверка «машина в боксе»."""
+        if self.startup_unverified and self.state == PARKED:
+            return (
+                self.cfg.vehicle_check
+                and self.startup_t is not None
+                and t - self.startup_t >= self.cfg.startup_hold_sec
+            )
+        if self.state == PARKED:
+            return (
+                self.cfg.vehicle_check
+                and self.plate_absent_since is not None
+                and t - self.plate_absent_since >= self.cfg.parked_absent_sec
+                and t >= self.next_presence_check
+            )
+        if self.state == EMPTY:
+            return self.cfg.vehicle_check and t >= self.next_empty_check
         if not self.cfg.vehicle_check or self.state != LEAVING or self.last_seen is None:
             return False
         return self._exit_ready(t - self.last_seen)
@@ -317,6 +492,8 @@ class BayTracker:
         self.leave_votes, self.leave_t, self.leave_frame = 0, None, None
         self.far_width, self.far_frame = float("inf"), None
         self.far_closed = False
+        self.after_exit_gap = False
+        self.plate_absent_since = None
         self._reset_vehicle()
 
     def _update_leaving(self, t, det, frame, vehicle=None) -> list[Event]:
@@ -324,7 +501,11 @@ class BayTracker:
             assert self.last_seen is not None and self.leave_t is not None
             absent = t - self.last_seen
             if self._exit_ready(absent):
-                if self._vehicle_blocks_exit(t, vehicle):
+                # Номер перед пропажей стал мелким (уехала вдаль) и не виден exit_hold_sec: выезд
+                # подтверждаем сразу. Детектор машин здесь мешает: он видит НОВУЮ машину, которая
+                # встала на её место (2026-12-07: выезд дошёл с задержкой около 7 минут).
+                went_far = self.ref is not None and self._went_far()
+                if not went_far and self._vehicle_blocks_exit(t, vehicle):
                     if self.vehicle_since is not None and (
                         t - self.vehicle_since >= self.cfg.vehicle_back_sec
                     ):
@@ -335,18 +516,27 @@ class BayTracker:
                     self.last_seen,
                     self.parked,
                     self._exit_frame(),
-                    extra="машины в боксе нет (проверка кадром)" if vehicle is False else "",
+                    extra=(
+                        "машина уехала вдаль, номер пропал"
+                        if went_far
+                        else "машины в боксе нет (проверка кадром)"
+                        if vehicle is False
+                        else ""
+                    ),
                 )
                 self.state = EMPTY
                 self.parked, self.ref = None, None
                 self._reset_track()
                 return [event]
             return []
+        saw_empty = self.empty_checks > 0  # детектор уже видел пустой бокс: машина уезжала
         self._reset_vehicle()  # номер снова виден: проверки машины начинаются заново
         if self.last_seen is not None and t - self.last_seen > FAR_FRAME_GAP_SEC:
             # Номер пропадал надолго: это уже другая машина. Её кадры не должны подменять
             # снимок выезда уехавшей (2026-11-20: на фото выезда Peugeot стояла вошедшая Audi).
             self.far_closed = True
+            if self._exit_ready(t - self.last_seen) or saw_empty:
+                self.after_exit_gap = True
         self._observe(t, det, frame)
         if not self.far_closed and det.width <= self.far_width:
             self.far_width = det.width
@@ -362,8 +552,9 @@ class BayTracker:
             # машина: выезд и въезд «другой» записываем, только если номер считан уверенно.
             same_car = (
                 self.parked is None
+                or self.parked.plate is None  # въезд без номера: сравнить не с чем, та же машина
                 or result.plate[:6] == self.parked.plate[:6]
-                or not result.reliable
+                or (not result.reliable and not self.after_exit_gap)
             )
             if same_car:
                 self.state = PARKED  # переставили на другое место того же бокса
@@ -371,6 +562,8 @@ class BayTracker:
                 self.leave_votes, self.leave_t, self.leave_frame = 0, None, None
                 self.far_width, self.far_frame = float("inf"), None
                 self.far_closed = False
+                self.after_exit_gap = False
+                self.plate_absent_since = None
                 return []
             exit_event = Event("exit_confirmed", self.leave_t, self.parked, self._exit_frame())
             self.parked = None

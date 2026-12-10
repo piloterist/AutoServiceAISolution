@@ -26,6 +26,9 @@ from stream_check import build_url, get_password, open_capture
 KNOWN_REFRESH_SEC = 600
 BAY_REFRESH_SEC = 60
 RECONNECT_SEC = 5
+# Столько неудачных открытий потока подряд (каждое до 30 с) - и ищем камеру по MAC: возможно,
+# у неё сменился IP (camera_locator.py).
+RELOCATE_AFTER_FAILURES = 2
 MAX_OUTBOX = 200
 FRAME_EVERY_SEC = 60  # свежий кадр бокса для страницы («Сейчас»), старый заменяется
 FRAME_MAX_WIDTH = 1280  # для страницы хватает; полный кадр (1920) уходит только с событиями
@@ -92,9 +95,13 @@ class FrameReader(threading.Thread):
 
 
 class CameraWatcher(threading.Thread):
-    def __init__(self, camera: dict, defaults: dict, detection: dict, backend: str, headers: dict):
+    def __init__(
+        self, camera: dict, defaults: dict, detection: dict, backend: str, headers: dict,
+        locator=None,
+    ):  # fmt: skip
         super().__init__(name=f"watch-{camera['id']}", daemon=True)
         self.camera = camera
+        self.locator = locator  # CameraLocator: найдёт новый IP камеры по MAC, если он сменился
         # mode = "gate": ворота кузовного цеха (машина проезжает мимо камеры, не останавливаясь),
         # вместо слежения за боксом (BayTracker) ведётся GateTracker.
         self.mode = camera.get("mode", "bay")
@@ -295,10 +302,15 @@ class CameraWatcher(threading.Thread):
         conn = be.connect()
         readlog = ReadLog(cam["id"])
         track = 0  # номер «следа» машины для журнала чтения номера (см. read_log.py)
-        url = build_url(
-            cam["ip"], str(cam["rtsp_port"]), cam["user"], get_password(cam["user"]),
-            cam["stream_path"], mask=False,
-        )  # fmt: skip
+        password = get_password(cam["user"])
+
+        def stream_url() -> str:  # IP берём каждый раз: locator мог подставить новый
+            return build_url(
+                cam["ip"], str(cam["rtsp_port"]), cam["user"], password,
+                cam["stream_path"], mask=False,
+            )  # fmt: skip
+
+        open_failures = 0
         tracker: BayTracker | None = None
         last_refresh = {"known": 0.0, "bay": 0.0}
         failures = 0
@@ -311,12 +323,19 @@ class CameraWatcher(threading.Thread):
         log(f"{cam['id']}: наблюдение запущено ({kind}), {self.fps:g} кадр/с, область детектора: {self.roi or 'весь кадр'}")
         with self._client() as client:
             while not self.stop_event.is_set():
-                cap = open_capture(url)
+                cap = open_capture(stream_url())
                 if not cap.isOpened():
                     cap.release()
+                    open_failures += 1
                     log(f"{cam['id']}: поток не открылся, повторяю через {RECONNECT_SEC} с")
+                    if self.locator is not None and open_failures >= RELOCATE_AFTER_FAILURES:
+                        try:
+                            self.locator.locate(cam)
+                        except Exception as exc:  # noqa: BLE001 - поиск не должен ронять наблюдение
+                            log(f"{cam['id']}: поиск камеры по MAC упал: {type(exc).__name__}: {exc}")
                     time.sleep(RECONNECT_SEC)
                     continue
+                open_failures = 0
                 reader = FrameReader(cap, self.fps)
                 self.reader = reader
                 reader.start()
@@ -379,13 +398,18 @@ class CameraWatcher(threading.Thread):
                         log(f"{cam['id']}: трекер бокса запущен, бокс {'занят ' + occupied if occupied else 'свободен'}")
                     tracker.known = self.known
                     before = tracker.state
-                    if motion is not None and not motion.active(now, frame):
+                    if (
+                        motion is not None
+                        and not getattr(tracker, "startup_unverified", False)  # сверка после включения: номер ищем всегда
+                        and not motion.active(now, frame)
+                    ):
                         det = None  # в кадре тихо: номер не ищем, но след (если идёт) закончится
                     else:
                         det = pipeline.detect(frame)
                     if motion is not None and det is not None:
                         motion.note_detection(now)
                     vehicle = None
+                    vehicle_dark = False
                     presence = self.presence  # готовится в фоне: появляется, когда скачана модель
                     if presence is not None and not tracker.cfg.vehicle_check:
                         tracker.cfg.vehicle_check = True
@@ -399,10 +423,11 @@ class CameraWatcher(threading.Thread):
                         found = presence.check(frame)
                         if found is not None:
                             vehicle = found.present
+                            vehicle_dark = found.dark
                             if vehicle != last_vehicle_seen:
                                 last_vehicle_seen = vehicle
                                 log(
-                                    f"{cam['id']}: проверка выезда кадром: машина в боксе "
+                                    f"{cam['id']}: проверка кадром ({tracker.state}): машина в боксе "
                                     f"{'ЕСТЬ' if vehicle else 'нет'} "
                                     + (
                                         "(кадр тёмный, проверить нельзя)"
@@ -410,7 +435,9 @@ class CameraWatcher(threading.Thread):
                                         else f"(уверенность {found.score:.2f}, доля кадра {found.area:.2f})"
                                     )
                                 )
-                    events = tracker.update(now, det, frame, vehicle=vehicle)
+                    events = tracker.update(
+                        now, det, frame, vehicle=vehicle, **({} if self.gate else {"dark": vehicle_dark})
+                    )
                     if before == EMPTY and tracker.state != EMPTY:
                         track += 1
                     if det is not None or tracker.state != EMPTY:
