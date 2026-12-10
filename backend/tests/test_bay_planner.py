@@ -943,6 +943,72 @@ def test_a_short_stay_of_another_car_between_two_entries_is_not_a_car(
     assert len(stays) == 1 and stays[0].ended_at is None
 
 
+def _entry_with_note(client, headers, bay, kind, plate, confidence, at, note):
+    body = {
+        "event_type": kind,
+        "plate": plate,
+        "ocr_confidence": confidence,
+        "occurred_at": at.isoformat(),
+        "note": note,
+    }
+    assert client.post(f"/api/v1/bays/{bay}/events", json=body, headers=headers).status_code == 201
+
+
+def _toyota_mercedes_toyota(client, headers, bay, entry_note):
+    """2026-12-10, Бокс 5: Тойота, потом Мерседес на 8 минут (номер на выезде прочитан мусором),
+    потом Тойота снова."""
+    _event_with_confidence(
+        client, headers, bay, "entry_confirmed", "Р442АК125", 0.99, moment(10, 0)
+    )
+    _event_with_confidence(client, headers, bay, "exit_confirmed", "Р442АК125", 0.99, moment(11, 0))
+    _entry_with_note(
+        client, headers, bay, "entry_confirmed", "У585КА31", 0.96, moment(12, 0), entry_note
+    )
+    _entry_with_note(
+        client,
+        headers,
+        bay,
+        "exit_confirmed",
+        "У855КА11",
+        0.33,
+        moment(12, 8),
+        "прочитано: У855КА11 (первые 6 символов: 33%, кадров: 19)",
+    )
+    _event_with_confidence(
+        client, headers, bay, "entry_confirmed", "Р442АК125", 0.99, moment(12, 20)
+    )
+
+
+def test_a_solidly_read_car_with_a_badly_read_exit_still_separates_the_two_stays(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    _toyota_mercedes_toyota(
+        client,
+        auth_headers,
+        bay_id,
+        "прочитано: У585КА31 (первые 6 символов: 97%, кадров: 12)",
+    )
+    db_session.expire_all()
+    stays = db_session.scalars(
+        select(BayOccupancy)
+        .where(BayOccupancy.plate == "Р442АК125")
+        .order_by(BayOccupancy.started_at)
+    ).all()
+    assert len(stays) == 2  # у Тойоты два заезда, Мерседес между ними - отдельная машина
+    assert stays[0].ended_at is not None and stays[1].ended_at is None
+
+
+def test_a_weakly_read_short_stay_between_does_not_separate_the_stays(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    _toyota_mercedes_toyota(
+        client, auth_headers, bay_id, "прочитано: У585КА31 (первые 6 символов: 60%, кадров: 3)"
+    )
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).where(BayOccupancy.plate == "Р442АК125")).all()
+    assert len(stays) == 1  # шум, а не машина: заезды склеены, как и раньше
+
+
 def test_plates_match_allows_one_wrong_character_of_six() -> None:
     from app.services.bay_service import plates_match
 

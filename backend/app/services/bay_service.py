@@ -460,6 +460,11 @@ NO_PLATE_NOTE = "машина без номера (отмечено вручну
 # Другая машина между двумя въездами - только если она простояла в боксе не меньше этого: короткий
 # «заезд» - ложное срабатывание (опустили подъёмник, номер закрыли), а не реальная машина.
 OTHER_CAR_MIN_STAY = timedelta(minutes=10)
+# Если въезд другой машины прочитан очень надёжно (в заметке: 90 %+ на 5+ кадрах), ей хватает
+# и этого срока, а выезд может быть прочитан плохо (2026-12-10, Бокс 5: Мерседес простоял
+# 8 минут, на выезде номер прочитан мусором на 33 %, и Тойота склеилась через него с прошлым
+# заездом).
+OTHER_CAR_SOLID_STAY = timedelta(minutes=5)
 # Номера считаются одной машиной, если из первых 6 знаков (серия и цифры, без региона) совпадают
 # хотя бы 5 на тех же позициях, то есть расходится один знак: камера путает знак (2026-11-18:
 # «С151СС41» вместо «С151СА99», уверенно, на 9 кадрах, и это принимали за новую машину). 4 из 6
@@ -545,13 +550,21 @@ def same_car_interval(db: Session, event: BayEvent) -> BayOccupancy | None:
     for other in intervals:
         if other.id == prior.id or other.started_at <= prior.started_at or same_car(other):
             continue
-        if other.ended_at - other.started_at < OTHER_CAR_MIN_STAY:
-            continue  # слишком коротко для настоящей машины
-        if _confident(db.get(BayEvent, other.entry_event_id)) and _confident(
-            db.get(BayEvent, other.exit_event_id) if other.exit_event_id else None
-        ):
+        if _is_real_other_car(db, other):
             return None  # между въездами была другая машина
     return prior
+
+
+def _is_real_other_car(db: Session, stay: BayOccupancy) -> bool:
+    """Закрытый заезд - настоящая машина, а не ложное срабатывание: простоял достаточно и номер
+    прочитан уверенно (при очень надёжном чтении на въезде плохо прочитанный выезд не мешает)."""
+    entry = db.get(BayEvent, stay.entry_event_id)
+    exit_event = db.get(BayEvent, stay.exit_event_id) if stay.exit_event_id else None
+    solid = _is_confident_read(entry) if entry is not None else False
+    stayed = stay.ended_at - stay.started_at
+    if stayed < OTHER_CAR_MIN_STAY and not (solid and stayed >= OTHER_CAR_SOLID_STAY):
+        return False  # слишком коротко для настоящей машины
+    return _confident(entry) and (_confident(exit_event) or solid)
 
 
 def _quick_reentry_exit(db: Session, bay_id: uuid.UUID, occurred_at: datetime) -> BayEvent | None:
