@@ -6717,10 +6717,15 @@ main:has(.cockpit-page) {
   color: #d9534f;
 }
 
-/* The entry the search / arrows landed on. */
+/* Every entry the search found in the shown period; the one the arrows stand on is stronger. */
 .cash-entry--found {
   background: rgba(235, 104, 52, 0.14);
   box-shadow: inset 4px 0 0 #eb6834;
+}
+
+.cash-entry--current {
+  background: rgba(235, 104, 52, 0.3);
+  box-shadow: inset 4px 0 0 #eb6834, 0 0 0 2px #eb6834;
 }
 
 /* Финансы -> Расходы */

@@ -54,14 +54,16 @@ export function CashView({ context }: { context: CashContext }) {
   const [cardHolderId, setCardHolderId] = useState("");
   const cardHolder = context.card_holders.find((h) => h.id === cardHolderId) ?? null;
   const [lock, setLock] = useState({ from: context.lock_from, to: context.lock_to });
-  // Search by work-order number: every hit of the desk, earliest first; the
-  // arrows walk through them, the page jumps to the hit's day.
+  // Search by work-order number: every hit of the desk, earliest first. The chosen period stays;
+  // all hits inside it are highlighted, the arrows walk through the hits (a hit outside the period
+  // widens it just enough to show that day).
   const [searchText, setSearchText] = useState("");
   const [hits, setHits] = useState<CashSearchHit[]>([]);
   const [hitIndex, setHitIndex] = useState(0);
   const [searchNote, setSearchNote] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const foundId = hits.length > 0 ? hits[hitIndex]?.id : null;
+  const foundIds = useMemo(() => new Set(hits.map((hit) => hit.id)), [hits]);
 
   const workshop = context.workshops.find((w) => w.id === workshopId) ?? null;
   const departments = useMemo(() => {
@@ -101,10 +103,15 @@ export function CashView({ context }: { context: CashContext }) {
     const hit = list[index];
     if (!hit) return;
     setHitIndex(index);
-    setFrom(hit.entry_date);
-    setTo(hit.entry_date);
-    setDraftFrom(hit.entry_date);
-    setDraftTo(hit.entry_date);
+    // The period is kept; only a hit outside of it widens it to that day.
+    const newFrom = hit.entry_date < from ? hit.entry_date : from;
+    const newTo = hit.entry_date > to ? hit.entry_date : to;
+    if (newFrom !== from || newTo !== to) {
+      setFrom(newFrom);
+      setTo(newTo);
+      setDraftFrom(newFrom);
+      setDraftTo(newTo);
+    }
   };
 
   const runSearch = async () => {
@@ -116,7 +123,11 @@ export function CashView({ context }: { context: CashContext }) {
       const found = await searchCashEntriesClient(workshopId, text);
       setHits(found);
       if (found.length === 0) setSearchNote("Не найдено");
-      else goToHit(found, 0);
+      else {
+        // Start from the first hit inside the chosen period (else from the first one overall).
+        const inside = found.findIndex((hit) => hit.entry_date >= from && hit.entry_date <= to);
+        goToHit(found, Math.max(inside, 0));
+      }
     } catch (err) {
       setHits([]);
       setSearchNote(err instanceof Error ? err.message : "Не удалось выполнить поиск");
@@ -435,7 +446,8 @@ export function CashView({ context }: { context: CashContext }) {
                           className={[
                             "cash-entry",
                             entry.locked ? "cash-entry--locked" : "",
-                            entry.id === foundId ? "cash-entry--found" : "",
+                            foundIds.has(entry.id) ? "cash-entry--found" : "",
+                            entry.id === foundId ? "cash-entry--current" : "",
                           ]
                             .filter(Boolean)
                             .join(" ")}
