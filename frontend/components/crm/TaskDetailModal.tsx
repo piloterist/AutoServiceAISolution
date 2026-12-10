@@ -93,7 +93,7 @@ function TaskDetail({
   const [comments, setComments] = useState<CrmTaskComment[]>([]);
   const [actions, setActions] = useState<CrmTaskAction[]>([]);
   const [callsOpen, setCallsOpen] = useState(false);
-  const [leadOpen, setLeadOpen] = useState(true);
+  const [leadOpen, setLeadOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [text, setText] = useState("");

@@ -494,22 +494,22 @@ export function BodyCarDialog({
           </div>
         )}
 
-        {/* Телефон берём из сохранённой записи: правка поля без сохранения кнопку не меняет. */}
-        {form.carId && draft?.phone && (
-          <TaskLinkButton
-            phone={draft.phone}
-            backHref={`/planner?workshop=${workshopId}&zn=${encodeURIComponent(form.carId)}${
-              span ? `&date=${span.start}` : ""
-            }`}
-          />
-        )}
-
         {error && <p className="admin-form-error">{error}</p>}
         <div className="admin-form-actions">
           {form.carId && (
             <button type="button" className="admin-btn admin-btn-danger" onClick={() => setConfirmingDelete(true)}>
               Удалить
             </button>
+          )}
+          <span className="admin-form-actions-spacer" />
+          {/* Телефон берём из сохранённой записи: правка поля без сохранения кнопку не меняет. */}
+          {form.carId && draft?.phone && (
+            <TaskLinkButton
+              phone={draft.phone}
+              backHref={`/planner?workshop=${workshopId}&zn=${encodeURIComponent(form.carId)}${
+                span ? `&date=${span.start}` : ""
+              }`}
+            />
           )}
           <span className="admin-form-actions-spacer" />
           <button type="button" className="admin-btn" onClick={onClose}>
