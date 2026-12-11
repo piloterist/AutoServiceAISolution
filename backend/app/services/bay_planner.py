@@ -733,7 +733,13 @@ def _drop_false_order(db: Session, job: WorkshopJob, work_order_id: uuid.UUID) -
 
 
 def correct_plate(
-    db: Session, occupancy_id: uuid.UUID, *, plate: str | None, no_plate: bool, who: str
+    db: Session,
+    occupancy_id: uuid.UUID,
+    *,
+    plate: str | None,
+    no_plate: bool,
+    who: str,
+    automatic: bool = False,
 ) -> tuple[BayOccupancy, Bay]:
     """Оператор исправил номер заезда или отметил «машина без номера».
 
@@ -757,7 +763,12 @@ def correct_plate(
     old_plate = interval.plate
     old_prefix = plate_prefix(old_plate)
     read = f"камера прочитала: {old_plate}" if old_plate else "камера номер не прочитала"
-    mark = NO_PLATE_NOTE if no_plate else f"номер исправлен вручную ({who}) на {new_plate}"
+    if no_plate:
+        mark = NO_PLATE_NOTE
+    elif automatic:
+        mark = f"номер найден повторным распознаванием: {new_plate}"
+    else:
+        mark = f"номер исправлен вручную ({who}) на {new_plate}"
     entry.note = f"{entry.note}; {mark}; {read}" if entry.note else f"{mark}; {read}"
 
     # Заказ-наряд, найденный по ложному номеру, больше не верен.
@@ -1305,3 +1316,44 @@ def cancel_exit(db: Session, occupancy_id: uuid.UUID, *, who: str) -> tuple[BayO
     db.commit()
     db.refresh(interval)
     return interval, bay
+
+
+# ---- повторное распознавание номера у стоящей машины -----------------------------------
+
+
+class NoOpenStay(Exception):
+    pass
+
+
+def apply_found_plate(
+    db: Session, bay_id: uuid.UUID, plate: str, confidence: float
+) -> BayEvent | None:
+    """Узел повторно прочитал номер машины, въехавшей «без номера» (или с неуверенным номером):
+    заезд получает номер, как при исправлении оператором, - заказ-наряд, запись плана, ошибка и
+    слияние с прежним заездом этой машины. Возвращает событие въезда заезда."""
+    new_plate = normalize_plate(plate)
+    if new_plate is None or not 6 <= len(new_plate) <= 9:
+        raise InvalidPlate(plate)
+    interval = db.scalars(
+        select(BayOccupancy)
+        .where(BayOccupancy.bay_id == bay_id, BayOccupancy.ended_at.is_(None))
+        .order_by(BayOccupancy.started_at.desc())
+        .limit(1)
+    ).first()
+    if interval is None:
+        raise NoOpenStay(str(bay_id))
+    entry = db.get(BayEvent, interval.entry_event_id)
+    if interval.plate and plate_prefix(interval.plate) == plate_prefix(new_plate):
+        return entry  # тот же номер: нечего менять
+    if interval.review_status == REVIEW_CONFIRMED and interval.plate:
+        return entry  # номер подтвердил человек: автомат его не меняет
+    interval, _ = correct_plate(
+        db, interval.id, plate=new_plate, no_plate=False, who=ACTOR_NAME, automatic=True
+    )
+    if confidence < 0.8:  # порог повторной попытки ниже обычного: пусть человек глянет
+        interval.review_status = REVIEW_NEEDS
+        entry = db.get(BayEvent, interval.entry_event_id)
+        if entry is not None:
+            entry.review_status = REVIEW_NEEDS
+        db.commit()
+    return db.get(BayEvent, interval.entry_event_id)

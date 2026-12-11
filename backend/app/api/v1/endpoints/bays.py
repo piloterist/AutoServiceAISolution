@@ -30,6 +30,7 @@ from app.models.bay import (
     BAY_KIND_GATE,
     EVENT_ENTRY_CONFIRMED,
     EVENT_EXIT_CONFIRMED,
+    EVENT_PLATE_FOUND,
     SNAPSHOT_DONE,
     Bay,
     BayOccupancy,
@@ -482,6 +483,22 @@ def create_bay_event(
         except bay_service.InvalidEvent as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
         return BayEventOut(**bay_service.event_out(event))
+    if payload.event_type == EVENT_PLATE_FOUND:
+        # Узел повторно прочитал номер стоящей машины: не событие, а правка текущего заезда.
+        try:
+            entry = bay_planner.apply_found_plate(
+                db,
+                bay_id,
+                payload.plate or "",
+                float(payload.ocr_confidence or 0),
+            )
+        except (bay_planner.InvalidPlate, bay_planner.NoOpenStay) as exc:
+            # Не 4xx: очередь узла застряла бы на этом событии; ничего менять не нужно.
+            logger.info("plate_found_ignored", bay_id=str(bay_id), reason=repr(exc))
+            entry = bay_service.latest_entry_event(db, bay_id)
+        if entry is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="В боксе нет заездов")
+        return BayEventOut(**bay_service.event_out(entry))
     if (
         payload.event_type == EVENT_ENTRY_CONFIRMED
         and payload.source == "auto"

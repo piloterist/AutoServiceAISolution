@@ -1765,3 +1765,46 @@ def test_an_exit_cannot_be_cancelled_when_someone_entered_after_it(
     first = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).first()
     response = client.post(f"/api/v1/bays/stays/{first.id}/cancel-exit", headers=auth_headers)
     assert response.status_code == 422
+
+
+def test_plate_found_by_a_retry_gives_the_plateless_stay_its_plate_and_work_order(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """Машина въехала «без номера», узел повторно прочитал номер: заезд получает номер и ЗН."""
+    order = _order(db_session, "ЗН-С812", "Porsche № С812ХР797 VIN P")
+    _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(10, 0))
+    found = client.post(
+        f"/api/v1/bays/{bay_id}/events",
+        json={"event_type": "plate_found", "plate": "С812ХР797", "ocr_confidence": 0.7},
+        headers=auth_headers,
+    )
+    assert found.status_code == 201, found.text
+    db_session.expire_all()
+    stay = db_session.scalars(select(BayOccupancy)).one()
+    assert stay.plate == "С812ХР797"
+    assert stay.review_status == "needs_review"  # порог повторной попытки ниже обычного
+    entry = db_session.get(BayEvent, stay.entry_event_id)
+    assert entry.work_order_id == order.id
+    assert "повторным распознаванием" in entry.note
+    # Второе чтение того же номера ничего не меняет и не ломает очередь узла.
+    again = client.post(
+        f"/api/v1/bays/{bay_id}/events",
+        json={"event_type": "plate_found", "plate": "С812ХР797", "ocr_confidence": 0.9},
+        headers=auth_headers,
+    )
+    assert again.status_code == 201
+
+
+def test_plate_found_without_an_open_stay_is_ignored_not_an_error(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    _event(client, auth_headers, bay_id, "entry_confirmed", "Т157КУ199", moment(10, 0))
+    _event(client, auth_headers, bay_id, "exit_confirmed", "Т157КУ199", moment(11, 0))
+    response = client.post(
+        f"/api/v1/bays/{bay_id}/events",
+        json={"event_type": "plate_found", "plate": "С812ХР797", "ocr_confidence": 0.9},
+        headers=auth_headers,
+    )
+    assert response.status_code == 201
+    db_session.expire_all()
+    assert db_session.scalars(select(BayOccupancy)).one().plate == "Т157КУ199"

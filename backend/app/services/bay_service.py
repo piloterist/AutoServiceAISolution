@@ -321,6 +321,10 @@ def event_out(event: BayEvent | None) -> dict | None:
     }
 
 
+def latest_entry_event(db: Session, bay_id: uuid.UUID) -> BayEvent | None:
+    return _latest_event(db, bay_id, EVENT_ENTRY_CONFIRMED)
+
+
 def _latest_event(db: Session, bay_id: uuid.UUID, event_type: str) -> BayEvent | None:
     return db.scalars(
         select(BayEvent)

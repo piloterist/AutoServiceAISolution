@@ -35,6 +35,8 @@ EVENT_ENTRY_CONFIRMED = "entry_confirmed"
 EVENT_EXIT_CANDIDATE = "exit_candidate"
 EVENT_EXIT_CONFIRMED = "exit_confirmed"
 EVENT_MANUAL_CORRECTION = "manual_correction"
+# Не событие бокса: узел повторно прочитал номер стоящей машины (правит текущий заезд).
+EVENT_PLATE_FOUND = "plate_found"
 EVENT_TYPES = (
     EVENT_PLATE_OBSERVED,
     EVENT_ENTRY_CANDIDATE,
