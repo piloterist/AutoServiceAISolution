@@ -16,6 +16,7 @@ from app.models.slesarka_status import SlesarkaStatus
 from app.models.work_order import WorkOrder
 from app.models.workshop import Workshop
 from app.models.workshop_job import WorkshopJob
+from app.models.workshop_source_department import WorkshopSourceDepartment
 from app.services import bay_planner
 from app.services.settings_service import get_app_settings
 
@@ -1162,6 +1163,8 @@ def test_a_stay_over_midnight_takes_the_planned_job_of_the_new_day_instead_of_a_
     assert len(jobs) == 2  # дубля нет: взята запись мастера
     db_session.refresh(planned)
     assert planned.status_id == statuses["В работе"].id
+    # машина стоит с вечера, а записана на 14:00: запись начинается с начала рабочего дня
+    assert planned.start_time == time(8, 0) and planned.end_time == time(16, 0)
     assert db_session.scalars(select(BayOccupancy)).one().workshop_job_id == planned.id
     bay_planner.tick(db_session, now=_day3(8, 31))  # повторный проход ничего не меняет
     assert len(db_session.scalars(select(WorkshopJob)).all()) == 2
@@ -1690,3 +1693,42 @@ def test_it_is_merged_with_the_nearest_previous_stay_not_with_any_earlier_one_of
     left = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
     assert [s.id for s in left] == [stays[0].id, stays[1].id, stays[2].id]
     assert left[2].ended_at is None  # третья машина-то же авто, ещё стоит в боксе
+
+
+def test_work_order_can_be_chosen_by_hand_from_the_workshops_orders_only(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """Машина без номера (или иностранная): в «Исправить» заказ-наряд выбирают из списка цеха."""
+    db_session.add(WorkshopSourceDepartment(workshop_id=workshop.id, source_department="Слесарка"))
+    mine = _order(db_session, "ЗН-М1", "Kia Rio")
+    other = _order(db_session, "ЗН-К1", "Kia Rio")
+    mine.department, other.department = "Слесарка", "Кузов"
+    mine.created_date = other.created_date = datetime.now(UTC)
+    db_session.commit()
+    _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(10, 0))
+    [issue] = client.get("/api/v1/bays/issues?status=open", headers=auth_headers).json()["issues"]
+    base = f"/api/v1/bays/issues/{issue['id']}"
+
+    found = client.get(f"{base}/work-orders?q=Kia", headers=auth_headers).json()
+    assert [w["external_number"] for w in found] == ["ЗН-М1"]  # заказ-наряд кузова не виден
+
+    refused = client.post(
+        f"{base}/work-order", json={"work_order_id": str(other.id)}, headers=auth_headers
+    )
+    assert refused.status_code == 422
+
+    done = client.post(
+        f"{base}/work-order",
+        json={"work_order_id": str(mine.id), "note": "по телефону"},
+        headers={**auth_headers, "X-Actor-Name": "%D0%98%D0%B2%D0%B0%D0%BD"},
+    )
+    assert done.status_code == 200
+    assert client.get("/api/v1/bays/issues/summary", headers=auth_headers).json() == {
+        "open_count": 0
+    }
+    [closed] = [i for i in done.json()["issues"] if i["id"] == issue["id"]]
+    assert closed["resolved_by"] == "Иван" and "ЗН-М1" in closed["resolution_note"]
+    assert "по телефону" in closed["resolution_note"]
+    db_session.expire_all()
+    [job] = _jobs(db_session, workshop)
+    assert job.work_order_id == mine.id

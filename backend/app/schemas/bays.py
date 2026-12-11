@@ -194,6 +194,11 @@ class BayIssueResolveIn(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
+class BayIssueWorkOrderIn(BaseModel):
+    work_order_id: uuid.UUID
+    note: str | None = Field(default=None, max_length=500)
+
+
 class GateStayOut(BaseModel):
     """Машина в кузовном цеху: заезд (въезд через ворота) и, когда выехала, выезд."""
 

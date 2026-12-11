@@ -44,6 +44,7 @@ from app.schemas.bays import (
     BayIssueResolveIn,
     BayIssuesResponse,
     BayIssueSummary,
+    BayIssueWorkOrderIn,
     BaysResponse,
     BayStayPlateIn,
     BayUpdate,
@@ -59,6 +60,7 @@ from app.schemas.bays import (
     SnapshotRequestOut,
     SnapshotResult,
 )
+from app.schemas.planner import WorkOrderSearchResult
 from app.services import bay_planner, bay_service, gate_service
 
 router = APIRouter(prefix="/bays", tags=["bays"], dependencies=[Depends(verify_api_token)])
@@ -217,6 +219,38 @@ def resolve_issue(
         bay_planner.resolve_issue(db, issue_id, who=who, note=payload.note)
     except bay_planner.IssueNotFound as exc:
         raise _not_found(exc) from exc
+    return BayIssuesResponse(issues=bay_planner.list_issues(db, status="all"))
+
+
+@router.get("/issues/{issue_id}/work-orders", response_model=list[WorkOrderSearchResult])
+def read_issue_work_orders(
+    issue_id: uuid.UUID, q: str = Query(default=""), db: Session = Depends(get_db)
+) -> list[WorkOrderSearchResult]:
+    """Заказ-наряды цеха, где возникла ошибка: список для «Исправить» (машина без номера и т.п.)."""
+    try:
+        rows = bay_planner.search_issue_work_orders(db, issue_id, q)
+    except bay_planner.IssueNotFound as exc:
+        raise _not_found(exc) from exc
+    return [WorkOrderSearchResult.model_validate(r) for r in rows]
+
+
+@router.post("/issues/{issue_id}/work-order", response_model=BayIssuesResponse)
+def link_issue_work_order(
+    issue_id: uuid.UUID,
+    payload: BayIssueWorkOrderIn,
+    x_actor_name: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> BayIssuesResponse:
+    """«Исправить»: оператор указал заказ-наряд вручную; ошибка закрывается."""
+    who = unquote(x_actor_name) if x_actor_name else "Неизвестно"
+    try:
+        bay_planner.link_issue_work_order(
+            db, issue_id, payload.work_order_id, who=who, note=payload.note
+        )
+    except bay_planner.IssueNotFound as exc:
+        raise _not_found(exc) from exc
+    except bay_planner.WorkOrderNotAllowed as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     return BayIssuesResponse(issues=bay_planner.list_issues(db, status="all"))
 
 

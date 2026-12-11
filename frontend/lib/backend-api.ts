@@ -2505,6 +2505,23 @@ export function resolveBayIssue(
   return backendPost<BayIssuesResponse>(`/api/v1/bays/issues/${id}/resolve`, { note }, actorHeaders(actor));
 }
 
+export function searchBayIssueWorkOrders(issueId: string, q: string): Promise<PlannerWorkOrder[]> {
+  return backendGet<PlannerWorkOrder[]>(`/api/v1/bays/issues/${issueId}/work-orders`, { q });
+}
+
+export function linkBayIssueWorkOrder(
+  issueId: string,
+  workOrderId: string,
+  note: string | null,
+  actor: { id: string; fullName: string },
+): Promise<BayIssuesResponse> {
+  return backendPost<BayIssuesResponse>(
+    `/api/v1/bays/issues/${issueId}/work-order`,
+    { work_order_id: workOrderId, note },
+    actorHeaders(actor),
+  );
+}
+
 export function correctBayStayPlate(
   id: string,
   payload: { plate?: string | null; no_plate?: boolean },

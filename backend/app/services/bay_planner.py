@@ -23,7 +23,7 @@ from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -45,6 +45,7 @@ from app.models.slesarka_status import SlesarkaStatus
 from app.models.work_order import WorkOrder
 from app.models.workshop import WORKSHOP_TYPE_MECHANICAL, Workshop
 from app.models.workshop_job import WorkshopJob
+from app.models.workshop_source_department import WorkshopSourceDepartment
 from app.services import audit_log_service, gate_service, planner_service
 from app.services.bay_service import (
     CANCELLED_EXIT_MARK,
@@ -602,6 +603,15 @@ def _roll_over_open_jobs(db: Session, now: datetime) -> int:
         )
         if job is not None:
             _start_job(db, job, entry, move_to_post=_post_to_move_to(db, workshop, bay))
+            if job.job_date == local.date() and job.start_time > local.time():
+                # Машина стоит с вечера, а мастер записал её на более позднее время (2026-12-11:
+                # запись на 12:00, выезд в 10:31 - вышло «12:00-12:01»): запись начинается с
+                # начала рабочего дня, машина уже в боксе.
+                before = _snapshot(job)
+                job.start_time = workshop.start_time
+                if job.end_time <= job.start_time:
+                    job.end_time = _at(_minutes(job.start_time) + SLOT_MINUTES)
+                _log(db, job, before)
         else:
             job = _create_job(db, workshop, bay.sort_order, local, entry, from_day_start=True)
         if job is None:
@@ -1133,4 +1143,115 @@ def resolve_issue(db: Session, issue_id: uuid.UUID, *, who: str, note: str | Non
         issue.resolution_note = (note or "").strip() or None
         db.commit()
         db.refresh(issue)
+    return issue
+
+
+# ---- заказ-наряд вручную, когда номер не помогает ----------------------------------
+
+ISSUE_WORK_ORDER_LOOKBACK_DAYS = 100
+ISSUE_WORK_ORDER_LIMIT = 30
+
+
+class WorkOrderNotAllowed(Exception):
+    pass
+
+
+def _issue_context(db: Session, issue_id: uuid.UUID) -> tuple[BayIssue, Bay, BayOccupancy | None]:
+    issue = db.get(BayIssue, issue_id)
+    if issue is None or issue.bay_id is None or issue.kind != ISSUE_NO_WORK_ORDER:
+        raise IssueNotFound(str(issue_id))
+    bay = db.get(Bay, issue.bay_id)
+    if bay is None:
+        raise IssueNotFound(str(issue_id))
+    interval = db.get(BayOccupancy, issue.occupancy_id) if issue.occupancy_id else None
+    return issue, bay, interval
+
+
+def _workshop_departments(db: Session, workshop_id: uuid.UUID) -> list[str]:
+    return list(
+        db.scalars(
+            select(WorkshopSourceDepartment.source_department).where(
+                WorkshopSourceDepartment.workshop_id == workshop_id
+            )
+        )
+    )
+
+
+def search_issue_work_orders(db: Session, issue_id: uuid.UUID, q: str) -> list[WorkOrder]:
+    """Заказ-наряды цеха, где возникла ошибка (подразделения цеха из Настроек), за последние 100
+    дней, новые сверху; q сужает по номеру, машине, VIN, клиенту."""
+    _, bay, _ = _issue_context(db, issue_id)
+    departments = _workshop_departments(db, bay.workshop_id)
+    if not departments:
+        return []
+    cutoff = datetime.now(UTC) - timedelta(days=ISSUE_WORK_ORDER_LOOKBACK_DAYS)
+    conditions = [WorkOrder.department.in_(departments), WorkOrder.created_date >= cutoff]
+    text = q.strip()
+    if text:
+        like = f"%{text}%"
+        conditions.append(
+            or_(
+                WorkOrder.external_number.ilike(like),
+                WorkOrder.vehicle_description.ilike(like),
+                WorkOrder.vin.ilike(like),
+                WorkOrder.customer_name.ilike(like),
+            )
+        )
+    return list(
+        db.scalars(
+            select(WorkOrder)
+            .where(*conditions)
+            .order_by(WorkOrder.created_date.desc())
+            .limit(ISSUE_WORK_ORDER_LIMIT)
+        )
+    )
+
+
+def link_issue_work_order(
+    db: Session, issue_id: uuid.UUID, work_order_id: uuid.UUID, *, who: str, note: str | None = None
+) -> BayIssue:
+    """Заказ-наряд машины, которую по номеру не найти (без номера, иностранный), указан вручную:
+    привязываем к заезду и записи плана, ошибку закрываем. Заказ-наряд - из цеха ошибки."""
+    issue, bay, interval = _issue_context(db, issue_id)
+    work_order = db.get(WorkOrder, work_order_id)
+    departments = _workshop_departments(db, bay.workshop_id)
+    if work_order is None or work_order.department not in departments:
+        raise WorkOrderNotAllowed("Заказ-наряд не из цеха, где возникла ошибка")
+    entry = db.get(BayEvent, issue.entry_event_id) if issue.entry_event_id else None
+    if entry is None and interval is not None:
+        entry = db.get(BayEvent, interval.entry_event_id)
+    if entry is not None:
+        entry.work_order_id = work_order.id
+        _add_note(entry, f"заказ-наряд указан вручную ({who}): {work_order.external_number}")
+    job = (
+        db.get(WorkshopJob, interval.workshop_job_id)
+        if interval and interval.workshop_job_id
+        else None
+    )
+    workshop = db.get(Workshop, bay.workshop_id)
+    if (
+        job is None
+        and interval is not None
+        and entry is not None
+        and workshop is not None
+        and workshop.workshop_type == WORKSHOP_TYPE_MECHANICAL
+    ):
+        job = _create_job(
+            db, workshop, bay.sort_order, interval.started_at.astimezone(SHOP_TZ), entry
+        )
+        if job is not None:
+            interval.workshop_job_id = job.id
+            db.flush()
+    if job is not None:
+        before = _snapshot(job)
+        _fill_from_work_order(db, job, work_order.id)
+        _log(db, job, before, actor=who)
+    issue.resolved_at = datetime.now(UTC)
+    issue.resolution = ISSUE_RESOLVED_MANUAL
+    issue.resolved_by = who
+    issue.resolution_note = f"Заказ-наряд указан вручную: {work_order.external_number}"
+    if (note or "").strip():
+        issue.resolution_note += f". {note.strip()}"
+    db.commit()
+    db.refresh(issue)
     return issue

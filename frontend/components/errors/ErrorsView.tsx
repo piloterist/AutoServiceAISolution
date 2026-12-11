@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 
 import Link from "next/link";
 
-import type { BayIssue, OverdueRequest, OverdueRequestsResponse } from "@/lib/backend-api";
+import type { BayIssue, OverdueRequest, OverdueRequestsResponse, PlannerWorkOrder } from "@/lib/backend-api";
 import { eventSnapshotUrl } from "@/lib/bays-client";
+import { AdminModal } from "@/components/settings/AdminModal";
 import { ERRORS_CHANGED_EVENT } from "@/lib/errors-badge";
 
 const SHOP_TZ = "Europe/Moscow";
@@ -90,14 +91,148 @@ function IssueHead({ issue }: { issue: BayIssue }) {
   );
 }
 
+/** «Исправить»: диалог закрытия ошибки. Можно выбрать заказ-наряд (машину без номера или
+ * иностранную по номеру не найти) из списка цеха, где возникла ошибка (подразделения цеха из
+ * Настроек), и/или написать комментарий - что-то одно обязательно. */
+function FixDialog({
+  issue,
+  onClose,
+  onSaved,
+}: {
+  issue: BayIssue;
+  onClose: () => void;
+  onSaved: (issues: BayIssue[]) => void;
+}) {
+  const withOrders = issue.kind === "no_work_order";
+  const [query, setQuery] = useState("");
+  const [options, setOptions] = useState<PlannerWorkOrder[]>([]);
+  const [chosen, setChosen] = useState<PlannerWorkOrder | null>(null);
+  const [note, setNote] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!withOrders) return;
+    let cancelled = false;
+    setLoading(true);
+    const timer = setTimeout(() => {
+      fetch(`/api/errors/${issue.id}/work-orders?q=${encodeURIComponent(query.trim())}`, { cache: "no-store" })
+        .then((res) => (res.ok ? (res.json() as Promise<PlannerWorkOrder[]>) : Promise.reject(new Error(`${res.status}`))))
+        .then((found) => {
+          if (!cancelled) {
+            setOptions(found);
+            setError(null);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setError("Не удалось загрузить заказ-наряды");
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [withOrders, query, issue.id]);
+
+  const save = async () => {
+    if (!chosen && !note.trim()) {
+      setError("Выберите заказ-наряд или напишите комментарий");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = chosen
+        ? await fetch(`/api/errors/${issue.id}/work-order`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ work_order_id: chosen.id, note: note.trim() || null }),
+          })
+        : await fetch(`/api/errors/${issue.id}/resolve`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ note: note.trim() }),
+          });
+      if (!res.ok) throw new Error(`${res.status}`);
+      onSaved(((await res.json()) as { issues: BayIssue[] }).issues);
+      window.dispatchEvent(new Event(ERRORS_CHANGED_EVENT)); // вкладка «Ошибки» перекрасится сразу
+      onClose();
+    } catch {
+      setError("Не удалось сохранить");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AdminModal open title={`Исправить: ${issue.plate ?? "номер не распознан"} · ${issue.bay_name}`} onClose={onClose}>
+      <div className="errors-fix">
+        <div className="errors-sub">{issue.message}</div>
+        {withOrders && (
+          <>
+            <label className="errors-fix-label">
+              Заказ-наряд цеха «{issue.workshop_label}» за последние 100 дней
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Номер, автомобиль, VIN, клиент…"
+                autoFocus
+                disabled={busy}
+              />
+            </label>
+            <select
+              size={6}
+              value={chosen?.id ?? ""}
+              disabled={busy}
+              onChange={(e) => setChosen(options.find((o) => o.id === e.target.value) ?? null)}
+            >
+              {options.map((wo) => (
+                <option key={wo.id} value={wo.id}>
+                  {wo.external_number} · {wo.vehicle_description ?? "—"} · {wo.customer_name ?? "—"}
+                </option>
+              ))}
+            </select>
+            {!loading && options.length === 0 && !error && (
+              <div className="errors-sub">Заказ-нарядов не найдено (подразделения цеха задаются в Настройках).</div>
+            )}
+          </>
+        )}
+        <label className="errors-fix-label">
+          Комментарий
+          <textarea
+            rows={3}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Что сделано (необязательно, если выбран заказ-наряд)"
+            maxLength={500}
+            disabled={busy}
+          />
+        </label>
+        {error && <div className="errors-fail">{error}</div>}
+        <div className="errors-fix-actions">
+          <button type="button" className="admin-btn" disabled={busy} onClick={() => void save()}>
+            Сохранить
+          </button>
+          <button type="button" className="admin-btn" disabled={busy} onClick={onClose}>
+            Отмена
+          </button>
+        </div>
+      </div>
+    </AdminModal>
+  );
+}
+
 /** Лист «Ошибки» (product ask, 2026-11-05): каждая машина в боксе должна быть с заказ-нарядом;
  * у ворот кузовного - с записью в плане (2026-11-19: «нет в плане», «выезд без въезда»).
  * Нет заказ-наряда - здесь появляется ошибка; управляющий оформляет заказ-наряд (ошибка
- * закроется сама) или отмечает «Исправлено». Исправленные уходят вниз серыми. */
+ * закроется сама) или нажимает «Исправить»: выбирает заказ-наряд цеха и/или пишет комментарий. Исправленные уходят вниз серыми. */
 export function ErrorsView({ initialIssues }: { initialIssues: BayIssue[] }) {
   const [issues, setIssues] = useState(initialIssues);
   const [error, setError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
   // Просроченные звонки по заявкам на ремонт (все цеха): не хранятся, а вычисляются, поэтому
   // сами исчезают из списка, как только дозвонились, создан заказ-наряд или заявку дисквалифицировали.
   const [requests, setRequests] = useState<OverdueRequest[]>([]);
@@ -141,26 +276,7 @@ export function ErrorsView({ initialIssues }: { initialIssues: BayIssue[] }) {
     return () => clearInterval(timer);
   }, [reload]);
 
-  const resolve = async (issue: BayIssue) => {
-    const note = window.prompt("Что сделано? (можно оставить пустым)", "");
-    if (note === null) return;
-    setBusyId(issue.id);
-    try {
-      const res = await fetch(`/api/errors/${issue.id}/resolve`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ note }),
-      });
-      if (!res.ok) throw new Error(`${res.status}`);
-      setIssues(((await res.json()) as { issues: BayIssue[] }).issues);
-      setError(null);
-      window.dispatchEvent(new Event(ERRORS_CHANGED_EVENT)); // вкладка «Ошибки» перекрасится сразу
-    } catch {
-      setError("Не удалось отметить ошибку исправленной");
-    } finally {
-      setBusyId(null);
-    }
-  };
+  const [fixing, setFixing] = useState<BayIssue | null>(null);
 
   const open = issues.filter((i) => !i.resolved_at && i.kind !== "import_stale");
   // Ошибка выгрузки из 1С - не про видеоконтроль: свой раздел, виден только пока ошибка открыта.
@@ -172,7 +288,7 @@ export function ErrorsView({ initialIssues }: { initialIssues: BayIssue[] }) {
       <h1 className="planner-title">Ошибки</h1>
       <p className="errors-hint">
         Машина стоит в боксе, а заказ-наряда по её номеру нет. Оформите заказ-наряд в 1С (ошибка закроется сама) или
-        нажмите «Исправлено».
+        нажмите «Исправить»: выберите заказ-наряд вручную либо напишите комментарий.
       </p>
       {error && <p className="errors-fail">{error}</p>}
 
@@ -225,8 +341,8 @@ export function ErrorsView({ initialIssues }: { initialIssues: BayIssue[] }) {
                   <IssueHead issue={issue} />
                   <div>{issue.message}</div>
                 </div>
-                <button type="button" className="admin-btn" disabled={busyId === issue.id} onClick={() => resolve(issue)}>
-                  Исправлено
+                <button type="button" className="admin-btn" onClick={() => setFixing(issue)}>
+                  Исправить
                 </button>
               </li>
             ))}
@@ -250,13 +366,15 @@ export function ErrorsView({ initialIssues }: { initialIssues: BayIssue[] }) {
                 <div>{issue.message}</div>
               </div>
               <HistoryLink issue={issue} />
-              <button type="button" className="admin-btn" disabled={busyId === issue.id} onClick={() => resolve(issue)}>
-                Исправлено
-              </button>
+              <button type="button" className="admin-btn" onClick={() => setFixing(issue)}>
+                  Исправить
+                </button>
             </li>
           ))}
         </ul>
       )}
+
+      {fixing && <FixDialog issue={fixing} onClose={() => setFixing(null)} onSaved={setIssues} />}
 
       {resolved.length > 0 && (
         <>
