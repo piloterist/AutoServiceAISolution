@@ -461,7 +461,6 @@ SAME_CAR_NOTE = f"повторный въезд той же машины за д
 SAME_PLATELESS_NOTE = (
     f"машина без номера снова в боксе: продолжение прежнего заезда, {IGNORED_MARK}"
 )
-PLATELESS_GLUE_MAX = timedelta(hours=12)
 OTHER_CAR_CONFIDENCE = 0.70
 # Заезд, закрытый автоматически, потому что узел камеры долго не был на связи (bay_planner). Если
 # тот же номер увидят при первом запуске узла, заезд продолжается, а не открывается новый.
@@ -594,7 +593,6 @@ def plateless_prior_interval(db: Session, event: BayEvent) -> BayOccupancy | Non
         last is None
         or last.plate
         or last.ended_at is None
-        or event.occurred_at - last.ended_at > PLATELESS_GLUE_MAX
     ):
         return None
     return last

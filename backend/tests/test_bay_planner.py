@@ -1045,14 +1045,15 @@ def test_a_car_with_a_plate_in_between_ends_the_plateless_stay_for_good(
     assert [s.plate for s in stays] == [None, "К279КО777", None]
 
 
-def test_a_plateless_car_after_a_long_gap_is_a_new_stay(
+def test_a_plateless_car_after_a_long_gap_still_continues_the_stay(
     client, auth_headers, bay_id, workshop, statuses, db_session
 ) -> None:
     _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(7, 0))
     _plateless(client, auth_headers, bay_id, "exit_confirmed", moment(7, 3))
     _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(21, 0))  # через 14 часов
     db_session.expire_all()
-    assert len(db_session.scalars(select(BayOccupancy)).all()) == 2
+    # 2026-12-11, Бокс 3: перерыв 14,5 ч, номерной машины не было - заезд всё равно один
+    assert len(db_session.scalars(select(BayOccupancy)).all()) == 1
 
 
 def test_plates_match_allows_one_wrong_character_of_six() -> None:
