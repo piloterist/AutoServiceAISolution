@@ -329,14 +329,32 @@ class BayTrackerTest(unittest.TestCase):
         self.assertEqual(run.tracker.state, LEAVING)
         return run
 
-    def test_a_car_that_went_far_is_not_held_by_the_vehicle_check(self):
-        # 2026-12-07: уехала Hyundai, на её место встала новая машина без номера - детектор видел
-        # её и держал выезд около 7 минут. Номер мельчал и пропал: выезд подтверждается сразу.
+    def test_a_car_that_went_far_still_needs_the_vehicle_check_to_say_the_bay_is_empty(self):
+        # 2026-12-11, Боксы 1 и 4: машину передвинули, номер стал мельче и пропал за рабочим, а
+        # выезд «вдаль» без проверки закрыл заезд стоящей машины. Теперь детектор машин решает.
         run = self._leaving()
-        run.feed(25, vehicle=True)
+        run.feed(25, vehicle=True)  # номер пропал, но детектор видит машину
+        self.assertEqual([e.kind for e in run.events], ["entry_confirmed"])
+        run.feed(40, vehicle=True)  # машина стоит давно: «уезжает» было ложным
+        self.assertEqual(run.tracker.state, PARKED)
+        self.assertEqual([e.kind for e in run.events], ["entry_confirmed"])
+
+    def test_a_car_that_went_far_leaves_once_the_bay_is_seen_empty(self):
+        run = self._leaving()
+        run.feed(25, vehicle=False)
         self.assertEqual([e.kind for e in run.events], ["entry_confirmed", "exit_confirmed"])
-        self.assertEqual(run.events[1].extra, "машина уехала вдаль, номер пропал")
+        self.assertEqual(
+            run.events[1].extra,
+            "машина уехала вдаль, номер пропал; машины в боксе нет (проверка кадром)",
+        )
         self.assertEqual(run.tracker.state, EMPTY)
+
+    def test_a_car_that_went_far_leaves_anyway_when_the_vehicle_check_does_not_answer(self):
+        run = self._leaving()
+        run.feed(25)  # ответов проверки нет
+        self.assertEqual([e.kind for e in run.events], ["entry_confirmed"])
+        run.feed(130)  # vehicle_wait_sec: сбой модели ничего не блокирует
+        self.assertEqual([e.kind for e in run.events], ["entry_confirmed", "exit_confirmed"])
 
     def test_a_car_still_in_the_bay_blocks_the_exit_and_returns_to_parked(self):
         run = self._leaving(near=True, exit_hold_max_sec=20)
@@ -463,7 +481,7 @@ class BayTrackerTest(unittest.TestCase):
         parked(run)
         for width in (300, 250, 200, 150, 110, 90):
             run.feed(1.0, width=width)
-        run.feed(25)
+        run.feed(25, vehicle=False)
         exit_t = run.events[1].t
         self._empty_checks(run, 200)  # новая машина встала сразу и не читается
         entry = run.events[2]

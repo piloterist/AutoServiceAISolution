@@ -591,11 +591,13 @@ class BayTracker:
             assert self.last_seen is not None and self.leave_t is not None
             absent = t - self.last_seen
             if self._exit_ready(absent):
-                # Номер перед пропажей стал мелким (уехала вдаль) и не виден exit_hold_sec: выезд
-                # подтверждаем сразу. Детектор машин здесь мешает: он видит НОВУЮ машину, которая
-                # встала на её место (2026-12-07: выезд дошёл с задержкой около 7 минут).
+                # Номер перед пропажей стал мелким (уехала вдаль) и не виден exit_hold_sec. Выезд
+                # подтверждается только если детектор машин не видит машину в боксе: 2026-12-11
+                # машину передвигали, номер стал мельче и пропал за рабочим, а выезд без проверки
+                # закрыл заезд стоящей машины (Бокс 1, Бокс 4). Нет ответов проверки
+                # vehicle_wait_sec - выезд как раньше (сбой модели ничего не блокирует).
                 went_far = self.ref is not None and self._went_far()
-                if not went_far and self._vehicle_blocks_exit(t, vehicle):
+                if self._vehicle_blocks_exit(t, vehicle):
                     if self.vehicle_since is not None and (
                         t - self.vehicle_since >= self.cfg.vehicle_back_sec
                     ):
@@ -606,12 +608,13 @@ class BayTracker:
                     self.last_seen,
                     self.parked,
                     self._exit_frame(),
-                    extra=(
-                        "машина уехала вдаль, номер пропал"
-                        if went_far
-                        else "машины в боксе нет (проверка кадром)"
-                        if vehicle is False
-                        else ""
+                    extra="; ".join(
+                        part
+                        for part in (
+                            "машина уехала вдаль, номер пропал" if went_far else "",
+                            "машины в боксе нет (проверка кадром)" if vehicle is False else "",
+                        )
+                        if part
                     ),
                 )
                 self.state = EMPTY
