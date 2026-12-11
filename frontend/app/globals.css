@@ -7492,21 +7492,40 @@ main:has(.cockpit-page) {
   opacity: 0.6;
   filter: grayscale(1);
 }
-.errors-fix {
-  display: grid;
-  gap: 6px;
-  min-width: 520px;
+.admin-modal:has(.errors-fix) {
+  width: min(720px, 94vw);
+  overflow: visible;
 }
-.errors-fix-label {
-  display: grid;
-  gap: 4px;
+.errors-fix-message {
+  margin: 0 0 1rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
 }
-.errors-fix select {
-  width: 100%;
+.errors-fix-hint {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--text-muted);
 }
-.errors-fix-actions {
-  display: flex;
-  gap: 6px;
+.errors-fix-list {
+  max-height: 260px;
+  overflow-y: auto;
+  top: 4.2rem;
+}
+.errors-fix-empty {
+  padding: 8px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.errors-fix-note {
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--surface);
+  resize: vertical;
 }
 .errors-photo {
   width: 160px;

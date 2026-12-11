@@ -55,9 +55,11 @@ export default async function WorkOrderDetailPage({
   const backHref = safeBack ?? (from ? `/work-orders${from}` : "/work-orders");
   const backLabel = safeBack?.startsWith("/budget")
     ? "← К дебиторской задолженности"
-    : safeBack?.startsWith("/work-orders/")
-      ? "← Назад к заявке на ремонт"
-      : "← К списку заказ-нарядов";
+    : safeBack?.startsWith("/telephony")
+      ? "← Назад к доске задач"
+      : safeBack?.startsWith("/work-orders/")
+        ? "← Назад к заявке на ремонт"
+        : "← К списку заказ-нарядов";
   const user = await getCurrentUser();
   const isAdmin = user?.role === ROLE_ADMIN;
   // «Внести оплату» (право «Ручная оплата ЗН» из «Права доступа»); у заявок на ремонт оплат нет.

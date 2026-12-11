@@ -195,6 +195,9 @@ function TaskDetail({
         }`
       : null;
 
+  // Заявка и заказ-наряд открываются с возвратом на эту карточку доски задач (а не к списку ЗН).
+  const boardBack = encodeURIComponent(`/telephony?tab=board&task=${task.id}`);
+
   const startAssign = () => {
     setAssignWorkshop(task.workshop_id ?? "");
     setAssignEmployee(task.employee_id ?? "");
@@ -402,12 +405,12 @@ function TaskDetail({
               {navButton("Запись на осмотр", plannerHref, "Записи в планировщике пока нет")}
               {navButton(
                 "Заявка на ремонт",
-                detail?.request_id ? `/work-orders/${detail.request_id}` : null,
+                detail?.request_id ? `/work-orders/${detail.request_id}?back=${boardBack}` : null,
                 "Заявки на ремонт пока нет",
               )}
               {navButton(
                 "Заказ-наряд",
-                detail?.work_order_id ? `/work-orders/${detail.work_order_id}` : null,
+                detail?.work_order_id ? `/work-orders/${detail.work_order_id}?back=${boardBack}` : null,
                 "Заказ-наряда пока нет",
               )}
             </span>

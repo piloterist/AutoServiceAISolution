@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import Link from "next/link";
 
@@ -94,6 +94,10 @@ function IssueHead({ issue }: { issue: BayIssue }) {
 /** «Исправить»: диалог закрытия ошибки. Можно выбрать заказ-наряд (машину без номера или
  * иностранную по номеру не найти) из списка цеха, где возникла ошибка (подразделения цеха из
  * Настроек), и/или написать комментарий - что-то одно обязательно. */
+function chosenText(wo: PlannerWorkOrder): string {
+  return `${wo.external_number} · ${wo.vehicle_description ?? "—"} · ${wo.customer_name ?? "—"}`;
+}
+
 function FixDialog({
   issue,
   onClose,
@@ -109,11 +113,23 @@ function FixDialog({
   const [chosen, setChosen] = useState<PlannerWorkOrder | null>(null);
   const [note, setNote] = useState("");
   const [loading, setLoading] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+
+  // Список закрывается кликом вне поля.
+  useEffect(() => {
+    if (!listOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) setListOpen(false);
+    };
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, [listOpen]);
 
   useEffect(() => {
-    if (!withOrders) return;
+    if (!withOrders || !listOpen) return;
     let cancelled = false;
     setLoading(true);
     const timer = setTimeout(() => {
@@ -136,7 +152,7 @@ function FixDialog({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [withOrders, query, issue.id]);
+  }, [withOrders, listOpen, query, issue.id]);
 
   const save = async () => {
     if (!chosen && !note.trim()) {
@@ -171,50 +187,66 @@ function FixDialog({
   return (
     <AdminModal open title={`Исправить: ${issue.plate ?? "номер не распознан"} · ${issue.bay_name}`} onClose={onClose}>
       <div className="errors-fix">
-        <div className="errors-sub">{issue.message}</div>
+        <p className="errors-fix-message">{issue.message}</p>
         {withOrders && (
-          <>
-            <label className="errors-fix-label">
-              Заказ-наряд цеха «{issue.workshop_label}» за последние 100 дней
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Номер, автомобиль, VIN, клиент…"
-                autoFocus
-                disabled={busy}
-              />
-            </label>
-            <select
-              size={6}
-              value={chosen?.id ?? ""}
+          <div className="admin-form-field planner-autocomplete" ref={pickerRef}>
+            <label htmlFor="errors-fix-wo">Заказ-наряд</label>
+            <input
+              id="errors-fix-wo"
+              value={chosen ? chosenText(chosen) : query}
+              onChange={(e) => {
+                setChosen(null);
+                setQuery(e.target.value);
+                setListOpen(true);
+              }}
+              onFocus={() => setListOpen(true)}
+              placeholder="Начните вводить номер, автомобиль, VIN или клиента…"
+              autoComplete="off"
               disabled={busy}
-              onChange={(e) => setChosen(options.find((o) => o.id === e.target.value) ?? null)}
-            >
-              {options.map((wo) => (
-                <option key={wo.id} value={wo.id}>
-                  {wo.external_number} · {wo.vehicle_description ?? "—"} · {wo.customer_name ?? "—"}
-                </option>
-              ))}
-            </select>
-            {!loading && options.length === 0 && !error && (
-              <div className="errors-sub">Заказ-нарядов не найдено (подразделения цеха задаются в Настройках).</div>
+            />
+            <span className="errors-fix-hint">Показаны заказ-наряды цеха «{issue.workshop_label}» за последние 100 дней</span>
+            {listOpen && (
+              <ul className="planner-autocomplete-list errors-fix-list">
+                {options.map((wo) => (
+                  <li key={wo.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChosen(wo);
+                        setListOpen(false);
+                        setError(null);
+                      }}
+                    >
+                      <span className="planner-autocomplete-number">{wo.external_number}</span>
+                      <span className="planner-autocomplete-detail">
+                        {wo.vehicle_description ?? "—"} · {wo.customer_name ?? "—"}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+                {!loading && options.length === 0 && (
+                  <li className="errors-fix-empty">Заказ-нарядов не найдено (подразделения цеха задаются в Настройках)</li>
+                )}
+              </ul>
             )}
-          </>
+          </div>
         )}
-        <label className="errors-fix-label">
-          Комментарий
+        <div className="admin-form-field">
+          <label htmlFor="errors-fix-note">Комментарий</label>
           <textarea
+            id="errors-fix-note"
+            className="errors-fix-note"
             rows={3}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Что сделано (необязательно, если выбран заказ-наряд)"
+            placeholder={withOrders ? "Необязательно, если выбран заказ-наряд" : "Что сделано"}
             maxLength={500}
             disabled={busy}
           />
-        </label>
-        {error && <div className="errors-fail">{error}</div>}
-        <div className="errors-fix-actions">
-          <button type="button" className="admin-btn" disabled={busy} onClick={() => void save()}>
+        </div>
+        {error && <p className="errors-fail">{error}</p>}
+        <div className="admin-form-actions">
+          <button type="button" className="admin-btn admin-btn-primary" disabled={busy} onClick={() => void save()}>
             Сохранить
           </button>
           <button type="button" className="admin-btn" disabled={busy} onClick={onClose}>
