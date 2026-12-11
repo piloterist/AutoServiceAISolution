@@ -16,6 +16,22 @@ from app.services import import_service
 IMPORT_URL = "/api/v1/import/work-orders"
 
 
+def test_last_batch_age_tells_whether_packages_are_flowing(
+    client, auth_headers, sample_import_payload
+) -> None:
+    """Скрипт на сервере в сервисе смотрит на возраст последнего пакета: свежий - сеанс на
+    5Systems живой, подключаться и перехватывать его нельзя."""
+    url = "/api/v1/import/last-batch"
+    assert client.get(url).status_code == 401
+    empty = client.get(url, headers=auth_headers).json()
+    assert empty == {"last_received_at": None, "age_minutes": None}
+
+    client.post(IMPORT_URL, json=sample_import_payload, headers=auth_headers)
+    body = client.get(url, headers=auth_headers).json()
+    assert body["last_received_at"] is not None
+    assert 0 <= body["age_minutes"] < 2
+
+
 def test_import_without_token_is_unauthorized(client, sample_import_payload) -> None:
     response = client.post(IMPORT_URL, json=sample_import_payload)
 
