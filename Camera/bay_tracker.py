@@ -101,6 +101,14 @@ class TrackerConfig:
     # Сервер считает въезд раньше чем через 2 минуты после выезда возвратом уехавшей машины и
     # отбрасывает его: время въезда без номера не раньше выезда плюс столько секунд.
     noplate_after_exit_sec: float = 130.0
+    # Машина стоит, а номер не распознан (въезд «без номера» или неуверенное чтение): раз в
+    # retry_read_sec секунд, пока она в боксе, пробуем прочитать номер ещё раз, пока не прочитан
+    # (2026-12-11, Бокс 4: номер на кадре отлично виден, но при въезде его кто-то загораживал).
+    # Для повторных попыток порог ниже: детектор от retry_det_min_conf, итог - от
+    # retry_min_confidence (или совпадение с базой заказ-нарядов).
+    retry_read_sec: float = 60.0
+    retry_det_min_conf: float = 0.25
+    retry_min_confidence: float = 0.60
     lost_timeout_sec: float = 6.0
     min_reads: int = 5  # сколько прочтений неподвижной машины нужно для решения о въезде
     # Если номер за park_still_sec не стал надёжным, ждём ещё столько секунд (больше кадров),
@@ -138,6 +146,7 @@ class BayTracker:
         self.next_empty_check = 0.0  # EMPTY: когда следующая проверка кадра детектором машин
         self.noplate_since: float | None = None  # EMPTY: с какой проверки подряд видна машина
         self.last_exit_t: float | None = None  # когда трекер последний раз записал выезд
+        self._reset_retry(0.0)
         if occupied_plate:  # узел перезапустили, а бокс уже занят - второй въезд не пишем
             self.state = PARKED
             self.parked = plates.PlateResult(occupied_plate, 1.0, True)
@@ -172,6 +181,17 @@ class BayTracker:
         # уехала вдаль и номера не было 20+ секунд): это другая машина, даже если номер не читается.
         self.after_exit_gap = False
         self._reset_vehicle()
+
+    def _reset_retry(self, next_t: float) -> None:
+        """Окно повторного чтения номера закрыто; следующее - не раньше next_t."""
+        self.retry_start: float | None = None
+        self.retry_last: float | None = None
+        self.retry_prev: tuple[float, float] | None = None
+        self.retry_reads = plates.SlotReads()
+        self.retry_frame, self.retry_score = None, 0.0
+        self.next_retry_t = next_t
+        if next_t == 0.0:
+            self.retry_resolved = False
 
     def _reset_vehicle(self) -> None:
         self.empty_checks = 0
@@ -236,6 +256,8 @@ class BayTracker:
         self.leave_votes, self.leave_t, self.leave_frame = 0, None, None
         self.after_exit_gap = False
         self.plate_absent_since, self.next_presence_check = None, 0.0
+        self._reset_retry(t + self.cfg.retry_read_sec)
+        self.retry_resolved = False
         return Event("entry_confirmed", t, result, frame)
 
     # ---- основной шаг ----------------------------------------------------------
@@ -259,6 +281,7 @@ class BayTracker:
 
     def _dispatch(self, t, det, frame, vehicle, dark) -> list[Event]:
         weak_plate = False
+        retry_det = det if det is not None and det.conf >= self.cfg.retry_det_min_conf else None
         if det is not None and det.conf < self.cfg.min_conf:
             weak_plate = (
                 det.conf >= self.cfg.presence_min_conf and det.width >= self.cfg.presence_min_width
@@ -270,13 +293,16 @@ class BayTracker:
             self.startup_unverified = False
             self.plate_absent_since = None
             self.empty_checks = 0
-            return []
+            return self._retry_read(t, retry_det, frame)
         if self.state == EMPTY:
             return self._update_empty(t, det, frame, vehicle, dark)
         if self.state == APPROACH:
             return self._update_approach(t, det, frame)
         if self.state == PARKED:
-            return self._update_parked(t, det, frame, vehicle)
+            events = self._update_parked(t, det, frame, vehicle)
+            if not events and self.state == PARKED:
+                events = self._retry_read(t, retry_det, frame)
+            return events
         return self._update_leaving(t, det, frame, vehicle)
 
     def _update_empty(self, t, det, frame, vehicle=None, dark=False) -> list[Event]:
@@ -322,6 +348,8 @@ class BayTracker:
         self.startup_unverified = False
         self.plate_absent_since, self.next_presence_check = None, 0.0
         self.noplate_since = None
+        self._reset_retry(t + self.cfg.retry_read_sec)
+        self.retry_resolved = False
         return [Event("entry_confirmed", since, result, frame, extra="въезд без номера")]
 
     def _update_approach(self, t, det, frame) -> list[Event]:
@@ -404,6 +432,68 @@ class BayTracker:
             self.far_width, self.far_frame = det.width, frame
             self.far_closed = False
             self._reset_vehicle()
+        return []
+
+    def _needs_retry(self) -> bool:
+        return (
+            self.state == PARKED
+            and self.parked is not None
+            and not self.retry_resolved
+            and not self.startup_unverified
+            and not self.parked.reliable
+        )
+
+    def retry_wanted(self, t: float) -> bool:
+        """Пора (или идёт окно) повторного чтения номера: узел ищет номер и в «тихом» кадре."""
+        return self._needs_retry() and (self.retry_start is not None or t >= self.next_retry_t)
+
+    def _retry_read(self, t, det, frame) -> list[Event]:
+        """Машина стоит без надёжного номера: раз в retry_read_sec собираем кадры неподвижной
+        машины и читаем номер заново, порог ниже, чем при въезде. Прочитали - событие plate_found
+        (сервер вписывает номер в заезд), попытки прекращаются."""
+        if not self._needs_retry():
+            return []
+        usable = det is not None and det.width >= self.cfg.approach_min_width
+        if self.retry_start is None:
+            if t < self.next_retry_t or not usable:
+                return []
+            self.retry_start, self.retry_prev = t, None
+            self.retry_reads = plates.SlotReads()
+            self.retry_frame, self.retry_score = None, 0.0
+        window = self.cfg.park_still_sec + self.cfg.extra_read_sec
+        if not usable:
+            if self.retry_last is not None and t - self.retry_last > self.cfg.lost_timeout_sec:
+                self._reset_retry(t + self.cfg.retry_read_sec)  # номер пропал: в следующий раз
+            return []
+        self.retry_last = t
+        moved = self.retry_prev is not None and (
+            abs(det.cx - self.retry_prev[0]) > self.cfg.move_reset_frac * self.cfg.frame_width
+            or abs(det.width - self.retry_prev[1]) > self.cfg.move_reset_ratio * self.retry_prev[1]
+        )
+        if moved:  # машина двигалась: серию начинаем заново
+            self.retry_start = t
+            self.retry_reads = plates.SlotReads()
+            self.retry_frame, self.retry_score = None, 0.0
+        self.retry_prev = (det.cx, det.width)
+        if det.probs is not None:
+            self.retry_reads.add(det.probs, det.width / 100.0 * det.conf)
+        score = det.width * det.conf
+        if frame is not None and score > self.retry_score:
+            self.retry_score, self.retry_frame = score, frame
+        elapsed = t - self.retry_start
+        if elapsed >= self.cfg.park_still_sec and self.retry_reads.count >= self.cfg.min_reads:
+            result = plates.resolve_plate(self.retry_reads, self._known_index())
+            if result.plate and (
+                result.reliable or result.confidence >= self.cfg.retry_min_confidence
+            ):
+                self.parked = result
+                self.retry_resolved = True
+                found = self.retry_frame
+                self._reset_retry(t + self.cfg.retry_read_sec)
+                self.retry_resolved = True
+                return [Event("plate_found", t, result, found, extra="повторное распознавание")]
+        if elapsed >= window:
+            self._reset_retry(t + self.cfg.retry_read_sec)  # не вышло: ещё раз через минуту
         return []
 
     def _check_presence_without_plate(self, t, frame, vehicle) -> list[Event]:

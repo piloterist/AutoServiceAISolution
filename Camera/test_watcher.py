@@ -104,6 +104,51 @@ class GateModeTest(unittest.TestCase):
 
 
 
+class ClockSkewTest(unittest.TestCase):
+    """2026-12-10: часы нового ПК шли на 5 часов вперёд, событие «из будущего» сломало историю бокса."""
+
+    class Response:
+        def __init__(self, server_time: float | None):
+            from email.utils import formatdate
+
+            self.headers = {} if server_time is None else {"date": formatdate(server_time, usegmt=True)}
+
+    def _event(self, w, t):
+        from pathlib import Path
+
+        import plates
+        from bay_events import connect
+        from bay_tracker import Event
+
+        w.bay_id = "bay"
+        result = plates.PlateResult("А123ВС77", 0.99, False, summary="x")
+        w._queue(Event("entry_confirmed", t, result, None), connect(Path(":memory:")))
+        return w.outbox[-1]
+
+    def test_events_are_shifted_back_when_the_pc_clock_is_ahead_of_the_server(self):
+        w = watcher()
+        w._track_clock(self.Response(time.time() - 5 * 3600))  # ПК впереди на 5 часов
+        self.assertAlmostEqual(w.clock_skew, 5 * 3600, delta=5)
+        now = time.time()
+        body = self._event(w, now)
+        sent = datetime.fromisoformat(body["occurred_at"]).timestamp()
+        self.assertAlmostEqual(sent, now - 5 * 3600, delta=5)
+
+    def test_a_small_difference_or_a_missing_header_changes_nothing(self):
+        w = watcher()
+        w._track_clock(self.Response(time.time() - 20))  # до минуты - обычное расхождение
+        self.assertEqual(w.clock_skew, 0.0)
+        w._track_clock(self.Response(None))
+        self.assertEqual(w.clock_skew, 0.0)
+
+    def test_the_correction_goes_away_when_the_clock_is_fixed(self):
+        w = watcher()
+        w._track_clock(self.Response(time.time() - 3600))
+        self.assertGreater(w.clock_skew, 3000)
+        w._track_clock(self.Response(time.time()))
+        self.assertEqual(w.clock_skew, 0.0)
+
+
 class PresenceLoaderTest(unittest.TestCase):
     """Детектор машин готовится в фоне: долгое скачивание модели не должно задерживать узел
     (2026-11-19: узел 12 минут молчал, пока модель качалась по слабому каналу площадки)."""

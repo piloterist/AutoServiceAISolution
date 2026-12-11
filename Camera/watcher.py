@@ -11,6 +11,7 @@ import threading
 import time
 from collections import deque
 from datetime import datetime, timedelta
+from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -29,6 +30,8 @@ RECONNECT_SEC = 5
 # Столько неудачных открытий потока подряд (каждое до 30 с) - и ищем камеру по MAC: возможно,
 # у неё сменился IP (camera_locator.py).
 RELOCATE_AFTER_FAILURES = 2
+# Часы ПК расходятся с сервером больше чем на столько секунд - время событий исправляется (см. _track_clock).
+CLOCK_SKEW_LIMIT_SEC = 60.0
 MAX_OUTBOX = 200
 FRAME_EVERY_SEC = 60  # свежий кадр бокса для страницы («Сейчас»), старый заменяется
 FRAME_MAX_WIDTH = 1280  # для страницы хватает; полный кадр (1920) уходит только с событиями
@@ -135,6 +138,10 @@ class CameraWatcher(threading.Thread):
         self.tz = ZoneInfo(defaults.get("timezone", "Europe/Moscow"))
         self.reader: FrameReader | None = None
         self.stop_event = threading.Event()
+        # На сколько секунд часы этого ПК впереди часов сервера (по заголовку Date ответа). Больше
+        # clock_skew_limit_sec - время событий исправляется на эту величину (2026-12-10: часы нового ПК
+        # шли на 5 часов вперёд и въезд «из будущего» сломал историю бокса).
+        self.clock_skew = 0.0
 
     # ---- бэкенд ------------------------------------------------------------------
 
@@ -142,9 +149,25 @@ class CameraWatcher(threading.Thread):
         # trust_env=False: системные прокси не должны перехватывать обращения к бэкенду.
         return httpx.Client(base_url=self.backend, headers=self.headers, timeout=30.0, trust_env=False)
 
+    def _track_clock(self, response: httpx.Response) -> None:
+        """Сверяет часы ПК с часами сервера по заголовку Date (точность до секунды-двух)."""
+        try:
+            server = parsedate_to_datetime(response.headers["date"]).timestamp()
+        except (KeyError, TypeError, ValueError):
+            return
+        skew = time.time() - server
+        skew = skew if abs(skew) > CLOCK_SKEW_LIMIT_SEC else 0.0
+        if skew != self.clock_skew:
+            log(
+                f"{self.camera['id']}: часы ПК расходятся с сервером на {skew:+.0f} с - "
+                + ("время событий исправляется" if skew else "расхождения больше нет")
+            )
+        self.clock_skew = skew
+
     def _find_bay(self, client: httpx.Client) -> dict | None:
         response = client.get("/api/v1/bays")
         response.raise_for_status()
+        self._track_clock(response)
         for bay in response.json()["bays"]:
             if bay.get("camera_code") == self.camera["id"] and bay.get("enabled", True):
                 return bay
@@ -225,12 +248,15 @@ class CameraWatcher(threading.Thread):
     def _queue(self, event: Event, conn) -> None:
         result = event.result
         entry = event.kind == "entry_confirmed"
+        found = event.kind == "plate_found"
         note = result.summary
         if result.matched and result.work_order_number:
             fixed = " (номер исправлен по базе)" if result.raw and result.raw != result.plate else ""
             note = f"заказ-наряд {result.work_order_number}{fixed}; {note}"
         if self.gate:
             note = f"проезд ворот: {'въезд' if entry else 'выезд'}; {note}"
+        elif found:
+            note = f"повторное распознавание: {note}"
         elif not entry:
             note = f"выезд по треку номера; {note}"
             if event.extra:
@@ -239,10 +265,10 @@ class CameraWatcher(threading.Thread):
             "event_type": event.kind,
             "plate": result.plate,
             "ocr_confidence": min(max(result.confidence, 0.0), 1.0),
-            "occurred_at": datetime.fromtimestamp(event.t).astimezone().isoformat(),
+            "occurred_at": datetime.fromtimestamp(event.t - self.clock_skew).astimezone().isoformat(),
             "note": note[:500],
             # Ворота: нечитаемый или ненадёжный номер проверяет человек и у въезда, и у выезда.
-            "needs_review": (entry or self.gate) and not result.reliable,
+            "needs_review": (entry or self.gate) and not result.reliable,  # plate_found правит заезд сам
             "source": "auto",
         }
         jpeg = jpeg_bytes(event.frame) if event.frame is not None else None
@@ -319,6 +345,7 @@ class CameraWatcher(threading.Thread):
         last_vehicle_check = 0.0
         last_vehicle_seen: bool | None = None
         active_until = 0.0
+        down_since: float | None = None  # когда камера пропала (для строк «КАМЕРА ПРОПАЛА / СНОВА В СЕТИ» в журнале)
         kind = "ворота" if self.gate else "бокс"
         log(f"{cam['id']}: наблюдение запущено ({kind}), {self.fps:g} кадр/с, область детектора: {self.roi or 'весь кадр'}")
         with self._client() as client:
@@ -327,6 +354,9 @@ class CameraWatcher(threading.Thread):
                 if not cap.isOpened():
                     cap.release()
                     open_failures += 1
+                    if down_since is None:
+                        down_since = time.time()
+                        log(f"{cam['id']}: КАМЕРА НЕДОСТУПНА с {datetime.fromtimestamp(down_since):%H:%M:%S}")
                     log(f"{cam['id']}: поток не открылся, повторяю через {RECONNECT_SEC} с")
                     if self.locator is not None and open_failures >= RELOCATE_AFTER_FAILURES:
                         try:
@@ -336,6 +366,15 @@ class CameraWatcher(threading.Thread):
                     time.sleep(RECONNECT_SEC)
                     continue
                 open_failures = 0
+                if down_since is not None:
+                    back = time.time()
+                    log(
+                        f"{cam['id']}: КАМЕРА СНОВА В СЕТИ в {datetime.fromtimestamp(back):%H:%M:%S} "
+                        f"(не было {(back - down_since) / 60:.1f} мин, с {datetime.fromtimestamp(down_since):%H:%M:%S})"
+                    )
+                    down_since = None
+                else:
+                    log(f"{cam['id']}: поток открыт")
                 reader = FrameReader(cap, self.fps)
                 self.reader = reader
                 reader.start()
@@ -343,6 +382,9 @@ class CameraWatcher(threading.Thread):
                     item = reader.take()
                     if item is None:
                         if not reader.alive:
+                            if down_since is None:
+                                down_since = reader.last_grab  # последний полученный кадр
+                                log(f"{cam['id']}: КАМЕРА ПРОПАЛА, последний кадр в {datetime.fromtimestamp(down_since):%H:%M:%S}")
                             log(f"{cam['id']}: поток оборвался, переподключаюсь")
                             break
                         continue
@@ -401,6 +443,7 @@ class CameraWatcher(threading.Thread):
                     if (
                         motion is not None
                         and not getattr(tracker, "startup_unverified", False)  # сверка после включения: номер ищем всегда
+                        and not (hasattr(tracker, "retry_wanted") and tracker.retry_wanted(now))  # повторное чтение номера: ищем и в тихом кадре
                         and not motion.active(now, frame)
                     ):
                         det = None  # в кадре тихо: номер не ищем, но след (если идёт) закончится

@@ -475,6 +475,49 @@ class BayTrackerTest(unittest.TestCase):
         parked(run)
         self.assertEqual(run.events[0].result.work_order_number, "ЗН-1")
 
+    # ---- повторное чтение номера у стоящей машины (2026-12-11, Бокс 4) ---------------------
+
+    def _plateless_parked(self, **kw):
+        run = Run(tracker(vehicle_check=True, **kw))
+        self._empty_checks(run, 200)
+        self.assertEqual(run.tracker.state, PARKED)
+        run.events.clear()
+        return run
+
+    def test_a_plate_that_becomes_visible_later_is_read_by_a_retry(self):
+        run = self._plateless_parked()
+        run.feed(60)  # минуту номера нет (загорожен)
+        self.assertEqual(run.events, [])
+        run.feed(14, width=330, conf=0.9)  # номер открылся: окно повторного чтения
+        self.assertEqual([e.kind for e in run.events], ["plate_found"])
+        found = run.events[0]
+        self.assertEqual((found.result.plate, found.result.matched), ("Е560КС977", True))
+        run.feed(300, width=330, conf=0.9)
+        self.assertEqual(len(run.events), 1)  # прочитан - попытки прекращены
+        self.assertEqual(run.tracker.state, PARKED)
+
+    def test_the_retry_accepts_a_weaker_detection_than_the_entry(self):
+        run = self._plateless_parked()
+        run.feed(60)
+        run.feed(14, width=330, conf=0.3)  # ниже min_conf=0.35, но выше порога повторной попытки
+        self.assertEqual([e.kind for e in run.events], ["plate_found"])
+
+    def test_retries_wait_for_their_minute_and_are_repeated_while_unread(self):
+        run = self._plateless_parked()
+        run.feed(30, width=330, conf=0.9, text="ZZZZZZZZZ", sure=0.2)  # рано: минута не прошла
+        self.assertEqual(run.events, [])
+        run.feed(120, width=330, conf=0.9, text="ZZZZZZZZZ", sure=0.2)  # попытки есть, номер мусор
+        self.assertEqual(run.events, [])
+        run.feed(45, width=330, conf=0.9)  # следующая попытка читает хорошо
+        self.assertEqual([e.kind for e in run.events], ["plate_found"])
+
+    def test_a_reliable_entry_is_not_retried(self):
+        run = Run(tracker())
+        parked(run)
+        run.events.clear()
+        run.feed(200, width=330, conf=0.9)
+        self.assertEqual(run.events, [])
+
 
 if __name__ == "__main__":
     unittest.main()
