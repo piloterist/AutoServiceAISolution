@@ -2522,6 +2522,13 @@ export function linkBayIssueWorkOrder(
   );
 }
 
+export function cancelBayStayExit(
+  id: string,
+  actor: { id: string; fullName: string },
+): Promise<BayHistoryItem> {
+  return backendPost<BayHistoryItem>(`/api/v1/bays/stays/${id}/cancel-exit`, {}, actorHeaders(actor));
+}
+
 export function correctBayStayPlate(
   id: string,
   payload: { plate?: string | null; no_plate?: boolean },

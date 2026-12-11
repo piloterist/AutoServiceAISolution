@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.bay import Bay, BayIssue, BayOccupancy, CameraStatus
+from app.models.bay import Bay, BayEvent, BayIssue, BayOccupancy, CameraStatus
 from app.models.department import Department
 from app.models.schedule_audit_log import ScheduleAuditLog
 from app.models.slesarka_status import SlesarkaStatus
@@ -1732,3 +1732,36 @@ def test_work_order_can_be_chosen_by_hand_from_the_workshops_orders_only(
     db_session.expire_all()
     [job] = _jobs(db_session, workshop)
     assert job.work_order_id == mine.id
+
+
+def test_the_last_exit_can_be_cancelled_and_the_car_stays_in_the_bay(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """2026-12-11, Бокс 1: выезд записался, а машина стоит; «Отменить выезд» открывает заезд."""
+    _order(db_session, "ЗН-Т1", "Škoda № Т157КУ199 VIN T")
+    _event(client, auth_headers, bay_id, "entry_confirmed", "Т157КУ199", moment(10, 0))
+    exit_event = _event(client, auth_headers, bay_id, "exit_confirmed", "Т157КУ199", moment(11, 0))
+    db_session.expire_all()
+    stay = db_session.scalars(select(BayOccupancy)).one()
+    assert stay.ended_at is not None
+    url = f"/api/v1/bays/stays/{stay.id}/cancel-exit"
+
+    done = client.post(url, headers=auth_headers)
+    assert done.status_code == 200
+    assert done.json()["ended_at"] is None and done.json()["exit"] is None
+    db_session.expire_all()
+    assert db_session.get(BayEvent, uuid.UUID(exit_event["id"])) is None
+    assert db_session.scalars(select(BayOccupancy)).one().ended_at is None
+    assert client.post(url, headers=auth_headers).status_code == 422  # выезда уже нет
+
+
+def test_an_exit_cannot_be_cancelled_when_someone_entered_after_it(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    _event(client, auth_headers, bay_id, "entry_confirmed", "Т157КУ199", moment(10, 0))
+    _event(client, auth_headers, bay_id, "exit_confirmed", "Т157КУ199", moment(11, 0))
+    _event(client, auth_headers, bay_id, "entry_confirmed", "О777ОО77", moment(12, 0))
+    db_session.expire_all()
+    first = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).first()
+    response = client.post(f"/api/v1/bays/stays/{first.id}/cancel-exit", headers=auth_headers)
+    assert response.status_code == 422

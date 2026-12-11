@@ -65,6 +65,8 @@ export const baysClient = {
       headers: jsonHeaders,
       body: JSON.stringify({ plate: payload.plate ?? null, no_plate: payload.noPlate ?? false }),
     }),
+  // «Отменить выезд»: последний выезд бокса ложный, машина на месте.
+  cancelExit: (id: string) => proxyFetch<BayHistoryItem>(`/api/bays/stays/${id}/cancel-exit`, { method: "POST" }),
   // Ворота кузовного цеха: машины внутри (status=inside) или все заезды за период.
   gateStays: (params: { workshopId: string; status: "inside" | "all"; dateFrom?: string; dateTo?: string }) => {
     const query = new URLSearchParams({ workshop_id: params.workshopId, status: params.status });

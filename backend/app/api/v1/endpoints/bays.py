@@ -313,6 +313,23 @@ def correct_stay_plate(
     return BayHistoryItem(**bay_service.history_item(db, interval, bay))
 
 
+@router.post("/stays/{occupancy_id}/cancel-exit", response_model=BayHistoryItem)
+def cancel_stay_exit(
+    occupancy_id: uuid.UUID,
+    x_actor_name: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> BayHistoryItem:
+    """«Отменить выезд»: последний выезд бокса ложный, машина на месте."""
+    who = unquote(x_actor_name) if x_actor_name else "Неизвестно"
+    try:
+        interval, bay = bay_planner.cancel_exit(db, occupancy_id, who=who)
+    except bay_planner.StayNotFound as exc:
+        raise _not_found(exc) from exc
+    except bay_planner.ExitNotCancellable as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    return BayHistoryItem(**bay_service.history_item(db, interval, bay))
+
+
 @router.get("/snapshot-requests/pending", response_model=PendingSnapshotRequestsResponse)
 def read_pending_snapshot_requests(
     db: Session = Depends(get_db),

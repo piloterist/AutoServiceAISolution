@@ -1255,3 +1255,53 @@ def link_issue_work_order(
     db.commit()
     db.refresh(issue)
     return issue
+
+
+class ExitNotCancellable(Exception):
+    pass
+
+
+def cancel_exit(db: Session, occupancy_id: uuid.UUID, *, who: str) -> tuple[BayOccupancy, Bay]:
+    """«Отменить выезд» в истории бокса: последняя запись закрыта выездом, и после неё в бокс никто
+    не заезжал, а машина на самом деле стоит (2026-12-11, Бокс 1). Событие выезда и его снимок
+    удаляются, заезд снова открыт, запись плана возвращается «В работе»."""
+    interval = db.get(BayOccupancy, occupancy_id)
+    if interval is None:
+        raise StayNotFound(str(occupancy_id))
+    bay = db.get(Bay, interval.bay_id)
+    exit_event = db.get(BayEvent, interval.exit_event_id) if interval.exit_event_id else None
+    if bay is None or interval.ended_at is None or exit_event is None:
+        raise ExitNotCancellable("У этого заезда нет выезда")
+    later = db.scalars(
+        select(BayOccupancy.id)
+        .where(
+            BayOccupancy.bay_id == interval.bay_id,
+            BayOccupancy.id != interval.id,
+            BayOccupancy.started_at >= interval.started_at,
+        )
+        .limit(1)
+    ).first()
+    if later is not None:
+        raise ExitNotCancellable(
+            "После этого выезда в бокс уже заезжали: отменить можно только последний"
+        )
+    interval.ended_at = None
+    interval.exit_event_id = None
+    db.flush()
+    db.delete(exit_event)
+    today = datetime.now(SHOP_TZ).date()
+    if interval.workshop_job_id is not None:
+        job = db.get(WorkshopJob, interval.workshop_job_id)
+        in_work = _status(db, STATUS_IN_WORK)
+        if (
+            job is not None
+            and in_work is not None
+            and job.job_date >= today
+            and job.status_id != in_work.id
+        ):
+            before = _snapshot(job)
+            job.status_id = in_work.id
+            _log(db, job, before, actor=who)
+    db.commit()
+    db.refresh(interval)
+    return interval, bay

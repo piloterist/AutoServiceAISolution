@@ -95,6 +95,35 @@ function PlateFix({ item, onSaved }: { item: BayHistoryItem; onSaved: (updated: 
   );
 }
 
+/** «Отменить выезд»: у последней записи бокса есть выезд, а машина на самом деле стоит (номер закрыли,
+ * подняли на подъёмник): выезд и его фото удаляются, бокс остаётся занятым этой машиной. */
+function CancelExit({ item, onDone }: { item: BayHistoryItem; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const cancel = async () => {
+    if (!window.confirm("Удалить выезд и его фото? Бокс останется занятым этой машиной.")) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await baysClient.cancelExit(item.id);
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось отменить выезд");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div style={{ marginTop: 6 }}>
+      <button type="button" className="admin-btn" disabled={busy} onClick={() => void cancel()}>
+        Отменить выезд
+      </button>
+      {error && <div className="bay-error">{error}</div>}
+    </div>
+  );
+}
+
 function Photo({
   label,
   event,
@@ -202,6 +231,18 @@ export function BayHistoryView({
     return () => window.removeEventListener("keydown", onKey);
   }, [lightbox]);
 
+  // «Отменить выезд» - у самой новой записи каждого бокса, если она закрыта выездом (список идёт
+  // от новых к старым) и просматривается период до сегодняшнего дня; остальное проверяет сервер.
+  const cancellable = new Set<string>();
+  if (items && !jobId && dateTo >= shopDate()) {
+    const seen = new Set<string>();
+    for (const item of items) {
+      if (seen.has(item.bay_id)) continue;
+      seen.add(item.bay_id);
+      if (item.ended_at && item.exit) cancellable.add(item.id);
+    }
+  }
+
   const setRange = (from: string, to: string) => {
     setDateFrom(from);
     setDateTo(to);
@@ -293,6 +334,7 @@ export function BayHistoryView({
             {item.no_plate && !item.work_order_id && (
               <div className="settings-description">Заказ-наряд привяжите в записи планировщика</div>
             )}
+            {cancellable.has(item.id) && <CancelExit item={item} onDone={() => void load()} />}
             <PlateFix
               item={item}
               onSaved={(updated) => setItems((prev) => prev && prev.map((x) => (x.id === updated.id ? updated : x)))}
