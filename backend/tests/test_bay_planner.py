@@ -1009,6 +1009,52 @@ def test_a_weakly_read_short_stay_between_does_not_separate_the_stays(
     assert len(stays) == 1  # шум, а не машина: заезды склеены, как и раньше
 
 
+def _plateless(client, headers, bay, kind, at):
+    return _event_with_confidence(client, headers, bay, kind, None, 0.0, at)
+
+
+def test_a_car_without_a_plate_that_comes_back_is_the_same_stay(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """2026-12-11, Бокс 3: машина без номера то пропадала (подняли), то появлялась, и каждые
+    3 минуты создавались «въезд» и «выезд». Это один заезд."""
+    _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(10, 0))
+    _plateless(client, auth_headers, bay_id, "exit_confirmed", moment(10, 3))
+    again = _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(10, 10))
+    assert "продолжение прежнего заезда" in again["note"]
+    _plateless(client, auth_headers, bay_id, "exit_confirmed", moment(10, 13))
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert len(stays) == 1
+    assert stays[0].started_at.minute == 0 and stays[0].ended_at.minute == 13
+
+
+def test_a_car_with_a_plate_in_between_ends_the_plateless_stay_for_good(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(10, 0))
+    _plateless(client, auth_headers, bay_id, "exit_confirmed", moment(10, 3))
+    for kind, plate, at in (
+        ("entry_confirmed", "К279КО777", moment(10, 10)),
+        ("exit_confirmed", "К279КО777", moment(11, 0)),
+    ):
+        _event_with_confidence(client, auth_headers, bay_id, kind, plate, 0.95, at)
+    _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(11, 20))  # новая машина
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert [s.plate for s in stays] == [None, "К279КО777", None]
+
+
+def test_a_plateless_car_after_a_long_gap_is_a_new_stay(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(7, 0))
+    _plateless(client, auth_headers, bay_id, "exit_confirmed", moment(7, 3))
+    _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(21, 0))  # через 14 часов
+    db_session.expire_all()
+    assert len(db_session.scalars(select(BayOccupancy)).all()) == 2
+
+
 def test_plates_match_allows_one_wrong_character_of_six() -> None:
     from app.services.bay_service import plates_match
 

@@ -54,11 +54,13 @@ from app.services.bay_service import (
     OTHER_CAR_MIN_STAY,
     REENTRY_NOTE,
     SAME_CAR_NOTE,
+    SAME_PLATELESS_NOTE,
     SHOP_TZ,
     _confident,
     known_plates,
     normalize_plate,
     plate_from_description,
+    plateless_prior_interval,
     same_car_interval,
 )
 from app.services.fivesystems_client import lookup_work_order_by_plate
@@ -398,7 +400,11 @@ def on_entry(db: Session, event: BayEvent) -> None:
     if interval is None:
         # Въезд не создал заезда. Если он - возвращение машины, «уехавшей» раньше времени
         # (REENTRY_NOTE), отменяем тот выезд: бокс снова занят прежней машиной.
-        if event.note and (REENTRY_NOTE in event.note or SAME_CAR_NOTE in event.note):
+        if event.note and (
+            REENTRY_NOTE in event.note
+            or SAME_CAR_NOTE in event.note
+            or SAME_PLATELESS_NOTE in event.note
+        ):
             _cancel_false_exit(db, event)
         return
     if bay is None:
@@ -432,7 +438,13 @@ def on_entry(db: Session, event: BayEvent) -> None:
 def _cancel_false_exit(db: Session, event: BayEvent) -> None:
     """Выезд, после которого машина тут же «заехала» обратно, был ложным (номер закрыли люди и
     т. п.): интервал занятости открывается снова, запись плана возвращается в «В работе»."""
-    interval = same_car_interval(db, event) if SAME_CAR_NOTE in (event.note or "") else None
+    note = event.note or ""
+    if SAME_CAR_NOTE in note:
+        interval = same_car_interval(db, event)
+    elif SAME_PLATELESS_NOTE in note:
+        interval = plateless_prior_interval(db, event)
+    else:
+        interval = None
     if interval is not None:
         exit_event = db.get(BayEvent, interval.exit_event_id) if interval.exit_event_id else None
     else:

@@ -115,6 +115,37 @@ def test_entry_makes_the_bay_occupied_and_exit_frees_it(
     assert bay["last_entry"]["id"] == entered.json()["id"]  # still shown after the exit
 
 
+def test_an_auto_event_from_the_future_is_taken_with_the_receipt_time(
+    client: TestClient, auth_headers: dict, workshop: Workshop, uploads: dict, db_session: Session
+) -> None:
+    """2026-12-10: часы нового ПК шли на 5 ч вперёд, въезд «19:03» создал заезд из будущего."""
+    client.post(f"/api/v1/bays/defaults?workshop_id={workshop.id}", headers=auth_headers)
+    bay_id = _bays(client, auth_headers, workshop.id)[0]["id"]
+    ahead = datetime.now(UTC) + timedelta(hours=5)
+
+    response = _event(
+        client,
+        auth_headers,
+        bay_id,
+        "entry_confirmed",
+        "а123вс77",
+        occurred_at=ahead.isoformat(),
+        source="auto",
+    )
+
+    assert response.status_code == 201
+    event = db_session.get(BayEvent, uuid.UUID(response.json()["id"]))
+    assert event.occurred_at <= datetime.now(UTC) + timedelta(seconds=5)
+    assert "принято время получения" in (event.note or "")
+    # Небольшое расхождение часов (до 2 минут) не трогаем.
+    near = datetime.now(UTC) + timedelta(seconds=60)
+    ok = _event(
+        client, auth_headers, bay_id, "exit_confirmed", occurred_at=near.isoformat(), source="auto"
+    )
+    event = db_session.get(BayEvent, uuid.UUID(ok.json()["id"]))
+    assert abs((event.occurred_at - near).total_seconds()) < 1
+
+
 def test_candidates_do_not_change_the_state(
     client: TestClient, auth_headers: dict, workshop: Workshop
 ) -> None:
@@ -515,8 +546,16 @@ def _first_bay(client: TestClient, headers: dict, workshop: Workshop) -> dict:
 
 
 def test_history_lists_stays_newest_first_with_photos_duration_and_work_order(
-    client: TestClient, auth_headers: dict, db_session: Session, workshop: Workshop, uploads
+    client: TestClient,
+    auth_headers: dict,
+    db_session: Session,
+    workshop: Workshop,
+    uploads,
+    monkeypatch,
 ) -> None:
+    # События теста датированы «сегодня 09:00-12:30 UTC»: до этого часа они из будущего, а такие
+    # автоматические события сервер принимает со временем получения.
+    monkeypatch.setattr(bay_service, "FUTURE_EVENT_TOLERANCE", timedelta(days=2))
     order = _work_order("ЗН-9", "Skoda № А612СМ777 VIN X", 3)
     db_session.add(order)
     db_session.commit()

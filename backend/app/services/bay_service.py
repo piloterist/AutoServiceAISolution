@@ -65,6 +65,10 @@ def _clock(delta: timedelta) -> str:
 
 
 SHOP_TZ = ZoneInfo("Europe/Moscow")  # границы «дня» в истории - по времени цеха
+# Автоматическое событие со временем «из будущего» дальше этого допуска - часы ПК узла идут вперёд
+# (2026-12-10: новый ПК показывал на 5 часов больше, въезд «19:03» создал заезд из будущего и сломал
+# историю Бокса 2). Такое событие принимается со временем получения.
+FUTURE_EVENT_TOLERANCE = timedelta(minutes=2)
 HISTORY_LIMIT = 500
 # Запрос кадра, который узел не обработал за это время, считается проваленным.
 SNAPSHOT_REQUEST_TTL = timedelta(minutes=2)
@@ -450,6 +454,14 @@ OCCUPIED_NOISE_CONFIDENCE = 0.70
 # цепляется к её заезду (выезд между ними был ложным), если между ними в боксе не было другой
 # машины с уверенным въездом и выездом.
 SAME_CAR_NOTE = f"повторный въезд той же машины за день: {IGNORED_MARK}"
+# Машина без номера (узел увидел её детектором машин, номера нет) то пропадает из кадра (подняли на
+# подъёмник), то появляется снова: пока перед ней в боксе не было машины с номером, это один и тот
+# же заезд, он продолжается (2026-12-11, Бокс 3: «заезды» каждые 3 минуты). Окончательно он
+# закрывается, когда заедет машина с номером (последним заездом бокса становится другой).
+SAME_PLATELESS_NOTE = (
+    f"машина без номера снова в боксе: продолжение прежнего заезда, {IGNORED_MARK}"
+)
+PLATELESS_GLUE_MAX = timedelta(hours=12)
 OTHER_CAR_CONFIDENCE = 0.70
 # Заезд, закрытый автоматически, потому что узел камеры долго не был на связи (bay_planner). Если
 # тот же номер увидят при первом запуске узла, заезд продолжается, а не открывается новый.
@@ -567,6 +579,27 @@ def _is_real_other_car(db: Session, stay: BayOccupancy) -> bool:
     return _confident(entry) and (_confident(exit_event) or solid)
 
 
+def plateless_prior_interval(db: Session, event: BayEvent) -> BayOccupancy | None:
+    """Закрытый заезд «без номера», который последним был в боксе, - если этот въезд тоже без номера
+    и между ними не было машины с номером; иначе None."""
+    if event.plate:
+        return None
+    last = db.scalars(
+        select(BayOccupancy)
+        .where(BayOccupancy.bay_id == event.bay_id, BayOccupancy.started_at <= event.occurred_at)
+        .order_by(BayOccupancy.started_at.desc())
+        .limit(1)
+    ).first()
+    if (
+        last is None
+        or last.plate
+        or last.ended_at is None
+        or event.occurred_at - last.ended_at > PLATELESS_GLUE_MAX
+    ):
+        return None
+    return last
+
+
 def _quick_reentry_exit(db: Session, bay_id: uuid.UUID, occurred_at: datetime) -> BayEvent | None:
     previous_exit = db.scalars(
         select(BayEvent)
@@ -645,6 +678,21 @@ def record_event(
             raise InvalidEvent("Укажите время события")
         _check_manual_event_time(db, bay.id, event_type, normalize_plate(plate), occurred_at)
     occurred_at = occurred_at or datetime.now(UTC)
+    now = datetime.now(UTC)
+    if (
+        source == "auto"
+        and occurred_at.tzinfo is not None
+        and occurred_at > now + FUTURE_EVENT_TOLERANCE
+    ):
+        ahead = occurred_at - now
+        hours, rest = divmod(int(ahead.total_seconds()), 3600)
+        warning = (
+            f"время события было на {hours} ч {rest // 60} мин впереди сервера (часы ПК узла): "
+            "принято время получения"
+        )
+        note = f"{note}; {warning}" if note else warning
+        logger.warning("bay_event_from_the_future", bay_id=str(bay.id), ahead_sec=ahead.seconds)
+        occurred_at = now
 
     event = BayEvent(
         id=uuid.uuid4(),
@@ -674,6 +722,8 @@ def record_event(
             reason = None
             if open_now is None and same_car_interval(db, event) is not None:
                 reason = SAME_CAR_NOTE
+            elif open_now is None and plateless_prior_interval(db, event) is not None:
+                reason = SAME_PLATELESS_NOTE
             elif open_now is None:
                 last_exit = _quick_reentry_exit(db, bay.id, occurred_at)
                 # Въезд с номером, которому в базе соответствует ДРУГОЙ заказ-наряд, - это новая
