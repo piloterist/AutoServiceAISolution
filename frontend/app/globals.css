@@ -3626,10 +3626,7 @@ table.admin-data-table td.audit-changes-cell {
 .job-error {
   align-self: flex-start;
   width: fit-content;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.92);
-  color: #d40000;
+  color: #ff0000;
   font-weight: 800;
   font-size: 12px;
   line-height: 1.3;
