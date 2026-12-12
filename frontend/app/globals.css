@@ -8930,3 +8930,36 @@ a.task-detail-navbtn:hover {
   color: #c62828;
   background: rgba(198, 40, 40, 0.08);
 }
+
+/* Desktop: the book fits the window; only the three entry lists scroll, so the title,
+   search arrows and balances stay on screen while jumping between found entries. */
+@media (min-width: 1001px) {
+  .cash-main {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 2rem);
+    min-height: 30rem;
+  }
+
+  .cash-book {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .cash-columns {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .cash-column {
+    min-height: 0;
+  }
+
+  .cash-entries {
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
