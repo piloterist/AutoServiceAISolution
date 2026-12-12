@@ -759,6 +759,7 @@ function MechanicalViewInner({
                           onPointerCancel={handleDragPointerUp}
                         />
                       )}
+                      {job.has_error && <div className="job-error">ОШИБКА</div>}
                       <div className="job-title">{job.work_order_number ?? "Без ЗН"}</div>
                       {job.car_description && <div className="job-sub">{job.car_description}</div>}
                       {job.work_description && job.work_description !== LEGACY_AUTO_DESCRIPTION && (<div className="job-work">{job.work_description}</div>)}

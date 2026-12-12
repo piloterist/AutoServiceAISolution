@@ -3621,6 +3621,30 @@ table.admin-data-table td.audit-changes-cell {
   outline-offset: -3px;
 }
 
+/* Заезд записи выпал в ошибку (лист «Ошибки»): красная строка над номером ЗН. Фон светлый, чтобы
+   красный читался на любом цвете статуса. */
+.job-error {
+  align-self: flex-start;
+  width: fit-content;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #d40000;
+  font-weight: 800;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.planner-job-error {
+  margin: 0 0 10px;
+  color: #d40000;
+  font-weight: 800;
+}
+
+.planner-job-error a {
+  font-weight: 500;
+}
+
 .job-title {
   font-weight: 700;
   /* Fixed dark color, not var(--text) - the card's background is now a

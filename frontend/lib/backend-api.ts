@@ -1230,6 +1230,7 @@ export type WorkshopJob = {
   auto_created?: boolean;
   // С записью связан заезд видеоконтроля: в карточке записи есть кнопка «Фото».
   has_video?: boolean;
+  has_error?: boolean;
 };
 
 export type WorkshopJobWrite = {

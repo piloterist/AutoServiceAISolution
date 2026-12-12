@@ -420,8 +420,14 @@ def on_entry(db: Session, event: BayEvent) -> None:
         )
         if job is not None:
             _start_job(db, job, event, move_to_post=_post_to_move_to(db, workshop, bay))
-        elif event.ocr_confidence is not None and event.ocr_confidence < MIN_CONFIDENCE_FOR_NEW_JOB:
+        elif (
+            event.plate
+            and event.ocr_confidence is not None
+            and event.ocr_confidence < MIN_CONFIDENCE_FOR_NEW_JOB
+        ):
             # Номер, скорее всего, прочитан неверно: записи на несуществующую машину не плодим.
+            # Заезд БЕЗ номера (уверенность 0 - читать нечего) сюда не относится: машина в боксе
+            # настоящая, запись без госномера создаётся (2026-12-12, Бокс 4).
             event.note = (
                 f"{event.note}; {LOW_CONFIDENCE_NOTE}" if event.note else LOW_CONFIDENCE_NOTE
             )

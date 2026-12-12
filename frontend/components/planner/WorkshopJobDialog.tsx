@@ -39,6 +39,7 @@ export type JobDraft = {
   createdByName: string | null;
   // С записью связан заезд видеоконтроля (создан им или привязан): кнопка «Фото» ведёт в историю.
   hasVideo: boolean;
+  hasError: boolean;
 };
 
 function formatDateTime(iso: string): string {
@@ -201,6 +202,12 @@ export function WorkshopJobDialog({
           )
         }
       >
+        {form.hasError && (
+          <p className="planner-job-error">
+            ОШИБКА! Заезд этой записи в видеоконтроле выпал в ошибку.{" "}
+            <Link href="/errors">Открыть лист «Ошибки»</Link>
+          </p>
+        )}
         <WorkOrderAutocomplete
           value={form.workOrderNumber}
           onChange={(text) => setForm({ ...form, workOrderNumber: text, workOrderId: null, amount: null })}
@@ -433,6 +440,7 @@ export function jobToDraft(job: WorkshopJob): JobDraft {
     createdAt: job.created_at,
     createdByName: job.created_by_name,
     hasVideo: job.has_video ?? false,
+    hasError: job.has_error ?? false,
   };
 }
 
@@ -467,5 +475,6 @@ export function emptyJobDraft(
     createdAt: null,
     createdByName: null,
     hasVideo: false,
+    hasError: false,
   };
 }

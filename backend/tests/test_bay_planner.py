@@ -616,6 +616,35 @@ def test_a_low_confidence_entry_does_not_create_a_planner_record(
     assert len(jobs) == 1 and jobs[0].plate == "Е747АО997"
 
 
+def test_a_car_without_a_plate_still_gets_a_planner_record_that_shows_the_error(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """2026-12-12, Бокс 4: у въезда без номера уверенность 0, и правило «ниже 70 % - записи не
+    создавать» срабатывало на него. Машина в боксе настоящая: запись без госномера нужна, а пока
+    по заезду есть неисправленная ошибка, запись помечена has_error."""
+    _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(10, 7))
+    [job] = db_session.scalars(select(WorkshopJob)).all()
+    assert job.plate is None
+
+    def listed() -> dict:
+        response = client.get(
+            f"{PLAN_URL}/workshops/{workshop.id}/jobs"
+            f"?date_from={moment(10).date()}&date_to={moment(10).date()}",
+            headers=auth_headers,
+        )
+        return {item["id"]: item for item in response.json()}
+
+    assert listed()[str(job.id)]["has_error"] is True  # нет заказ-наряда - ошибка на листе
+    [issue] = client.get("/api/v1/bays/issues?status=open", headers=auth_headers).json()["issues"]
+    resolved = client.post(
+        f"/api/v1/bays/issues/{issue['id']}/resolve",
+        json={"note": "без номера"},
+        headers=auth_headers,
+    )
+    assert resolved.status_code == 200, resolved.text
+    assert listed()[str(job.id)]["has_error"] is False
+
+
 def test_a_re_entry_within_two_minutes_cancels_the_false_exit(
     client, auth_headers, bay_id, workshop, statuses, db_session
 ) -> None:

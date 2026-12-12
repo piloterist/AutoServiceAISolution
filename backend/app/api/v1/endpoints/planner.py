@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import verify_api_token
 from app.core.config import get_settings
 from app.db.session import get_db
-from app.models.bay import BayOccupancy
+from app.models.bay import BayIssue, BayOccupancy
 from app.models.body_car import BodyCar
 from app.models.workshop_job import WorkshopJob
 from app.schemas.planner import (
@@ -144,8 +144,25 @@ def _video_job_ids(db: Session, job_ids: list[uuid.UUID]) -> set[uuid.UUID]:
     )
 
 
+def _error_job_ids(db: Session, job_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    """Записи, чей заезд видеоконтроля «выпал в ошибку»: на листе «Ошибки» по нему есть
+    неисправленная строка."""
+    if not job_ids:
+        return set()
+    return set(
+        db.scalars(
+            select(BayOccupancy.workshop_job_id)
+            .join(BayIssue, BayIssue.occupancy_id == BayOccupancy.id)
+            .where(BayOccupancy.workshop_job_id.in_(job_ids), BayIssue.resolved_at.is_(None))
+        )
+    )
+
+
 def _job_out(
-    db: Session, job: WorkshopJob, video_job_ids: set[uuid.UUID] | None = None
+    db: Session,
+    job: WorkshopJob,
+    video_job_ids: set[uuid.UUID] | None = None,
+    error_job_ids: set[uuid.UUID] | None = None,
 ) -> WorkshopJobOut:
     work_order = planner_service.work_order_lookup(
         db, {job.work_order_id} if job.work_order_id else set()
@@ -196,6 +213,8 @@ def _job_out(
         auto_created=created_by_name == VIDEO_CONTROL_ACTOR,
         has_video=job.id
         in (video_job_ids if video_job_ids is not None else _video_job_ids(db, [job.id])),
+        has_error=job.id
+        in (error_job_ids if error_job_ids is not None else _error_job_ids(db, [job.id])),
     )
 
 
@@ -205,7 +224,8 @@ def list_jobs(
 ) -> list[WorkshopJobOut]:
     jobs = planner_service.list_workshop_jobs(db, workshop_id, date_from=date_from, date_to=date_to)
     video_ids = _video_job_ids(db, [j.id for j in jobs])
-    return [_job_out(db, j, video_ids) for j in jobs]
+    error_ids = _error_job_ids(db, [j.id for j in jobs])
+    return [_job_out(db, j, video_ids, error_ids) for j in jobs]
 
 
 @router.post(

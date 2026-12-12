@@ -76,6 +76,9 @@ class WorkshopJobOut(BaseModel):
     auto_created: bool = False
     # С записью связан заезд видеоконтроля: в карточке записи есть кнопка «Фото» (история заездов).
     has_video: bool = False
+    # Заезд записи выпал в ошибку (неисправленная строка листа «Ошибки»): на плашке и в
+    # карточке первой строкой красным «ОШИБКА!».
+    has_error: bool = False
 
     model_config = {"from_attributes": True}
 
