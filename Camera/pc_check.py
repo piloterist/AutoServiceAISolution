@@ -134,7 +134,7 @@ def bench_recognition(runs: int = 15):
     say("\n== Распознавание номера (детектор + OCR) ==")
     from plate_pipeline import PlatePipeline
 
-    pipeline = PlatePipeline(roi=[0.25, 0.10, 0.80, 0.75])  # как в bays.toml
+    pipeline = PlatePipeline(roi=[0.05, 0.05, 0.95, 0.95])  # как в bays.toml
     frame = np.random.default_rng(1).integers(0, 255, (1440, 2560, 3), dtype=np.uint8)
     pipeline.detect(frame)  # прогрев
     wall0, cpu0 = time.time(), time.process_time()
