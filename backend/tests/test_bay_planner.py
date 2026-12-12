@@ -1125,6 +1125,50 @@ def test_a_plateless_stay_closed_by_another_car_shows_that_cars_entry_as_its_exi
     assert new["exit"] is None and new["exit_inferred"] is False
 
 
+def _bay_ids(client, headers, workshop) -> list[str]:
+    bays = client.get(f"/api/v1/bays?workshop_id={workshop.id}", headers=headers).json()["bays"]
+    return [b["id"] for b in bays]
+
+
+def _confident(client, headers, bay, kind, plate, at):
+    return _event_with_confidence(client, headers, bay, kind, plate, 0.95, at)
+
+
+def test_a_car_that_moved_to_another_bay_and_came_back_gets_new_stays_and_jobs(
+    client, auth_headers, workshop, statuses, db_session, bay_id
+) -> None:
+    """2026-12-12, Tiguan: Бокс 5 -> Бокс 1 -> Бокс 5. Возвращение в Бокс 5 - не ложный выезд:
+    заезд и запись плана создаются заново, а не цепляются к прежним."""
+    bay1, bay2, _ = _bay_ids(client, auth_headers, workshop)
+    car = "У718СЕ799"
+    _confident(client, auth_headers, bay2, "entry_confirmed", car, moment(10, 0))
+    _confident(client, auth_headers, bay2, "exit_confirmed", car, moment(11, 0))
+    _confident(client, auth_headers, bay1, "entry_confirmed", car, moment(11, 1))
+    _confident(client, auth_headers, bay1, "exit_confirmed", car, moment(11, 20))
+    back = _confident(client, auth_headers, bay2, "entry_confirmed", car, moment(11, 21))
+    assert "не учтён" not in (back["note"] or "")
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert [str(s.bay_id) for s in stays] == [bay2, bay1, bay2]
+    assert len({s.workshop_job_id for s in stays}) == 3  # у каждого заезда своя запись
+    assert stays[0].ended_at is not None and stays[2].ended_at is None
+
+
+def test_a_car_seen_in_another_bay_while_its_job_is_open_elsewhere_gets_its_own_job(
+    client, auth_headers, workshop, statuses, db_session, bay_id
+) -> None:
+    """Выезд из первого бокса не пришёл, а машина уже в другом: запись первого заезда не
+    растягивается на оба бокса, у второго заезда своя."""
+    bay1, bay2, _ = _bay_ids(client, auth_headers, workshop)
+    car = "У718СЕ799"
+    _confident(client, auth_headers, bay1, "entry_confirmed", car, moment(10, 0))
+    _confident(client, auth_headers, bay2, "entry_confirmed", car, moment(12, 0))
+    db_session.expire_all()
+    jobs = _jobs(db_session, workshop)
+    assert len(jobs) == 2
+    assert {j.post_number for j in jobs} == {1, 2}
+
+
 def test_a_plateless_car_after_a_long_gap_still_continues_the_stay(
     client, auth_headers, bay_id, workshop, statuses, db_session
 ) -> None:

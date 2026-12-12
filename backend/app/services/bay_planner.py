@@ -62,6 +62,7 @@ from app.services.bay_service import (
     normalize_plate,
     plate_from_description,
     plateless_prior_interval,
+    plates_match,
     same_car_interval,
 )
 from app.services.fivesystems_client import lookup_work_order_by_plate
@@ -219,8 +220,10 @@ def _create_job(
     event: BayEvent,
     *,
     from_day_start: bool = False,
+    like: WorkshopJob | None = None,
 ) -> WorkshopJob | None:
-    """from_day_start: запись на новый день для машины, что стоит в боксе с прошлых суток, -
+    """like: запись той же машины - клиент, описание и заказ-наряд копируются в новую.
+    from_day_start: запись на новый день для машины, что стоит в боксе с прошлых суток, -
     она начинается с начала рабочего дня, а не с момента, когда это заметили."""
     if moment.weekday() not in workshop.working_days or not 1 <= post <= workshop.posts_count:
         return None
@@ -240,12 +243,41 @@ def _create_job(
         plate=event.plate,
         status_id=status.id if status else None,
     )
+    if like is not None:
+        for field in (
+            "work_order_id", "car_description", "vin", "client_name", "work_description",
+            "phone", "employee_id", "norm_hours",
+        ):  # fmt: skip
+            setattr(job, field, getattr(like, field))
     if event.work_order_id:
         _fill_from_work_order(db, job, event.work_order_id)
     db.add(job)
     db.flush()
     _log(db, job, None)
     return job
+
+
+def _job_used_by_another_stay(db: Session, job: WorkshopJob, interval: BayOccupancy) -> bool:
+    """Запись плана уже привязана к другому заезду: в другом боксе, либо в этом же боксе, но между
+    заездами стояла другая машина."""
+    for other in db.scalars(
+        select(BayOccupancy).where(
+            BayOccupancy.workshop_job_id == job.id, BayOccupancy.id != interval.id
+        )
+    ):
+        if other.bay_id != interval.bay_id:
+            return True
+        between = db.scalars(
+            select(BayOccupancy).where(
+                BayOccupancy.bay_id == interval.bay_id,
+                BayOccupancy.id.not_in([other.id, interval.id]),
+                BayOccupancy.started_at > other.started_at,
+                BayOccupancy.started_at < interval.started_at,
+            )
+        ).all()
+        if any(i.plate and not plates_match(i.plate, interval.plate) for i in between):
+            return True
+    return False
 
 
 def _actual_start(db: Session, job: WorkshopJob, arrived: datetime) -> tuple[time, time] | None:
@@ -418,7 +450,11 @@ def on_entry(db: Session, event: BayEvent) -> None:
         job = _find_planned_job(
             db, workshop, bay.sort_order, moment, plate_prefix(event.plate), any_post=True
         )
-        if job is not None:
+        if job is not None and _job_used_by_another_stay(db, job, interval):
+            # Запись уже ведёт другой заезд этой машины (другой бокс или между ними стояла чужая
+            # машина): у этого заезда своя запись (2026-12-12, Tiguan: Бокс 1 - Бокс 5 - Бокс 1).
+            job = _create_job(db, workshop, bay.sort_order, moment, event, like=job)
+        elif job is not None:
             _start_job(db, job, event, move_to_post=_post_to_move_to(db, workshop, bay))
         elif (
             event.plate

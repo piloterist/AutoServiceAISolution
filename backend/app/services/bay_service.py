@@ -598,6 +598,38 @@ def plateless_prior_interval(db: Session, event: BayEvent) -> BayOccupancy | Non
     return last
 
 
+def _visited_other_bay(db: Session, event: BayEvent) -> bool:
+    """Та же машина (номер) после выезда из ЭТОГО бокса побывала в другом боксе и теперь вернулась
+    (2026-12-12: Tiguan Бокс 5 -> Бокс 1 -> Бокс 5). Это не ложный выезд, а новый заезд: в боксе
+    заезд создаётся заново, и записи плана - отдельные."""
+    if not event.plate:
+        return False
+    last_here = db.scalars(
+        select(BayOccupancy)
+        .where(
+            BayOccupancy.bay_id == event.bay_id,
+            BayOccupancy.started_at <= event.occurred_at,
+            BayOccupancy.ended_at.is_not(None),
+        )
+        .order_by(BayOccupancy.started_at.desc())
+        .limit(20)
+    ).all()
+    prior = next((i for i in last_here if i.plate and plates_match(i.plate, event.plate)), None)
+    if prior is None or prior.ended_at is None:
+        return False
+    elsewhere = db.scalars(
+        select(BayOccupancy)
+        .join(Bay, Bay.id == BayOccupancy.bay_id)
+        .where(
+            BayOccupancy.bay_id != event.bay_id,
+            Bay.kind != BAY_KIND_GATE,
+            BayOccupancy.started_at >= prior.ended_at,
+            BayOccupancy.started_at <= event.occurred_at,
+        )
+    ).all()
+    return any(i.plate and plates_match(i.plate, event.plate) for i in elsewhere)
+
+
 def _quick_reentry_exit(db: Session, bay_id: uuid.UUID, occurred_at: datetime) -> BayEvent | None:
     previous_exit = db.scalars(
         select(BayEvent)
@@ -734,12 +766,14 @@ def record_event(
                 .limit(1)
             ).first()
             reason = None
-            if open_now is None and same_car_interval(db, event) is not None:
+            # Машина ездила в другой бокс и вернулась: это новый заезд здесь, а не ложный выезд.
+            moved = open_now is None and _visited_other_bay(db, event)
+            if open_now is None and not moved and same_car_interval(db, event) is not None:
                 reason = SAME_CAR_NOTE
             elif open_now is None and plateless_prior_interval(db, event) is not None:
                 reason = SAME_PLATELESS_NOTE
             elif open_now is None:
-                last_exit = _quick_reentry_exit(db, bay.id, occurred_at)
+                last_exit = None if moved else _quick_reentry_exit(db, bay.id, occurred_at)
                 # Въезд с номером, которому в базе соответствует ДРУГОЙ заказ-наряд, - это новая
                 # машина, а не возврат уехавшей (2026-11-18: Audi уехала, через минуту заехал
                 # Ford, и выезд Audi был ошибочно отменён).
