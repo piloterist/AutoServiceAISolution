@@ -520,6 +520,79 @@ def test_import_payment_events_reimport_corrects_a_previously_wrong_value(
     assert events[0].paid_at == datetime(2026, 5, 20, 6, 0, 0, tzinfo=UTC)
 
 
+def _event(doc: str, amount: int, line: int = 1) -> dict:
+    return {
+        "paid_at": "2026-05-20T14:05:21",
+        "amount": amount,
+        "source_document_id": doc,
+        "line_number": line,
+    }
+
+
+def _import_events(client, auth_headers, batch, number, events) -> None:
+    record = {
+        "number": number,
+        "date": "2026-09-16T09:00:00",
+        "customer": "Test Customer",
+        "car": "VW TIGUAN",
+        "amount": 500000,
+    }
+    if events is not None:
+        record["payment_events"] = events
+    payload = {
+        "source": "alpha-auto",
+        "branch": "kahovka",
+        "entity": "work_orders",
+        "exported_at": "2026-09-16T10:00:00",
+        "batch_id": batch,
+        "records": [record],
+    }
+    assert client.post(IMPORT_URL, json=payload, headers=auth_headers).status_code == 200
+
+
+def test_import_removes_payments_that_1c_no_longer_reports_for_the_order(
+    client, db_session, auth_headers
+) -> None:
+    """2026-12-12, СЛ00000058/СЛ00000074: выписку в 1С переназначили с одного ЗН на другой, а у
+    нас платёж остался на старом ЗН. Свежая выгрузка - полный список платежей ЗН."""
+    _import_events(client, auth_headers, "stale-1", "PAY-STALE", [_event("doc-a", 380100, 7)])
+    _import_events(client, auth_headers, "stale-2", "PAY-STALE", [_event("doc-b", 16000, 2)])
+    order = _get_work_order(db_session, "PAY-STALE")
+    events = _payment_events(db_session, order.id)
+    assert [e.source_document_id for e in events] == ["doc-b"]
+
+    # ЗН, у которого в 1С платежей не осталось совсем, тоже очищается (явный пустой список).
+    _import_events(client, auth_headers, "stale-3", "PAY-STALE", [])
+    assert _payment_events(db_session, order.id) == []
+
+
+def test_import_without_the_payment_events_field_and_manual_payments_are_kept(
+    client, db_session, auth_headers
+) -> None:
+    _import_events(client, auth_headers, "keep-1", "PAY-KEEP", [_event("doc-a", 1000)])
+    order = _get_work_order(db_session, "PAY-KEEP")
+    db_session.add(
+        WorkOrderPaymentEvent(
+            work_order_id=order.id,
+            paid_at=datetime(2026, 5, 21, tzinfo=UTC),
+            amount=Decimal("500.00"),
+            source_document_id="manual-1",
+            line_number=1,
+            is_manual=True,
+        )
+    )
+    db_session.commit()
+
+    # Поле payment_events не прислано (старый формат) - ничего не удаляется.
+    _import_events(client, auth_headers, "keep-2", "PAY-KEEP", None)
+    assert len(_payment_events(db_session, order.id)) == 2
+
+    # Прислан другой набор - 1С-платёж заменён, ручной остался.
+    _import_events(client, auth_headers, "keep-3", "PAY-KEEP", [_event("doc-c", 2000)])
+    docs = sorted(e.source_document_id for e in _payment_events(db_session, order.id))
+    assert docs == ["doc-c", "manual-1"]
+
+
 def _invoices(db_session, work_order_id) -> list[WorkOrderInvoice]:
     return list(
         db_session.execute(

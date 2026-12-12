@@ -283,10 +283,42 @@ def _record_payment_history(
     )
 
 
+def _drop_stale_payment_events(
+    db: Session,
+    work_order_id: uuid.UUID,
+    events: list[ImportPaymentEventRecord],
+) -> int:
+    """Удаляет платежи ЗН, которых в свежей выгрузке больше нет (2026-12-12, СЛ00000058/СЛ00000074:
+    выписку в 1С переназначили с одного ЗН на другой, а у нас платёж остался на старом ЗН и не
+    появился на новом, потому что приём только добавлял). Платежи, внесённые вручную
+    (is_manual), не трогаем - 1С о них не знает."""
+    keep = {(event.source_document_id, event.line_number) for event in events}
+    table = WorkOrderPaymentEvent.__table__
+    stale = [
+        row.id
+        for row in db.execute(
+            select(table.c.id, table.c.source_document_id, table.c.line_number).where(
+                table.c.work_order_id == work_order_id, table.c.is_manual.is_(False)
+            )
+        )
+        if (row.source_document_id, row.line_number) not in keep
+    ]
+    if stale:
+        db.execute(delete(table).where(table.c.id.in_(stale)))
+        logger.info(
+            "import_stale_payment_events_removed",
+            work_order_id=str(work_order_id),
+            count=len(stale),
+        )
+    return len(stale)
+
+
 def _record_payment_events(
     db: Session,
     work_order_id: uuid.UUID,
     events: list[ImportPaymentEventRecord],
+    *,
+    replace: bool = False,
 ) -> None:
     """Idempotently upsert real dated payment movements - see
     models/work_order_payment_event.py.
@@ -304,6 +336,10 @@ def _record_payment_events(
     (see _naive_msk_to_utc) the first time each work order is re-exported
     after that fix, without needing a separate one-off data migration.
     """
+    if replace:
+        # replace=True - выгрузка прислала поле payment_events явно (пусть и пустое): это полный
+        # список платежей ЗН на сейчас, всё остальное из 1С - устаревшее.
+        _drop_stale_payment_events(db, work_order_id, events)
     if not events:
         return
 
@@ -558,7 +594,12 @@ def process_work_order_import(db: Session, payload: ImportWorkOrdersRequest) -> 
                     record.payment_percent,
                     observed_at,
                 )
-                _record_payment_events(db, work_order_id, record.payment_events)
+                _record_payment_events(
+                    db,
+                    work_order_id,
+                    record.payment_events,
+                    replace="payment_events" in record.model_fields_set,
+                )
                 mark_duplicate_payments(db, [work_order_id])
                 _record_invoices(db, work_order_id, record.invoices)
                 if was_inserted:
