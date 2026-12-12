@@ -15,4 +15,8 @@ What to do on the service PC:
   3. Afterwards send C:\ESP-Camera\logs\node.log.
 
 Old files are kept in C:\ESP-Camera\app\_backup-<date-time>. To undo, copy them back and restart.
-Backend is not changed.
+3. Clock guard (added 2026-12-10 evening): the node compares the PC clock with the server (Date header);
+   if the PC is more than 60 s off, event times are shifted by that difference and a line is written to node.log.
+   (The backend also accepts events dated in the future with the receipt time.)
+
+Backend is not changed by this package.

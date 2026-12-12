@@ -15,6 +15,10 @@ ESP camera node update (2026-12-11)
    that had been moved, and the stay was closed while the car was still there - bays 1 and 4).
    If the detector does not answer for 2 minutes the exit is confirmed as before.
 
+4. FIX (important): the first 2026-12-11 package crashed a camera thread when a plate was re-read
+   (local journal did not know the new event type), so that camera stopped watching until restart.
+   Fixed in watcher.py of this folder - install this version, not the earlier copy.
+
 What to do on the service PC:
   1. Copy this whole folder to the PC.
   2. Double-click Install.bat, wait for "OK: ... updated and compile" and the node restart (~1 min).

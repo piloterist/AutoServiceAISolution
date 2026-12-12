@@ -85,6 +85,14 @@ class GateModeTest(unittest.TestCase):
         w._queue(Event(kind, at(2, 12), result, None), connect(Path(":memory:")))
         return w.outbox[-1]
 
+    def test_a_plate_found_event_is_queued_and_does_not_break_the_local_journal(self):
+        # 2026-12-11: местный журнал не знал тип plate_found, и поток камеры падал.
+        w = watcher()
+        body = self._queued(w, "plate_found", "С812ХР797", True)
+        self.assertEqual(body["event_type"], "plate_found")
+        self.assertEqual(body["plate"], "С812ХР797")
+        self.assertTrue(body["note"].startswith("повторное распознавание"))
+
     def test_gate_events_say_which_way_the_car_went(self):
         w = self.gate_watcher()
         entry = self._queued(w, "entry_confirmed", "А123ВС77", True)

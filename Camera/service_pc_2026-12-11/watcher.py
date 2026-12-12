@@ -275,11 +275,15 @@ class CameraWatcher(threading.Thread):
         if jpeg:
             body["snapshot_base64"] = base64.b64encode(jpeg).decode()
         self.outbox.append(body)
-        be.record_event(
-            conn, bay_id=self.bay_id or self.camera["id"], camera_id=self.camera["id"],
-            event_type=event.kind, plate_normalized=result.plate, ocr_confidence=result.confidence,
-            review_status="needs_review" if body["needs_review"] else "auto", note=note,
-        )  # fmt: skip
+        if not found:  # plate_found правит текущий заезд на сервере, в местный журнал интервалов не пишется
+            try:
+                be.record_event(
+                    conn, bay_id=self.bay_id or self.camera["id"], camera_id=self.camera["id"],
+                    event_type=event.kind, plate_normalized=result.plate, ocr_confidence=result.confidence,
+                    review_status="needs_review" if body["needs_review"] else "auto", note=note,
+                )  # fmt: skip
+            except Exception as exc:  # noqa: BLE001 - сбой местного журнала не должен убивать поток камеры
+                log(f"{self.camera['id']}: местный журнал событий не записал {event.kind} ({type(exc).__name__}: {exc})")
         log(
             f"{self.camera['id']}: {event.kind} номер {result.plate} "
             f"(по базе: {result.matched}, надёжно: {result.reliable}) - {result.summary}"

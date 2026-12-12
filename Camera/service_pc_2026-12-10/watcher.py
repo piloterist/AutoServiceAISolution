@@ -11,6 +11,7 @@ import threading
 import time
 from collections import deque
 from datetime import datetime, timedelta
+from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -29,6 +30,8 @@ RECONNECT_SEC = 5
 # Столько неудачных открытий потока подряд (каждое до 30 с) - и ищем камеру по MAC: возможно,
 # у неё сменился IP (camera_locator.py).
 RELOCATE_AFTER_FAILURES = 2
+# Часы ПК расходятся с сервером больше чем на столько секунд - время событий исправляется (см. _track_clock).
+CLOCK_SKEW_LIMIT_SEC = 60.0
 MAX_OUTBOX = 200
 FRAME_EVERY_SEC = 60  # свежий кадр бокса для страницы («Сейчас»), старый заменяется
 FRAME_MAX_WIDTH = 1280  # для страницы хватает; полный кадр (1920) уходит только с событиями
@@ -135,6 +138,10 @@ class CameraWatcher(threading.Thread):
         self.tz = ZoneInfo(defaults.get("timezone", "Europe/Moscow"))
         self.reader: FrameReader | None = None
         self.stop_event = threading.Event()
+        # На сколько секунд часы этого ПК впереди часов сервера (по заголовку Date ответа). Больше
+        # clock_skew_limit_sec - время событий исправляется на эту величину (2026-12-10: часы нового ПК
+        # шли на 5 часов вперёд и въезд «из будущего» сломал историю бокса).
+        self.clock_skew = 0.0
 
     # ---- бэкенд ------------------------------------------------------------------
 
@@ -142,9 +149,25 @@ class CameraWatcher(threading.Thread):
         # trust_env=False: системные прокси не должны перехватывать обращения к бэкенду.
         return httpx.Client(base_url=self.backend, headers=self.headers, timeout=30.0, trust_env=False)
 
+    def _track_clock(self, response: httpx.Response) -> None:
+        """Сверяет часы ПК с часами сервера по заголовку Date (точность до секунды-двух)."""
+        try:
+            server = parsedate_to_datetime(response.headers["date"]).timestamp()
+        except (KeyError, TypeError, ValueError):
+            return
+        skew = time.time() - server
+        skew = skew if abs(skew) > CLOCK_SKEW_LIMIT_SEC else 0.0
+        if skew != self.clock_skew:
+            log(
+                f"{self.camera['id']}: часы ПК расходятся с сервером на {skew:+.0f} с - "
+                + ("время событий исправляется" if skew else "расхождения больше нет")
+            )
+        self.clock_skew = skew
+
     def _find_bay(self, client: httpx.Client) -> dict | None:
         response = client.get("/api/v1/bays")
         response.raise_for_status()
+        self._track_clock(response)
         for bay in response.json()["bays"]:
             if bay.get("camera_code") == self.camera["id"] and bay.get("enabled", True):
                 return bay
@@ -239,7 +262,7 @@ class CameraWatcher(threading.Thread):
             "event_type": event.kind,
             "plate": result.plate,
             "ocr_confidence": min(max(result.confidence, 0.0), 1.0),
-            "occurred_at": datetime.fromtimestamp(event.t).astimezone().isoformat(),
+            "occurred_at": datetime.fromtimestamp(event.t - self.clock_skew).astimezone().isoformat(),
             "note": note[:500],
             # Ворота: нечитаемый или ненадёжный номер проверяет человек и у въезда, и у выезда.
             "needs_review": (entry or self.gate) and not result.reliable,
