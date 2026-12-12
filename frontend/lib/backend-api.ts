@@ -2436,6 +2436,8 @@ export type BayHistoryItem = {
   review_status: string;
   entry: BayEvent | null;
   exit: BayEvent | null;
+  /** Выезда не было: в exit - кадр въезда другой машины, закрывшей этот заезд. */
+  exit_inferred?: boolean;
   work_order_id: string | null;
   work_order_number: string | null;
 };

@@ -129,13 +129,16 @@ function Photo({
   event,
   emptyText,
   onOpen,
+  note,
 }: {
   label: string;
   event: BayHistoryItem["entry"];
   emptyText: string;
   onOpen: (lightbox: Lightbox) => void;
+  /** Пояснение к подписи (например, кадр взят у другой машины). */
+  note?: string;
 }) {
-  const caption = event ? `${label}: ${formatDateTime(event.occurred_at)}` : label;
+  const caption = event ? `${label}${note ? ` (${note})` : ""}: ${formatDateTime(event.occurred_at)}` : label;
   return (
     <figure className="bay-pane bay-hist-photo">
       <figcaption className="bay-pane-label">{event ? caption : label}</figcaption>
@@ -239,7 +242,7 @@ export function BayHistoryView({
     for (const item of items) {
       if (seen.has(item.bay_id)) continue;
       seen.add(item.bay_id);
-      if (item.ended_at && item.exit) cancellable.add(item.id);
+      if (item.ended_at && item.exit && !item.exit_inferred) cancellable.add(item.id);
     }
   }
 
@@ -341,7 +344,13 @@ export function BayHistoryView({
             />
           </div>
           <Photo label="Въезд" event={item.entry} emptyText="Нет данных" onOpen={setLightbox} />
-          <Photo label="Выезд" event={item.exit} emptyText="Ещё в боксе" onOpen={setLightbox} />
+          <Photo
+            label="Выезд"
+            event={item.exit}
+            emptyText="Ещё в боксе"
+            onOpen={setLightbox}
+            note={item.exit_inferred ? "кадр въезда следующей машины" : undefined}
+          />
         </section>
       ))}
 

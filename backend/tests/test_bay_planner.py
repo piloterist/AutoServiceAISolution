@@ -1103,6 +1103,28 @@ def test_a_car_with_a_plate_in_between_ends_the_plateless_stay_for_good(
     assert [s.plate for s in stays] == [None, "К279КО777", None]
 
 
+def test_a_plateless_stay_closed_by_another_car_shows_that_cars_entry_as_its_exit(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """2026-12-12, Бокс 5: гелик без номера закрылся въездом Tiguan. В истории выезда нет, и
+    кадром «выезда» служит кадр этого въезда; отменять такой «выезд» нельзя."""
+    from app.services import bay_service
+
+    _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(10, 0))
+    car = _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "У718СЕ799", 0.95, moment(11, 20)
+    )
+    items = bay_service.list_history(
+        db_session, date_from=moment(10, 0).date(), date_to=moment(10, 0).date()
+    )
+    old, new = items[1], items[0]
+    assert old["plate"] is None and new["plate"] == "У718СЕ799"
+    assert old["exit_inferred"] is True
+    assert str(old["exit"]["id"]) == car["id"]
+    assert old["ended_at"] == new["started_at"]
+    assert new["exit"] is None and new["exit_inferred"] is False
+
+
 def test_a_plateless_car_after_a_long_gap_still_continues_the_stay(
     client, auth_headers, bay_id, workshop, statuses, db_session
 ) -> None:

@@ -151,6 +151,8 @@ class BayHistoryItem(BaseModel):
     review_status: str
     entry: BayEventOut | None
     exit: BayEventOut | None
+    # Выезда не было: в «exit» кадр въезда другой машины, которая закрыла этот заезд.
+    exit_inferred: bool = False
     work_order_id: uuid.UUID | None
     work_order_number: str | None
 

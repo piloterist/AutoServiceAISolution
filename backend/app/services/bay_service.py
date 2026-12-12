@@ -958,12 +958,39 @@ def list_history(
     return [history_item(db, interval, bay, now) for interval, bay in db.execute(query).all()]
 
 
+# Въезд, закрывший заезд без выезда, начинается в тот же момент (допуск - сдвиги времени).
+CLOSING_ENTRY_TOLERANCE = timedelta(seconds=60)
+
+
+def _closing_entry_event(db: Session, interval: BayOccupancy) -> BayEvent | None:
+    """Въезд следующей машины, которым закрыт заезд без события выезда; None - такого нет."""
+    assert interval.ended_at is not None
+    following = db.scalars(
+        select(BayOccupancy)
+        .where(
+            BayOccupancy.bay_id == interval.bay_id,
+            BayOccupancy.id != interval.id,
+            BayOccupancy.started_at >= interval.ended_at - CLOSING_ENTRY_TOLERANCE,
+            BayOccupancy.started_at <= interval.ended_at + CLOSING_ENTRY_TOLERANCE,
+        )
+        .order_by(BayOccupancy.started_at)
+        .limit(1)
+    ).first()
+    return db.get(BayEvent, following.entry_event_id) if following is not None else None
+
+
 def history_item(
     db: Session, interval: BayOccupancy, bay: Bay, now: datetime | None = None
 ) -> dict:
     now = now or datetime.now(UTC)
     entry = db.get(BayEvent, interval.entry_event_id)
     exit_event = db.get(BayEvent, interval.exit_event_id) if interval.exit_event_id else None
+    exit_inferred = False
+    if exit_event is None and interval.ended_at is not None:
+        # Заезд закрыт без выезда (машина без номера закрывается въездом другой машины): кадр
+        # «выезда» - кадр этого въезда, он и закрыл заезд (2026-12-12, Бокс 5).
+        exit_event = _closing_entry_event(db, interval)
+        exit_inferred = exit_event is not None
     work_order = db.get(WorkOrder, entry.work_order_id) if entry and entry.work_order_id else None
     finished = interval.ended_at or now
     return {
@@ -979,6 +1006,7 @@ def history_item(
         "review_status": interval.review_status,
         "entry": event_out(entry),
         "exit": event_out(exit_event),
+        "exit_inferred": exit_inferred,
         "work_order_id": work_order.id if work_order else None,
         "work_order_number": work_order.external_number if work_order else None,
     }
