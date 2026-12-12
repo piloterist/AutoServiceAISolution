@@ -593,11 +593,7 @@ def plateless_prior_interval(db: Session, event: BayEvent) -> BayOccupancy | Non
         .order_by(BayOccupancy.started_at.desc())
         .limit(1)
     ).first()
-    if (
-        last is None
-        or last.plate
-        or last.ended_at is None
-    ):
+    if last is None or last.plate or last.ended_at is None:
         return None
     return last
 
@@ -624,12 +620,10 @@ CONSENSUS_MIN_PERCENT = 90
 CONSENSUS_MIN_FRAMES = 5
 
 
-def _is_confident_read(event: BayEvent) -> bool:
+def _is_confident_read(event: BayEvent, min_percent: int = CONSENSUS_MIN_PERCENT) -> bool:
     match = _CONSENSUS.search(event.note or "")
     return bool(
-        match
-        and int(match.group(1)) >= CONSENSUS_MIN_PERCENT
-        and int(match.group(2)) >= CONSENSUS_MIN_FRAMES
+        match and int(match.group(1)) >= min_percent and int(match.group(2)) >= CONSENSUS_MIN_FRAMES
     )
 
 
@@ -647,7 +641,25 @@ def _is_other_known_car(db: Session, event: BayEvent, last_exit: BayEvent) -> bo
     if event.work_order_id is not None and prior_order_id is not None:
         if prior_order_id != event.work_order_id:
             return True
-    return not plates_match(event.plate, prior_plate) and _is_confident_read(event)
+    if plates_match(event.plate, prior_plate):
+        return False
+    if _is_confident_read(event):
+        return True
+    # Номера сильно отличаются (совпало не больше половины из 6 знаков - не просто опечатка OCR) и
+    # прочитан стабильно, пусть и не на 90%: тоже другая машина (2026-12-12, Бокс 2: С057АМ797
+    # уехала, через 83 с заехала С056ЕР55 с чтением 87% - выезд первой ошибочно отменился).
+    return _clearly_different(event.plate, prior_plate) and _is_confident_read(
+        event, DIFFERENT_CAR_MIN_PERCENT
+    )
+
+
+DIFFERENT_CAR_MIN_PERCENT = 70
+
+
+def _clearly_different(first: str | None, second: str | None) -> bool:
+    if not first or not second or len(first) < 6 or len(second) < 6:
+        return False
+    return sum(x == y for x, y in zip(first[:6], second[:6], strict=True)) <= 3
 
 
 def _is_noise_while_occupied(open_interval: BayOccupancy, event: BayEvent) -> bool:

@@ -865,6 +865,34 @@ def test_a_quick_reentry_is_compared_with_the_car_the_exit_closed_not_the_exit_p
     assert len(db_session.scalars(select(WorkshopJob)).all()) == 1
 
 
+def test_a_quick_entry_of_a_clearly_different_plate_read_at_87_percent_is_a_new_car(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """2026-12-12, Бокс 2: С057АМ797 уехала, через 83 с заехала С056ЕР55 (чтение 87%, не в базе).
+    Порог 90% принимал её за возврат уехавшей, и выезд первой отменялся."""
+    _order(db_session, "ЗН-С057", "Toyota № С057АМ797 VIN C")
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "С057АМ797", 0.92, moment(10, 0)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "exit_confirmed", "С057АМ797", 0.92, moment(10, 43, 21)
+    )
+    body = {
+        "event_type": "entry_confirmed",
+        "plate": "С056ЕР55",
+        "ocr_confidence": 0.87,
+        "occurred_at": moment(10, 44, 44).isoformat(),
+        "note": "прочитано: С056ЕР55 (первые 6 символов: 87%, кадров: 11)",
+    }
+    response = client.post(f"/api/v1/bays/{bay_id}/events", json=body, headers=auth_headers)
+    assert response.status_code == 201
+    assert "не учтён" not in response.json()["note"]
+    db_session.expire_all()
+    first = db_session.scalars(select(BayOccupancy).where(BayOccupancy.plate == "С057АМ797")).one()
+    assert first.ended_at is not None  # выезд первой машины остался
+    assert db_session.scalars(select(BayOccupancy).where(BayOccupancy.plate == "С056ЕР55")).one()
+
+
 def test_the_same_car_returning_the_same_day_continues_its_stay_however_long_the_gap(
     client, auth_headers, bay_id, workshop, statuses, db_session
 ) -> None:
