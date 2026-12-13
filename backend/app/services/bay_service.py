@@ -509,6 +509,11 @@ def _confident(event: BayEvent | None) -> bool:
     )
 
 
+# Машина, «уехавшая» вечером и вернувшаяся утром (выезд был ложным), - один заезд, если между ними
+# в боксе не было другой машины и прошло не больше этого срока (2026-12-13, Бокс 4).
+OVERNIGHT_RETURN = timedelta(hours=16)
+
+
 def same_car_interval(db: Session, event: BayEvent) -> BayOccupancy | None:
     """Закрытый заезд этой же машины в этом боксе за день события, к которому надо прицепить
     повторный въезд; None, если такого нет или между ними была другая машина (уверенно)."""
@@ -529,6 +534,8 @@ def same_car_interval(db: Session, event: BayEvent) -> BayOccupancy | None:
                 # заезд с прошлых суток, закрытый сегодня (ложный выезд): тоже можно продолжить
                 BayOccupancy.ended_at >= day_start,
                 BayOccupancy.exit_event_id.in_(offline_exits),
+                # машина «уехала» вечером (ложный выезд: подняли на подъёмник), а утром она та же
+                BayOccupancy.ended_at >= event.occurred_at - OVERNIGHT_RETURN,
             ),
         )
         .order_by(BayOccupancy.started_at.desc())
@@ -550,6 +557,15 @@ def same_car_interval(db: Session, event: BayEvent) -> BayOccupancy | None:
     prior = next((i for i in intervals if same_car(i)), None)
     if prior is None:
         return None
+    if prior.ended_at is not None and prior.ended_at < day_start:
+        # Выезд был в прошлые сутки: продолжаем только при том же номере (первые 6 знаков) или том
+        # же заказ-наряде. Приблизительное совпадение номеров здесь не годится.
+        entry = db.get(BayEvent, prior.entry_event_id)
+        order_id = entry.work_order_id if entry is not None else None
+        same_plate = bool(prior.plate and prior.plate[:6] == event.plate[:6])
+        same_order = event.work_order_id is not None and order_id == event.work_order_id
+        if not (same_plate or same_order):
+            return None
     if (
         prior.started_at < day_start
         and db.scalars(

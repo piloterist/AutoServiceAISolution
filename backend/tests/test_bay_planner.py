@@ -1169,6 +1169,59 @@ def test_a_car_seen_in_another_bay_while_its_job_is_open_elsewhere_gets_its_own_
     assert {j.post_number for j in jobs} == {1, 2}
 
 
+def test_a_car_that_falsely_left_in_the_evening_and_is_back_in_the_morning_is_one_stay(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """2026-12-13, Бокс 4: вечером ложный выезд (подняли на подъёмник), утром та же - один заезд."""
+    car = "В464ВА799"
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", car, 0.95, moment(19, 22)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "exit_confirmed", car, 0.95, moment(19, 26)
+    )
+    morning = moment(9, 34).replace(day=3)
+    back = _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", car, 0.99, morning
+    )
+    assert "повторный въезд той же машины" in back["note"]
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy)).all()
+    assert len(stays) == 1 and stays[0].ended_at is None  # выезд отменён, заезд продолжается
+
+
+def test_an_overnight_return_does_not_continue_the_stay_after_another_car(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    car, other = "В464ВА799", "К279КО777"
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", car, 0.95, moment(18, 0)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "exit_confirmed", car, 0.95, moment(18, 40)
+    )
+    for kind, at in (("entry_confirmed", moment(19, 0)), ("exit_confirmed", moment(21, 0))):
+        _event_with_confidence(client, auth_headers, bay_id, kind, other, 0.95, at)
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", car, 0.99, moment(9, 34).replace(day=3)
+    )
+    db_session.expire_all()
+    assert len(db_session.scalars(select(BayOccupancy)).all()) == 3  # другая машина между ними
+
+
+def test_an_overnight_return_after_more_than_16_hours_is_a_new_stay(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    car = "В464ВА799"
+    _event_with_confidence(client, auth_headers, bay_id, "entry_confirmed", car, 0.95, moment(8, 0))
+    _event_with_confidence(client, auth_headers, bay_id, "exit_confirmed", car, 0.95, moment(8, 30))
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", car, 0.99, moment(9, 0).replace(day=3)
+    )  # через 24,5 часа
+    db_session.expire_all()
+    assert len(db_session.scalars(select(BayOccupancy)).all()) == 2
+
+
 def test_a_plateless_car_after_a_long_gap_still_continues_the_stay(
     client, auth_headers, bay_id, workshop, statuses, db_session
 ) -> None:
