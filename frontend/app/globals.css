@@ -7309,57 +7309,44 @@ main:has(.cockpit-page) {
 .bay-live-row {
   position: relative;
 }
-.bay-viewer-tools {
-  position: absolute;
-  top: 0;
-  right: 0;
-  display: flex;
-  gap: 4px;
-}
-.bay-viewer-get,
-.bay-viewer-live {
-  padding: 3px 10px;
-  font-size: 12px;
-}
-.bay-viewer-live {
+.bays-live-toggle {
+  margin-left: auto;
+  padding: 0.7rem 2.2rem;
+  border: 2px solid #d9262c;
+  border-radius: 10px;
+  background: var(--surface);
+  color: #d9262c;
+  font-size: 1.5rem;
   font-weight: 800;
-  color: #fff;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.bays-live-toggle--on {
   background: #d9262c;
-  border-color: #d9262c;
+  color: #fff;
 }
-.bay-live {
-  cursor: default;
+.bays-live-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
-.bay-live-box {
-  width: min(96vw, 1280px);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.bays-live-block {
+  margin: 0;
+  padding: 10px;
 }
-.bay-live-head {
+.bays-live-block-head {
   display: flex;
   align-items: center;
-  gap: 12px;
-  color: #fff;
-}
-.bay-live-head .admin-btn:last-child {
-  margin-left: 0;
-}
-.bay-live-head .bay-live-sound {
-  margin-left: auto;
-}
-.bay-live-badge {
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: #d9262c;
-  font-weight: 800;
-  font-size: 12px;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 1.1rem;
 }
 .bay-live-screen {
   position: relative;
   background: #000;
   aspect-ratio: 16 / 9;
-  max-height: 82vh;
+  border-radius: 8px;
+  overflow: hidden;
 }
 .bay-live-screen video {
   width: 100%;
@@ -7378,9 +7365,18 @@ main:has(.cockpit-page) {
   background: rgba(0, 0, 0, 0.6);
   pointer-events: none;
 }
-.bay-live-foot {
-  color: #cfcfcf;
+.bay-live-sound {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 3px 10px;
   font-size: 12px;
+  opacity: 0.9;
+}
+@media (max-width: 1100px) {
+  .bays-live-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .bay-pair {
   display: grid;

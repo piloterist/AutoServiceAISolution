@@ -8,18 +8,14 @@ const GIVE_UP_AFTER_MS = 60_000;
 
 type Status = "connecting" | "playing" | "failed";
 
-/** Живое видео бокса в окне: узел присылает сегменты HLS через бэкенд (см. services/live_relay.py). */
-export function LiveVideo({ bayId, title, onClose }: { bayId: string; title: string; onClose: () => void }) {
+/** Живое видео бокса: узел присылает сегменты HLS через бэкенд (см. services/live_relay.py), здесь
+ * они проигрываются. Пока плеер на странице, раз в 5 секунд уходит «я смотрю»; убрали плеер - узел
+ * через ~30 секунд останавливает ffmpeg. */
+export function LivePlayer({ bayId }: { bayId: string }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [status, setStatus] = useState<Status>("connecting");
   // Браузер разрешает автозапуск только без звука: звук включается кнопкой.
   const [muted, setMuted] = useState(true);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -75,47 +71,34 @@ export function LiveVideo({ bayId, title, onClose }: { bayId: string; title: str
   }, [bayId]);
 
   return (
-    <div className="bay-lightbox bay-live" role="dialog" aria-modal="true" onClick={onClose}>
-      <div className="bay-live-box" onClick={(e) => e.stopPropagation()}>
-        <div className="bay-live-head">
-          <span className="bay-live-badge">LIVE</span>
-          <strong>{title}</strong>
-          <button
-            type="button"
-            className="admin-btn bay-live-sound"
-            onClick={() => {
-              const video = videoRef.current;
-              if (video) video.muted = !video.muted;
-              setMuted(!muted);
-            }}
-          >
-            {muted ? "Включить звук" : "Выключить звук"}
-          </button>
-          <button type="button" className="admin-btn" onClick={onClose}>
-            Закрыть
-          </button>
+    <div className="bay-live-screen">
+      <video
+        ref={videoRef}
+        muted
+        onVolumeChange={(e) => setMuted(e.currentTarget.muted)}
+        autoPlay
+        playsInline
+        onPlaying={() => setStatus("playing")}
+        onWaiting={() => setStatus((s) => (s === "failed" ? s : "connecting"))}
+      />
+      {status !== "playing" && (
+        <div className="bay-live-note">
+          {status === "failed"
+            ? "Камера не отвечает. Проверьте, что узел на площадке работает, и обновите страницу."
+            : "Подключаем камеру… обычно 10–20 секунд"}
         </div>
-        <div className="bay-live-screen">
-          <video
-            ref={videoRef}
-            muted
-            onVolumeChange={(e) => setMuted(e.currentTarget.muted)}
-            autoPlay
-            playsInline
-            controls
-            onPlaying={() => setStatus("playing")}
-            onWaiting={() => setStatus((s) => (s === "failed" ? s : "connecting"))}
-          />
-          {status !== "playing" && (
-            <div className="bay-live-note">
-              {status === "failed"
-                ? "Камера не отвечает. Проверьте, что узел на площадке работает, и попробуйте ещё раз."
-                : "Подключаем камеру… обычно 10–20 секунд"}
-            </div>
-          )}
-        </div>
-        <div className="bay-live-foot">Задержка около 5–8 секунд. Видео и звук не записываются. Звук - со встроенного микрофона камеры.</div>
-      </div>
+      )}
+      <button
+        type="button"
+        className="admin-btn bay-live-sound"
+        onClick={() => {
+          const video = videoRef.current;
+          if (video) video.muted = !video.muted;
+          setMuted(!muted);
+        }}
+      >
+        {muted ? "Включить звук" : "Выключить звук"}
+      </button>
     </div>
   );
 }

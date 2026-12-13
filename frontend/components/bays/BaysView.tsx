@@ -5,13 +5,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { formatTime, linkStatus } from "@/components/bays/bay-utils";
 import { GateView } from "@/components/bays/GateView";
-import { LiveVideo } from "@/components/bays/LiveVideo";
+import { LivePlayer } from "@/components/bays/LiveVideo";
 import type { BayCard, BayEvent, Workshop } from "@/lib/backend-api";
-import { baysClient, eventSnapshotUrl, latestFrameUrl, requestImageUrl } from "@/lib/bays-client";
+import { eventSnapshotUrl, latestFrameUrl, baysClient } from "@/lib/bays-client";
 
 const REFRESH_MS = 10_000;
-const SNAPSHOT_POLL_MS = 1_500;
-const SNAPSHOT_TIMEOUT_MS = 60_000;
 const PAGE_SIZE = 6;
 const EMPTY_AFTER_MS = 10 * 60_000; // столько бокс пуст после выезда - кадр бокса идёт во все три окна
 
@@ -24,12 +22,6 @@ const STATE_LABEL: Record<BayCard["state"], string> = {
 type Lightbox = { src: string; caption: string } | null;
 
 type Frame = { src: string; caption: string } | null;
-
-type LiveState =
-  | { status: "idle" }
-  | { status: "waiting" }
-  | { status: "done"; requestId: string; at: number }
-  | { status: "failed"; message: string };
 
 /** Сейчас по Москве в формате поля datetime-local (ГГГГ-ММ-ДДTЧЧ:ММ): верхняя граница ручного ввода. */
 function nowLocalInput(): string {
@@ -55,8 +47,6 @@ function BayTile({
   onOpen: (lightbox: Lightbox) => void;
   onChanged: () => void;
 }) {
-  const [live, setLive] = useState<LiveState>({ status: "idle" });
-  const [videoOpen, setVideoOpen] = useState(false);
   const [cameraCode, setCameraCode] = useState(bay.camera_code ?? "");
   const [cameraNote, setCameraNote] = useState<string | null>(null);
 
@@ -75,26 +65,6 @@ function BayTile({
   const [manualPlate, setManualPlate] = useState("");
   const [manualTime, setManualTime] = useState(""); // datetime-local, время цеха (Москва)
   const [manualError, setManualError] = useState<string | null>(null);
-
-  const getFrame = async () => {
-    setLive({ status: "waiting" });
-    try {
-      const request = await baysClient.requestSnapshot(bay.id);
-      const deadline = Date.now() + SNAPSHOT_TIMEOUT_MS;
-      while (Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, SNAPSHOT_POLL_MS));
-        const current = await baysClient.snapshotRequest(request.id);
-        if (current.status === "done") {
-          setLive({ status: "done", requestId: request.id, at: Date.now() });
-          return;
-        }
-        if (current.status === "failed") break;
-      }
-      setLive({ status: "failed", message: "Камера не ответила. Узел видеоконтроля на площадке не на связи?" });
-    } catch (err) {
-      setLive({ status: "failed", message: err instanceof Error ? err.message : "Не удалось получить кадр" });
-    }
-  };
 
   const submitManual = async () => {
     setManualError(null);
@@ -126,11 +96,7 @@ function BayTile({
           caption: `${title}: ${event.plate ?? "номер не распознан"}, ${formatTime(event.occurred_at)}`,
         }
       : null;
-  const liveFrame: Frame =
-    live.status === "done"
-      ? { src: `${requestImageUrl(live.requestId)}?t=${live.at}`, caption: `${bay.name}: кадр сейчас` }
-      : null;
-  const liveEmpty = live.status === "waiting" ? "Ждём ответа камеры…" : "Нажмите «Получить кадр»";
+  const liveEmpty = "Кадра пока нет";
   // Узел присылает кадр бокса раз в минуту: он всегда в окне «Сейчас» - мастер видит, что в боксе
   // происходит, и пропущенный выезд заметен (бокс «занят», а на кадре пусто). Кадр по кнопке
   // показываем, пока он свежее минутного.
@@ -140,9 +106,7 @@ function BayTile({
         caption: `${bay.name}: кадр ${formatTime(bay.latest_frame_at)}`,
       }
     : null;
-  const liveIsNewer =
-    live.status === "done" && (!bay.latest_frame_at || live.at > new Date(bay.latest_frame_at).getTime());
-  const nowFrame = liveIsNewer ? liveFrame : latestFrame;
+  const nowFrame = latestFrame;
   // Бокс пуст 10+ минут после выезда: тот же кадр показываем во всех трёх окнах, иначе в
   // «Въезде» и «Выезде» висели бы кадры уехавшей машины.
   const lastActivity = Math.max(
@@ -225,21 +189,6 @@ function BayTile({
 
       <div className="bay-live-row">
         {pane("Сейчас", nowFrame, liveEmpty)}
-        <div className="bay-viewer-tools">
-          {bay.camera_code && (
-            <button type="button" className="admin-btn bay-viewer-live" onClick={() => setVideoOpen(true)}>
-              LIVE
-            </button>
-          )}
-          <button
-            type="button"
-            className="admin-btn admin-btn-primary bay-viewer-get"
-            onClick={getFrame}
-            disabled={live.status === "waiting"}
-          >
-            {live.status === "waiting" ? "Ждём камеру…" : "Получить кадр"}
-          </button>
-        </div>
       </div>
       <div className="bay-pair">
         {pane(
@@ -266,8 +215,6 @@ function BayTile({
           {link.kind === "node" || link.kind === "camera" ? "Нет связи" : link.text}
         </span>
       </div>
-      {live.status === "failed" && <div className="bay-error">{live.message}</div>}
-      {videoOpen && <LiveVideo bayId={bay.id} title={bay.name} onClose={() => setVideoOpen(false)} />}
 
       {isAdmin && (
         <div className="bay-manual-form">
@@ -346,6 +293,8 @@ export function BaysView({
   const [lightbox, setLightbox] = useState<Lightbox>(null);
   const [newName, setNewName] = useState("");
   const [page, setPage] = useState(0);
+  // Режим «LIVE»: вместо карточек - живое видео каждого бокса (по 3 в ряд).
+  const [liveMode, setLiveMode] = useState(false);
 
   const workshop = workshops.find((w) => w.id === workshopId) ?? null;
   const departments = useMemo(() => {
@@ -464,7 +413,7 @@ export function BaysView({
             Занято {occupied} из {regularBays.length}
           </div>
         )}
-        {pageCount > 1 && (
+        {pageCount > 1 && !liveMode && (
           <div className="bays-pager">
             <button type="button" className="admin-btn" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
               ←
@@ -482,6 +431,14 @@ export function BaysView({
             </button>
           </div>
         )}
+        <button
+          type="button"
+          className={liveMode ? "bays-live-toggle bays-live-toggle--on" : "bays-live-toggle"}
+          aria-pressed={liveMode}
+          onClick={() => setLiveMode((on) => !on)}
+        >
+          LIVE
+        </button>
       </div>
 
       {error && (
@@ -490,7 +447,29 @@ export function BaysView({
         </div>
       )}
 
-      {bays && isBodyShop && gates.length === 0 && (
+      {liveMode && bays && (
+        <div className="bays-live-grid">
+          {bays
+            .filter((b) => b.camera_code)
+            .map((b) => (
+              <section key={b.id} className="card bays-live-block">
+                <header className="bays-live-block-head">
+                  <strong>{b.name}</strong>
+                  <span className={`bay-light bay-light--${b.state}`} role="img" aria-label={STATE_LABEL[b.state]} />
+                  <span className="settings-description">{b.plate ?? STATE_LABEL[b.state]}</span>
+                </header>
+                <LivePlayer bayId={b.id} />
+              </section>
+            ))}
+          {bays.every((b) => !b.camera_code) && (
+            <div className="card">
+              <p>У боксов этого цеха не указана камера.</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!liveMode && bays && isBodyShop && gates.length === 0 && (
         <div className="card">
           <p>
             У кузового цеха нет боксов: одни ворота, а машин внутри может быть много. Камера на воротах
@@ -506,7 +485,7 @@ export function BaysView({
         </div>
       )}
 
-      {bays && bays.length === 0 && !isBodyShop && (
+      {!liveMode && bays && bays.length === 0 && !isBodyShop && (
         <div className="card">
           <p>В этом цехе пока нет боксов.</p>
           {isAdmin && workshop ? (
@@ -519,11 +498,11 @@ export function BaysView({
         </div>
       )}
 
-      {workshop && gates.length > 0 && (
+      {!liveMode && workshop && gates.length > 0 && (
         <GateView workshop={workshop} gates={gates} isAdmin={isAdmin} onOpen={setLightbox} onChanged={load} />
       )}
 
-      {regularBays.length > 0 && (
+      {!liveMode && regularBays.length > 0 && (
         <div className="bays-grid">
           {pageBays.map((bay) => (
             <BayTile key={bay.id} bay={bay} isAdmin={isAdmin} onOpen={setLightbox} onChanged={load} />
@@ -531,7 +510,7 @@ export function BaysView({
         </div>
       )}
 
-      {isAdmin && regularBays.length > 0 && (
+      {!liveMode && isAdmin && regularBays.length > 0 && (
         <div className="bays-add card">
           <input
             type="text"
