@@ -18,6 +18,7 @@ from fastapi import (
     Header,
     HTTPException,
     Query,
+    Request,
     Response,
     status,
 )
@@ -63,6 +64,7 @@ from app.schemas.bays import (
 )
 from app.schemas.planner import WorkOrderSearchResult
 from app.services import bay_planner, bay_service, gate_service
+from app.services.live_relay import MAX_SEGMENT_BYTES, relay
 
 router = APIRouter(prefix="/bays", tags=["bays"], dependencies=[Depends(verify_api_token)])
 
@@ -416,6 +418,65 @@ def read_latest_frame(bay_id: uuid.UUID, db: Session = Depends(get_db)) -> Respo
     if frame is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No frame")
     return Response(content=frame.image, media_type="image/jpeg", headers=_NO_STORE)
+
+
+# ---- живое видео бокса (HLS через бэкенд; см. services/live_relay.py) ---------------------
+
+
+def _live_camera_code(db: Session, bay_id: uuid.UUID) -> str:
+    try:
+        bay = bay_service.get_bay(db, bay_id)
+    except bay_service.BayNotFound as exc:
+        raise _not_found(exc) from exc
+    if not bay.camera_code:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="У бокса нет камеры")
+    return bay.camera_code
+
+
+@router.get("/live/wanted")
+def read_live_wanted() -> dict[str, list[str]]:
+    """Опрос узла: видео каких камер сейчас смотрят (остальные ffmpeg не нужен)."""
+    return {"camera_codes": relay.wanted()}
+
+
+@router.post("/live/segments/{camera_code}", status_code=status.HTTP_204_NO_CONTENT)
+async def post_live_segment(
+    camera_code: str, request: Request, duration: float, discontinuity: bool = False
+) -> Response:
+    """Узел: очередной сегмент (MPEG-TS) живого видео камеры."""
+    data = await request.body()
+    if not data or len(data) > MAX_SEGMENT_BYTES or not 0.1 <= duration <= 30:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Некорректный сегмент")
+    relay.add_segment(camera_code, data, duration, discontinuity=discontinuity)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{bay_id}/live/watch")
+def post_live_watch(bay_id: uuid.UUID, db: Session = Depends(get_db)) -> dict[str, bool]:
+    """Страница с видео: «я смотрю» (раз в несколько секунд). ready - видео уже идёт."""
+    code = _live_camera_code(db, bay_id)
+    relay.watch(code)
+    return {"ready": relay.ready(code)}
+
+
+@router.get("/{bay_id}/live/index.m3u8")
+def read_live_playlist(bay_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
+    code = _live_camera_code(db, bay_id)
+    relay.watch(code)
+    playlist = relay.playlist(code)
+    if playlist is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Видео пока нет")
+    return Response(content=playlist, media_type="application/vnd.apple.mpegurl", headers=_NO_STORE)
+
+
+@router.get("/{bay_id}/live/seg/{seq}")
+def read_live_segment(bay_id: uuid.UUID, seq: str, db: Session = Depends(get_db)) -> Response:
+    code = _live_camera_code(db, bay_id)
+    number = seq.removesuffix(".ts")
+    data = relay.segment(code, int(number)) if number.isdigit() else None
+    if data is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Сегмента нет")
+    return Response(content=data, media_type="video/mp2t", headers=_NO_STORE)
 
 
 @router.patch("/{bay_id}", response_model=BaysResponse)

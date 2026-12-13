@@ -3011,6 +3011,23 @@ export function fetchBayLatestFrame(bayId: string) {
   return fetchBayImage(`/api/v1/bays/${bayId}/latest-frame`);
 }
 
+/** Живое видео бокса: «я смотрю» (раз в несколько секунд); ready - видео уже идёт. */
+export function watchBayLive(bayId: string): Promise<{ ready: boolean }> {
+  return backendPost<{ ready: boolean }>(`/api/v1/bays/${bayId}/live/watch`, {});
+}
+
+export async function fetchBayLivePlaylist(bayId: string): Promise<string | null> {
+  const res = await fetch(new URL(`/api/v1/bays/${bayId}/live/index.m3u8`, API_URL), {
+    headers: { Authorization: `Bearer ${backendToken()}` },
+    cache: "no-store",
+  });
+  return res.ok ? await res.text() : null;
+}
+
+export function fetchBayLiveSegment(bayId: string, seq: string) {
+  return fetchBayImage(`/api/v1/bays/${bayId}/live/seg/${encodeURIComponent(seq)}`);
+}
+
 export type ManualCrmTaskInput = {
   phone: string;
   workshop_id: string;

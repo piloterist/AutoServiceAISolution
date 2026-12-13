@@ -30,6 +30,7 @@ from dotenv import load_dotenv
 
 import bay_events as be
 from camera_locator import CameraLocator
+from live_stream import LiveManager
 from stream_check import build_url, get_password, open_capture
 
 BACKEND_KEYRING_SERVICE = "esp-backend"
@@ -157,6 +158,12 @@ def main() -> int:
 
     failures = 0
     next_discovery = time.monotonic() + DISCOVER_EVERY_SEC
+    live = LiveManager(
+        cameras,
+        be.ROOT,
+        lambda: httpx.Client(base_url=args.backend, headers=headers, timeout=30.0, trust_env=False),
+        log,
+    )
     # trust_env=False: системные прокси (корпоративный VPN/Cisco) не должны перехватывать
     # обращения узла к бэкенду; при необходимости прокси можно будет сделать настройкой.
     with httpx.Client(
@@ -175,6 +182,10 @@ def main() -> int:
                 pending.raise_for_status()
                 for request in pending.json()["requests"]:
                     handle_request(client, cameras, request)
+                # Живое видео: ffmpeg работает только для камер, которые сейчас смотрят на сайте.
+                wanted = client.get("/api/v1/bays/live/wanted")
+                wanted.raise_for_status()
+                live.update(wanted.json()["camera_codes"])
                 if failures:
                     log("связь с бэкендом восстановлена")
                     failures = 0

@@ -274,6 +274,25 @@ through on port 443, with the specific detail that TCP succeeds but TLS
 hangs (points them straight at a firewall/IPS rule, not an application
 setting).
 
+## Live video from the bay cameras (LIVE button)
+
+The "LIVE" button on a bay tile plays the camera in the browser. Path: the camera node on the
+service PC cuts the camera's second RTSP stream (`/stream2`, no re-encoding) into ~1 s MPEG-TS
+pieces with ffmpeg and POSTs them to `/api/v1/bays/live/segments/<camera>`; the backend keeps the
+last few pieces **in memory** (`app/services/live_relay.py`, nothing on disk or in the DB) and serves
+an HLS playlist; the Next.js app proxies it (`/api/bays/<id>/live/...`, same login/role check as the
+Bays page) and the browser plays it with hls.js. The node only streams while somebody watches: the
+page sends "I am watching" every 5 s, the node asks `/api/v1/bays/live/wanted` every 3 s and stops
+ffmpeg when the answer no longer lists the camera.
+
+Consequences for deployment:
+- The relay state lives in ONE backend process. Run a single backend instance (as now). With several
+  replicas the viewer and the node would have to hit the same one.
+- Traffic: ~0.5-1 Mbit/s per watched camera in and the same out per viewer, only while the dialog is
+  open. Timeweb App Platform does not bill traffic (checked 2026-12-12).
+- The node needs ffmpeg (`C:\ESP-Camera\tools\ffmpeg\ffmpeg.exe`, installed by
+  `Camera/service_pc_2026-12-12_live/Install.bat`).
+
 ## What stays local
 
 `docker-compose.yml` and `.env` are unaffected by any of the above - local

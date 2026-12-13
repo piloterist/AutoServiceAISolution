@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { formatTime, linkStatus } from "@/components/bays/bay-utils";
 import { GateView } from "@/components/bays/GateView";
+import { LiveVideo } from "@/components/bays/LiveVideo";
 import type { BayCard, BayEvent, Workshop } from "@/lib/backend-api";
 import { baysClient, eventSnapshotUrl, latestFrameUrl, requestImageUrl } from "@/lib/bays-client";
 
@@ -55,6 +56,7 @@ function BayTile({
   onChanged: () => void;
 }) {
   const [live, setLive] = useState<LiveState>({ status: "idle" });
+  const [videoOpen, setVideoOpen] = useState(false);
   const [cameraCode, setCameraCode] = useState(bay.camera_code ?? "");
   const [cameraNote, setCameraNote] = useState<string | null>(null);
 
@@ -223,14 +225,21 @@ function BayTile({
 
       <div className="bay-live-row">
         {pane("Сейчас", nowFrame, liveEmpty)}
-        <button
-          type="button"
-          className="admin-btn admin-btn-primary bay-viewer-get"
-          onClick={getFrame}
-          disabled={live.status === "waiting"}
-        >
-          {live.status === "waiting" ? "Ждём камеру…" : "Получить кадр"}
-        </button>
+        <div className="bay-viewer-tools">
+          {bay.camera_code && (
+            <button type="button" className="admin-btn bay-viewer-live" onClick={() => setVideoOpen(true)}>
+              LIVE
+            </button>
+          )}
+          <button
+            type="button"
+            className="admin-btn admin-btn-primary bay-viewer-get"
+            onClick={getFrame}
+            disabled={live.status === "waiting"}
+          >
+            {live.status === "waiting" ? "Ждём камеру…" : "Получить кадр"}
+          </button>
+        </div>
       </div>
       <div className="bay-pair">
         {pane(
@@ -258,6 +267,7 @@ function BayTile({
         </span>
       </div>
       {live.status === "failed" && <div className="bay-error">{live.message}</div>}
+      {videoOpen && <LiveVideo bayId={bay.id} title={bay.name} onClose={() => setVideoOpen(false)} />}
 
       {isAdmin && (
         <div className="bay-manual-form">
