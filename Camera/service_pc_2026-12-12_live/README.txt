@@ -5,6 +5,9 @@ What it does
   of the bay camera. While somebody watches, the node starts ffmpeg, takes the camera's SECOND
   stream (/stream2, low resolution, no re-encoding) and sends 1-second pieces to the backend; the
   browser plays them (delay ~5-8 s). Nobody watching - ffmpeg is stopped, nothing is sent.
+  Sound: the camera's built-in microphone (G.711) is converted to AAC; the "Включить звук" button
+  in the window turns it on (a browser starts video muted). Needs audio enabled in the camera's
+  settings for the sub stream (Video & Audio). To disable: live_audio = false in bays.toml.
   Plate detection is NOT affected: it keeps using the main stream /stream1.
 
 Needs the matching backend + site release (new endpoints /api/v1/bays/live/*). Install this on the

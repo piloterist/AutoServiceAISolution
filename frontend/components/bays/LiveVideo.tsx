@@ -12,6 +12,8 @@ type Status = "connecting" | "playing" | "failed";
 export function LiveVideo({ bayId, title, onClose }: { bayId: string; title: string; onClose: () => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [status, setStatus] = useState<Status>("connecting");
+  // Браузер разрешает автозапуск только без звука: звук включается кнопкой.
+  const [muted, setMuted] = useState(true);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -78,6 +80,17 @@ export function LiveVideo({ bayId, title, onClose }: { bayId: string; title: str
         <div className="bay-live-head">
           <span className="bay-live-badge">LIVE</span>
           <strong>{title}</strong>
+          <button
+            type="button"
+            className="admin-btn bay-live-sound"
+            onClick={() => {
+              const video = videoRef.current;
+              if (video) video.muted = !video.muted;
+              setMuted(!muted);
+            }}
+          >
+            {muted ? "Включить звук" : "Выключить звук"}
+          </button>
           <button type="button" className="admin-btn" onClick={onClose}>
             Закрыть
           </button>
@@ -86,6 +99,7 @@ export function LiveVideo({ bayId, title, onClose }: { bayId: string; title: str
           <video
             ref={videoRef}
             muted
+            onVolumeChange={(e) => setMuted(e.currentTarget.muted)}
             autoPlay
             playsInline
             controls
@@ -100,7 +114,7 @@ export function LiveVideo({ bayId, title, onClose }: { bayId: string; title: str
             </div>
           )}
         </div>
-        <div className="bay-live-foot">Задержка около 5–8 секунд. Видео не записывается.</div>
+        <div className="bay-live-foot">Задержка около 5–8 секунд. Видео и звук не записываются. Звук - со встроенного микрофона камеры.</div>
       </div>
     </div>
   );

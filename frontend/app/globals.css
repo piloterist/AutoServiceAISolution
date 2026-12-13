@@ -7342,7 +7342,10 @@ main:has(.cockpit-page) {
   gap: 12px;
   color: #fff;
 }
-.bay-live-head .admin-btn {
+.bay-live-head .admin-btn:last-child {
+  margin-left: 0;
+}
+.bay-live-head .bay-live-sound {
   margin-left: auto;
 }
 .bay-live-badge {

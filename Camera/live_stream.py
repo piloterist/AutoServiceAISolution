@@ -6,7 +6,8 @@
 
     rtsp /stream2 (H.264) -> -c copy -> сегменты по ~1-2 с (.ts) -> POST на бэкенд
 
-Перекодирования нет (процессор не нагружается). Если камера отдаёт H.265 - браузеры его не играют:
+Видео не перекодируется (процессор не нагружается); звук камеры (G.711) переводится в AAC - это
+копейки процессора. Если камера отдаёт H.265 - браузеры его не играют:
 тогда ffmpeg перезапускается с перекодированием в H.264 (меньше кадр, умеренная нагрузка).
 Основной поток /stream1 (детектор номеров) не трогается: камера отдаёт второй поток отдельным
 соединением.
@@ -106,11 +107,19 @@ class LiveStream(threading.Thread):
         return [
             self.ffmpeg, "-hide_banner", "-loglevel", "info", "-nostdin",
             "-rtsp_transport", "tcp", "-i", self._url(),
-            "-map", "0:v:0", "-an", *codec,
+            "-map", "0:v:0", "-map", "0:a:0?", *codec, *self._audio_args(),
             "-f", "hls", "-hls_time", str(SEGMENT_SEC), "-hls_list_size", "6",
             "-hls_flags", "delete_segments+omit_endlist+independent_segments",
             "-hls_segment_filename", str(workdir / "seg_%05d.ts"), str(workdir / "index.m3u8"),
         ]  # fmt: skip
+
+    def _audio_args(self) -> list[str]:
+        """Звук камеры (встроенный микрофон, G.711): браузеры его не играют, поэтому в AAC. Если у
+        потока звука нет (в камере выключен) - `-map 0:a:0?` его просто пропускает. Выключить:
+        live_audio = false у камеры в bays.toml."""
+        if not self.camera.get("live_audio", True):
+            return ["-an"]
+        return ["-c:a", "aac", "-ar", "16000", "-ac", "1", "-b:a", "32k"]
 
     def _watch_stderr(self, proc: subprocess.Popen) -> None:
         for raw in proc.stderr or ():
