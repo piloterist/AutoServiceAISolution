@@ -221,6 +221,9 @@ def _user_out(user, department_name: str | None) -> UserOut:
         workshop_id=user.workshop_id,
         default_repair_type=user.default_repair_type,
         employee_id=user.employee_id,
+        kpi_source_lines=list(user.kpi_source_lines or []),
+        kpi_callback_minutes=user.kpi_callback_minutes,
+        kpi_control_calls=user.kpi_control_calls,
     )
 
 
@@ -249,6 +252,9 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> UserOut:
             workshop_id=payload.workshop_id,
             default_repair_type=payload.default_repair_type,
             employee_id=payload.employee_id,
+            kpi_source_lines=payload.kpi_source_lines,
+            kpi_callback_minutes=payload.kpi_callback_minutes,
+            kpi_control_calls=payload.kpi_control_calls,
         )
     except admin_service.EmployeeLinkError as exc:
         db.rollback()
@@ -282,6 +288,9 @@ def update_user(user_id: uuid.UUID, payload: UserUpdate, db: Session = Depends(g
             workshop_id=payload.workshop_id,
             default_repair_type=payload.default_repair_type,
             employee_id=payload.employee_id,
+            kpi_source_lines=payload.kpi_source_lines,
+            kpi_callback_minutes=payload.kpi_callback_minutes,
+            kpi_control_calls=payload.kpi_control_calls,
         )
     except admin_service.EmployeeLinkError as exc:
         db.rollback()

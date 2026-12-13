@@ -375,3 +375,39 @@ class CallUpdateResult(BaseModel):
     workshop_label: str | None
     workshop_manual: bool
     is_target: bool
+
+
+# ---- KPI по звонкам (Настройки -> Пользователи) ----------------------------
+
+
+class KpiSourceOptionOut(BaseModel):
+    line_code: str
+    name: str
+    group_name: str
+
+
+class KpiSourcesResponse(BaseModel):
+    sources: list[KpiSourceOptionOut]
+
+
+class KpiCallRowOut(LineCallEventOut):
+    # Только у пропущенного входящего: called_back - был перезвон, no_reply - без ответа.
+    callback_status: str | None = None
+    callback_minutes: float | None = None
+    # "us" - перезвонили мы, "client" - клиент дозвонился сам и ему ответили.
+    callback_by: str | None = None
+    # Нет перезвона или он позже, чем «Время на перезвон» (красная строка).
+    violation: bool = False
+
+
+class KpiReportResponse(BaseModel):
+    start_date: date
+    end_date: date
+    callback_limit_minutes: int
+    rows: list[KpiCallRowOut]
+    total: int
+    answered: int
+    missed: int
+    called_back: int
+    no_reply: int
+    late: int

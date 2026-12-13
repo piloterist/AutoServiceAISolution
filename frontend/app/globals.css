@@ -8996,3 +8996,122 @@ a.task-detail-navbtn:hover {
   display: flex;
   gap: 0.6rem;
 }
+
+/* KPI по звонкам: поля в карточке пользователя и отчёт */
+.kpi-fields {
+  margin: 1rem 0 0.4rem;
+  padding: 0.6rem 0.9rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.kpi-fields legend {
+  padding: 0 0.4rem;
+  font-weight: 700;
+}
+.kpi-sources {
+  position: relative;
+}
+.kpi-sources summary {
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kpi-sources-list {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  max-height: 18rem;
+  overflow-y: auto;
+  margin-top: 4px;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+.kpi-sources-group-title {
+  margin: 0.3rem 0 0.15rem;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+}
+.kpi-source-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+  cursor: pointer;
+}
+.kpi-control-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+.kpi-control-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+.kpi-period {
+  display: flex;
+  gap: 1.2rem;
+  margin-bottom: 1rem;
+}
+.admin-modal:has(.kpi-report) {
+  width: 97vw;
+  max-width: 97vw;
+  height: 92vh;
+  max-height: 92vh;
+}
+.kpi-report {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  height: calc(92vh - 6rem);
+}
+.kpi-report-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.kpi-report-summary {
+  margin: 0;
+}
+.kpi-report-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-shrink: 0;
+}
+.kpi-report-table-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.kpi-report-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  z-index: 1;
+}
+.kpi-row--bad td {
+  background: rgba(217, 83, 79, 0.18);
+  color: #a31d19;
+}
+.kpi-transcript {
+  white-space: pre-wrap;
+  font-size: 0.9rem;
+}
+.kpi-transcript-btn {
+  padding: 2px 8px;
+  font-size: 0.8rem;
+}

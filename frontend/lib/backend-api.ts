@@ -940,6 +940,10 @@ export type OrgUser = {
   default_repair_type: string | null;
   // The employee of the directory this login is (each employee only once).
   employee_id: string | null;
+  // KPI по звонкам: коды линий (источников), минуты на перезвон, «Контролировать звонки».
+  kpi_source_lines: string[];
+  kpi_callback_minutes: number;
+  kpi_control_calls: boolean;
 };
 
 export type OrgUserCreate = {
@@ -952,6 +956,9 @@ export type OrgUserCreate = {
   workshop_id: string | null;
   default_repair_type: string | null;
   employee_id: string | null;
+  kpi_source_lines: string[];
+  kpi_callback_minutes: number;
+  kpi_control_calls: boolean;
 };
 
 export type OrgUserUpdate = {
@@ -964,7 +971,47 @@ export type OrgUserUpdate = {
   workshop_id: string | null;
   default_repair_type: string | null;
   employee_id: string | null;
+  kpi_source_lines: string[];
+  kpi_callback_minutes: number;
+  kpi_control_calls: boolean;
 };
+
+export type KpiSourceOption = { line_code: string; name: string; group_name: string };
+
+export type KpiCallRow = LineCallEvent & {
+  // Только у пропущенного входящего: был перезвон / остался без ответа.
+  callback_status: "called_back" | "no_reply" | null;
+  callback_minutes: number | null;
+  callback_by: "us" | "client" | null;
+  // Нет перезвона или он позже «Времени на перезвон» - строка красная.
+  violation: boolean;
+};
+
+export type KpiReport = {
+  start_date: string;
+  end_date: string;
+  callback_limit_minutes: number;
+  rows: KpiCallRow[];
+  total: number;
+  answered: number;
+  missed: number;
+  called_back: number;
+  no_reply: number;
+  late: number;
+};
+
+export function getKpiSources(): Promise<{ sources: KpiSourceOption[] }> {
+  return backendGet<{ sources: KpiSourceOption[] }>("/api/v1/telephony/kpi/sources");
+}
+
+export function getKpiReport(params: {
+  start_date: string;
+  end_date: string;
+  lines: string;
+  callback_minutes: string;
+}): Promise<KpiReport> {
+  return backendGet<KpiReport>("/api/v1/telephony/kpi/report", params);
+}
 
 export function getOrgUsers(): Promise<OrgUser[]> {
   return backendGet<OrgUser[]>("/api/v1/settings/users");

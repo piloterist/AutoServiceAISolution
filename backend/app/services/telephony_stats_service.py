@@ -943,6 +943,96 @@ def build_history_events(
     return events
 
 
+# ---- KPI по звонкам (Настройки -> Пользователи -> «Отчет по KPI») ----------------------
+
+
+@dataclass
+class KpiSourceOption:
+    line_code: str
+    name: str
+    group_name: str
+
+
+def kpi_source_options(db: Session, phone_sources: Iterable[PhoneSource]) -> list[KpiSourceOption]:
+    """Источники для выпадающего списка KPI - те же, что на листе «Телефония»: справочник
+    источников и линии, по которым звонки были, но в справочнике их нет («Неизвестная линия»)."""
+    known = {s.line_code for s in phone_sources}
+    options = [
+        KpiSourceOption(s.line_code, s.name, s.group_name)
+        for s in sorted(phone_sources, key=lambda s: (s.group_name, s.sort_order, s.name))
+    ]
+    lines = db.scalars(
+        select(CallRecord.line).where(CallRecord.call_type == CALL_TYPE_IN).distinct()
+    ).all()
+    for line in sorted(x for x in lines if x and x not in known):
+        options.append(KpiSourceOption(line, _unknown_source(line).name, GROUP_OTHER))
+    return options
+
+
+@dataclass
+class KpiCallRow:
+    event: LineCallEvent
+    # Только у пропущенного входящего: called_back (был перезвон) | no_reply (без ответа).
+    callback_status: str | None = None
+    callback_minutes: float | None = None  # через сколько минут был перезвон
+    callback_by: str | None = None  # "us" - мы перезвонили, "client" - клиент дозвонился сам
+    violation: bool = False  # нет перезвона или он позже допустимого
+
+
+@dataclass
+class KpiReport:
+    rows: list[KpiCallRow]
+    callback_limit_minutes: int
+
+
+def kpi_call_report(
+    db: Session,
+    start_day: date,
+    end_day: date,
+    line_codes: Iterable[str],
+    callback_limit_minutes: int,
+    phone_sources: Iterable[PhoneSource],
+) -> KpiReport:
+    """Входящие звонки за [start_day, end_day] по выбранным источникам. Пропущенный входящий
+    получает статус: был перезвон (наш исходящий звонок этому номеру или ответ на звонок самого
+    клиента в течение суток, с указанием через сколько минут) либо «остался без ответа».
+    Нарушение - нет перезвона или он позже callback_limit_minutes."""
+    lines = {line for line in line_codes if line}
+    period_recs, later_recs = _period_and_tail_recs(db, start_day, end_day)
+    by_client: dict[str, list[_Rec]] = defaultdict(list)
+    for rec in period_recs + later_recs:
+        if rec.client:
+            by_client[rec.client].append(rec)
+    recs = sorted(
+        (r for r in period_recs if r.type == "IN" and r.line in lines), key=lambda r: r.time
+    )
+    events = build_history_events(db, recs, by_client, phone_sources)
+    rows: list[KpiCallRow] = []
+    for rec, event in zip(recs, events, strict=True):
+        row = KpiCallRow(event=event)
+        if not rec.answered:
+            later = sorted(
+                (
+                    x
+                    for x in by_client.get(rec.client, [])
+                    if rec.time < x.time <= rec.time + CALLBACK_WINDOW
+                    and (x.type == "OUT" or (x.type == "IN" and x.answered))
+                ),
+                key=lambda x: x.time,
+            )
+            if later:
+                first = later[0]
+                row.callback_status = "called_back"
+                row.callback_minutes = round((first.time - rec.time).total_seconds() / 60, 1)
+                row.callback_by = "us" if first.type == "OUT" else "client"
+                row.violation = row.callback_minutes > callback_limit_minutes
+            else:
+                row.callback_status = "no_reply"
+                row.violation = True
+        rows.append(row)
+    return KpiReport(rows=rows, callback_limit_minutes=callback_limit_minutes)
+
+
 # ---- Открытые пропущенные (значок на Планировщике) -------------------------
 
 # A real conversation, not just Zeon's own answered=talk_sec>0 - a call that

@@ -30,6 +30,10 @@ from app.schemas.telephony import (
     ConversionResponse,
     ConversionSummaryResponse,
     ConversionWorkOrdersResponse,
+    KpiCallRowOut,
+    KpiReportResponse,
+    KpiSourceOptionOut,
+    KpiSourcesResponse,
     LineCallEventOut,
     LineCallsResponse,
     OpenMissedCallOut,
@@ -571,8 +575,7 @@ def client_call_history(phone: str, db: Session = Depends(get_db)) -> ClientCall
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=(
-                f"Введите не менее {telephony_stats_service.MIN_HISTORY_QUERY_DIGITS} "
-                "цифр номера"
+                f"Введите не менее {telephony_stats_service.MIN_HISTORY_QUERY_DIGITS} цифр номера"
             ),
         )
 
@@ -581,6 +584,86 @@ def client_call_history(phone: str, db: Session = Depends(get_db)) -> ClientCall
     workshop_labels = _workshop_label_map(db)
     out = [_event_out(event, workshop_labels) for event in events]
     return ClientCallHistoryResponse(query=digits, truncated=truncated, events=out)
+
+
+@router.get("/kpi/sources", response_model=KpiSourcesResponse)
+def kpi_sources(db: Session = Depends(get_db)) -> KpiSourcesResponse:
+    """Источники звонков для списка в карточке пользователя (поле KPI)."""
+    options = telephony_stats_service.kpi_source_options(
+        db, telephony_settings_service.list_phone_sources(db)
+    )
+    return KpiSourcesResponse(
+        sources=[
+            KpiSourceOptionOut(line_code=o.line_code, name=o.name, group_name=o.group_name)
+            for o in options
+        ]
+    )
+
+
+@router.get("/kpi/report", response_model=KpiReportResponse)
+def kpi_report(
+    start_date: date,
+    end_date: date,
+    lines: str,
+    callback_minutes: int = 120,
+    db: Session = Depends(get_db),
+) -> KpiReportResponse:
+    """«Отчет по KPI» в карточке пользователя: входящие звонки по выбранным источникам (`lines` -
+    коды линий через запятую) с признаком «Был перезвон» / «Остался без ответа»."""
+    if end_date < start_date:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Дата «по» не может быть раньше даты «с»",
+        )
+    if (end_date - start_date).days > 92:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Период не больше 3 месяцев"
+        )
+    codes = [line.strip() for line in lines.split(",") if line.strip()]
+    if not codes:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Выберите источники звонков"
+        )
+    if not 1 <= callback_minutes <= 10080:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Некорректное время на перезвон",
+        )
+    report = telephony_stats_service.kpi_call_report(
+        db,
+        start_date,
+        end_date,
+        codes,
+        callback_minutes,
+        telephony_settings_service.list_phone_sources(db),
+    )
+    labels = _workshop_label_map(db)
+    rows: list[KpiCallRowOut] = []
+    for row in report.rows:
+        base = _event_out(row.event, labels).model_dump()
+        rows.append(
+            KpiCallRowOut(
+                **base,
+                callback_status=row.callback_status,
+                callback_minutes=row.callback_minutes,
+                callback_by=row.callback_by,
+                violation=row.violation,
+            )
+        )
+    missed = [r for r in rows if r.callback_status is not None]
+    called_back = [r for r in missed if r.callback_status == "called_back"]
+    return KpiReportResponse(
+        start_date=start_date,
+        end_date=end_date,
+        callback_limit_minutes=callback_minutes,
+        rows=rows,
+        total=len(rows),
+        answered=len(rows) - len(missed),
+        missed=len(missed),
+        called_back=len(called_back),
+        no_reply=len(missed) - len(called_back),
+        late=sum(1 for r in called_back if r.violation),
+    )
 
 
 @router.get("/missed-calls/open", response_model=OpenMissedCallsResponse)

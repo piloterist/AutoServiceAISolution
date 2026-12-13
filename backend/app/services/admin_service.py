@@ -214,6 +214,11 @@ def _check_employee_link(
         )
 
 
+def _clean_lines(lines: list[str] | None) -> list[str]:
+    """Коды линий KPI: без пустых и повторов, порядок сохраняется."""
+    return list(dict.fromkeys(line.strip() for line in (lines or []) if line and line.strip()))
+
+
 def create_user(
     db: Session,
     *,
@@ -226,6 +231,9 @@ def create_user(
     workshop_id: uuid.UUID | None,
     default_repair_type: str | None = None,
     employee_id: uuid.UUID | None = None,
+    kpi_source_lines: list[str] | None = None,
+    kpi_callback_minutes: int = 120,
+    kpi_control_calls: bool = False,
 ) -> tuple[User, str | None]:
     _check_employee_link(db, employee_id, None)
     user = User(
@@ -238,6 +246,9 @@ def create_user(
         workshop_id=workshop_id,
         default_repair_type=default_repair_type,
         employee_id=employee_id,
+        kpi_source_lines=_clean_lines(kpi_source_lines),
+        kpi_callback_minutes=kpi_callback_minutes,
+        kpi_control_calls=kpi_control_calls,
     )
     db.add(user)
     db.commit()
@@ -258,6 +269,9 @@ def update_user(
     workshop_id: uuid.UUID | None,
     default_repair_type: str | None = None,
     employee_id: uuid.UUID | None = None,
+    kpi_source_lines: list[str] | None = None,
+    kpi_callback_minutes: int = 120,
+    kpi_control_calls: bool = False,
 ) -> tuple[User, str | None] | None:
     user = db.get(User, user_id)
     if user is None:
@@ -273,6 +287,9 @@ def update_user(
     user.workshop_id = workshop_id
     user.default_repair_type = default_repair_type
     user.employee_id = employee_id
+    user.kpi_source_lines = _clean_lines(kpi_source_lines)
+    user.kpi_callback_minutes = kpi_callback_minutes
+    user.kpi_control_calls = kpi_control_calls
     db.commit()
     db.refresh(user)
     return _user_with_department_name(db, user)

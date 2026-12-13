@@ -12,7 +12,7 @@ data), it's a closed set validated at the schema layer.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy import ARRAY, Boolean, DateTime, ForeignKey, Integer, String, false, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -79,6 +79,19 @@ class User(Base):
     # пользователя выбрано значение в карточке, то открывать кузовной
     # планер сразу с фильтром по этому полю").
     default_repair_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
+    # KPI по звонкам (Настройки -> Пользователи -> группа «KPI»): источники звонков (коды линий
+    # справочника), время на перезвон в минутах и флаг «Контролировать звонки». Входящий звонок по
+    # этим источникам должен быть принят или в течение kpi_callback_minutes перезвонен.
+    kpi_source_lines: Mapped[list[str]] = mapped_column(
+        ARRAY(String), nullable=False, default=list, server_default="{}"
+    )
+    kpi_callback_minutes: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=120, server_default="120"
+    )
+    kpi_control_calls: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

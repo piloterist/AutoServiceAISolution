@@ -4,10 +4,11 @@ import { useMemo, useState } from "react";
 
 import { usersApi } from "@/lib/admin-client";
 import { USER_ROLES, USER_THEMES } from "@/lib/admin-constants";
-import type { Employee, OrgDepartment, OrgUser, Workshop } from "@/lib/backend-api";
+import type { Employee, KpiReport, OrgDepartment, OrgUser, Workshop } from "@/lib/backend-api";
 import { REPAIR_TYPE_FILTERS } from "@/lib/planner-constants";
 
 import { AdminModal } from "./AdminModal";
+import { DEFAULT_CALLBACK_MINUTES, KpiFields, KpiPeriodDialog, KpiReportDialog } from "./UserKpi";
 
 type FormState = {
   full_name: string;
@@ -19,6 +20,9 @@ type FormState = {
   workshop_id: string;
   default_repair_type: string; // "" = не задано
   employee_id: string; // "" = не привязан
+  kpi_source_lines: string[];
+  kpi_callback_minutes: string;
+  kpi_control_calls: boolean;
 };
 
 function emptyForm(): FormState {
@@ -32,6 +36,9 @@ function emptyForm(): FormState {
     workshop_id: "",
     default_repair_type: "",
     employee_id: "",
+    kpi_source_lines: [],
+    kpi_callback_minutes: DEFAULT_CALLBACK_MINUTES,
+    kpi_control_calls: false,
   };
 }
 
@@ -46,6 +53,9 @@ function toForm(user: OrgUser): FormState {
     workshop_id: user.workshop_id ?? "",
     default_repair_type: user.default_repair_type ?? "",
     employee_id: user.employee_id ?? "",
+    kpi_source_lines: user.kpi_source_lines ?? [],
+    kpi_callback_minutes: String(user.kpi_callback_minutes ?? 120),
+    kpi_control_calls: user.kpi_control_calls ?? false,
   };
 }
 
@@ -67,6 +77,9 @@ export function UsersTab({
   const [error, setError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<OrgUser | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // «Отчет по KPI»: окно выбора периода, затем сам отчёт.
+  const [kpiPeriodOpen, setKpiPeriodOpen] = useState(false);
+  const [kpiReport, setKpiReport] = useState<KpiReport | null>(null);
 
   const selected = users.find((u) => u.id === selectedId) ?? null;
   const toggleSelect = (user: OrgUser) => {
@@ -105,11 +118,23 @@ export function UsersTab({
   };
   const close = () => setEditing(null);
 
+  const openKpiReport = () => {
+    const minutes = Number(form.kpi_callback_minutes);
+    if (form.kpi_source_lines.length === 0) return setError("Для отчёта выберите источники звонков");
+    if (!Number.isInteger(minutes) || minutes < 1) return setError("Время на перезвон: целое число минут от 1");
+    setError(null);
+    setKpiPeriodOpen(true);
+  };
+
   const save = async () => {
     if (!form.full_name.trim()) return setError("Укажите ФИО");
     if (!form.login.trim()) return setError("Укажите логин");
     if (editing === "new" && form.password.length < 4) return setError("Пароль минимум 4 символа");
     if (form.password && form.password.length < 4) return setError("Пароль минимум 4 символа");
+    const kpiMinutes = Number(form.kpi_callback_minutes);
+    if (!Number.isInteger(kpiMinutes) || kpiMinutes < 1 || kpiMinutes > 10080) {
+      return setError("Время на перезвон: целое число минут от 1");
+    }
 
     try {
       if (editing === "new") {
@@ -123,6 +148,9 @@ export function UsersTab({
           workshop_id: form.workshop_id || null,
           default_repair_type: form.default_repair_type || null,
           employee_id: form.employee_id || null,
+          kpi_source_lines: form.kpi_source_lines,
+          kpi_callback_minutes: kpiMinutes,
+          kpi_control_calls: form.kpi_control_calls,
         });
         setUsers((prev) => [...prev, created].sort((a, b) => a.full_name.localeCompare(b.full_name)));
       } else if (editing) {
@@ -136,6 +164,9 @@ export function UsersTab({
           workshop_id: form.workshop_id || null,
           default_repair_type: form.default_repair_type || null,
           employee_id: form.employee_id || null,
+          kpi_source_lines: form.kpi_source_lines,
+          kpi_callback_minutes: kpiMinutes,
+          kpi_control_calls: form.kpi_control_calls,
         });
         setUsers((prev) =>
           prev.map((u) => (u.id === updated.id ? updated : u)).sort((a, b) => a.full_name.localeCompare(b.full_name)),
@@ -364,6 +395,23 @@ export function UsersTab({
           </div>
         </div>
 
+        <KpiFields
+          value={{
+            lines: form.kpi_source_lines,
+            minutes: form.kpi_callback_minutes,
+            control: form.kpi_control_calls,
+          }}
+          onChange={(next) =>
+            setForm((prev) => ({
+              ...prev,
+              kpi_source_lines: next.lines,
+              kpi_callback_minutes: next.minutes,
+              kpi_control_calls: next.control,
+            }))
+          }
+          onOpenReport={openKpiReport}
+        />
+
         {error && <p className="admin-form-error">{error}</p>}
         <div className="admin-form-actions">
           <span className="admin-form-actions-spacer" />
@@ -375,6 +423,19 @@ export function UsersTab({
           </button>
         </div>
       </AdminModal>
+
+      {kpiPeriodOpen && (
+        <KpiPeriodDialog
+          lines={form.kpi_source_lines}
+          minutes={Number(form.kpi_callback_minutes)}
+          onClose={() => setKpiPeriodOpen(false)}
+          onReport={(report) => {
+            setKpiPeriodOpen(false);
+            setKpiReport(report);
+          }}
+        />
+      )}
+      {kpiReport && <KpiReportDialog report={kpiReport} onClose={() => setKpiReport(null)} />}
 
       <AdminModal open={pendingDelete !== null} title="Удалить пользователя?" onClose={() => setPendingDelete(null)}>
         <p>

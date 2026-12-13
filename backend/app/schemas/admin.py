@@ -109,6 +109,9 @@ class UserOut(BaseModel):
     workshop_id: uuid.UUID | None
     default_repair_type: str | None
     employee_id: uuid.UUID | None
+    kpi_source_lines: list[str] = []
+    kpi_callback_minutes: int = 120
+    kpi_control_calls: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -124,6 +127,10 @@ class UserCreate(BaseModel):
     default_repair_type: str | None = None
     # The employee of the directory this login is (each employee only once).
     employee_id: uuid.UUID | None = None
+    # KPI по звонкам: коды линий (источников), минуты на перезвон, галка «Контролировать звонки».
+    kpi_source_lines: list[str] = Field(default_factory=list)
+    kpi_callback_minutes: int = Field(default=120, ge=1, le=10080)
+    kpi_control_calls: bool = False
 
     def validate_role(self) -> None:
         if self.role not in ROLES:
@@ -149,6 +156,10 @@ class UserUpdate(BaseModel):
     default_repair_type: str | None = None
     # The employee of the directory this login is (each employee only once).
     employee_id: uuid.UUID | None = None
+    # KPI по звонкам: коды линий (источников), минуты на перезвон, галка «Контролировать звонки».
+    kpi_source_lines: list[str] = Field(default_factory=list)
+    kpi_callback_minutes: int = Field(default=120, ge=1, le=10080)
+    kpi_control_calls: bool = False
 
     def validate_role(self) -> None:
         if self.role not in ROLES:
