@@ -509,7 +509,7 @@ def _resolving_calls_by_phone(db: Session) -> dict[str, list[datetime]]:
 def _status_for(
     lead: WebsiteLead, resolving_calls: list[datetime], *, stale_cutoff: datetime
 ) -> LeadStatus:
-    if any(t > lead.created_at for t in resolving_calls):
+    if lead.handled_at is not None or any(t > lead.created_at for t in resolving_calls):
         return "resolved"
     return "open" if lead.created_at >= stale_cutoff else "stale"
 
@@ -580,6 +580,37 @@ def list_leads(db: Session, *, now: datetime | None = None) -> list[LeadWithStat
             )
         )
     return result
+
+
+class LeadNotFound(Exception):
+    pass
+
+
+class LeadAlreadyHandled(Exception):
+    pass
+
+
+class LeadCommentRequired(Exception):
+    pass
+
+
+def mark_handled(
+    db: Session, lead_id: uuid.UUID, comment: str, *, actor_name: str, now: datetime | None = None
+) -> LeadWithStatus:
+    """Кнопка «Обработано»: комментарий обязателен, кто и когда - записываются, повторно нельзя."""
+    text = (comment or "").strip()
+    if not text:
+        raise LeadCommentRequired("Напишите комментарий")
+    lead = db.get(WebsiteLead, lead_id)
+    if lead is None:
+        raise LeadNotFound(str(lead_id))
+    if lead.handled_at is not None:
+        raise LeadAlreadyHandled("Заявка уже обработана")
+    lead.handled_at = now or datetime.now(UTC)
+    lead.handled_by_name = actor_name
+    lead.handled_comment = text
+    db.commit()
+    return next(item for item in list_leads(db) if item.lead.id == lead_id)
 
 
 def get_open_leads(db: Session, *, now: datetime | None = None) -> list[WebsiteLead]:

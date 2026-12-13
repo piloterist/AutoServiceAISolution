@@ -1822,6 +1822,10 @@ export type WebsiteLead = {
   // is next imported from 1C, no extra action needed.
   matched_work_order_id: string | null;
   matched_work_order_number: string | null;
+  // Кнопка «Обработано»: когда, кто и что написал (null - руками не обработана).
+  handled_at: string | null;
+  handled_by_name: string | null;
+  handled_comment: string | null;
 };
 
 // One call to/from this lead's own phone number (product ask, 2026-10-21:
@@ -1875,6 +1879,11 @@ export type LeadsSettingsWrite = {
 
 export function getLeads(): Promise<WebsiteLeadsResponse> {
   return backendGet<WebsiteLeadsResponse>("/api/v1/leads");
+}
+
+/** «Обработано» в раскрытой заявке: комментарий обязателен, повторно нельзя (409). */
+export function markLeadHandled(leadId: string, comment: string, actor: Actor): Promise<WebsiteLead> {
+  return backendPost<WebsiteLead>(`/api/v1/leads/${leadId}/handled`, { comment }, actorHeaders(actor));
 }
 
 export function getOpenLeads(): Promise<OpenLeadsResponse> {

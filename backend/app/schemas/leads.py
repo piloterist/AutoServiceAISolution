@@ -48,6 +48,14 @@ class WebsiteLeadOut(BaseModel):
     # live on every read, same as `status` above - never stored.
     matched_work_order_id: uuid.UUID | None
     matched_work_order_number: str | None
+    # Кнопка «Обработано»: когда, кто и что написал (None - руками не обработана).
+    handled_at: datetime | None = None
+    handled_by_name: str | None = None
+    handled_comment: str | None = None
+
+
+class LeadHandledIn(BaseModel):
+    comment: str = Field(min_length=1, max_length=2000)
 
 
 class WebsiteLeadsResponse(BaseModel):

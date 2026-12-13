@@ -32,11 +32,13 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from app.api.deps import verify_api_token
+from app.api.v1.endpoints.planner import actor
 from app.db.session import get_db
 from app.models.website_lead import WebsiteLead
 from app.schemas.leads import (
     LeadCallOut,
     LeadCallsResponse,
+    LeadHandledIn,
     LeadsIntakeTokenOut,
     LeadsSettingsOut,
     LeadsSettingsUpdate,
@@ -100,6 +102,9 @@ def _lead_out(item: leads_service.LeadWithStatus) -> WebsiteLeadOut:
         status=item.status,
         matched_work_order_id=item.matched_work_order_id,
         matched_work_order_number=item.matched_work_order_number,
+        handled_at=lead.handled_at,
+        handled_by_name=lead.handled_by_name,
+        handled_comment=lead.handled_comment,
     )
 
 
@@ -254,6 +259,29 @@ def open_leads(db: Session = Depends(get_db)) -> OpenLeadsResponse:
     items = [item for item in leads_service.list_leads(db) if item.status == "open"]
     leads = [_lead_out(item) for item in items]
     return OpenLeadsResponse(count=len(leads), leads=leads)
+
+
+@router.post(
+    "/{lead_id}/handled",
+    response_model=WebsiteLeadOut,
+    dependencies=[Depends(verify_api_token)],
+)
+def mark_lead_handled(
+    lead_id: uuid.UUID,
+    payload: LeadHandledIn,
+    who: tuple[uuid.UUID | None, str] = Depends(actor),
+    db: Session = Depends(get_db),
+) -> WebsiteLeadOut:
+    """Кнопка «Обработано» в раскрытой заявке: комментарий обязателен, повторно нельзя."""
+    try:
+        item = leads_service.mark_handled(db, lead_id, payload.comment, actor_name=who[1])
+    except leads_service.LeadNotFound as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Заявка не найдена") from exc
+    except leads_service.LeadCommentRequired as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    except leads_service.LeadAlreadyHandled as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return _lead_out(item)
 
 
 @router.get(

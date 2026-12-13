@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
+import { AdminModal } from "@/components/settings/AdminModal";
 import { CallRecordingPlayer } from "@/components/telephony/CallRecordingPlayer";
 import { LeadInfo, sourceLabel } from "@/components/leads/LeadInfo";
 import { PutOnControlButton } from "@/components/telephony/PutOnControlButton";
@@ -133,12 +134,109 @@ function formatCreatedAt(createdAt: string): string {
   return `${day}.${month}.${year} ${hours}:${minutes}`;
 }
 
-function LeadDetail({ lead }: { lead: WebsiteLead }) {
+function formatHandledAt(iso: string): string {
+  return new Date(iso).toLocaleString("ru-RU", {
+    timeZone: "Europe/Moscow",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/** Кнопка «Обработано»: диалог с обязательным комментарием. Обработанная заявка показывает
+ * комментарий, кто и когда его оставил; повторно кнопку нажать нельзя. */
+function LeadHandled({ lead, onHandled }: { lead: WebsiteLead; onHandled: (lead: WebsiteLead) => void }) {
+  const [open, setOpen] = useState(false);
+  const [comment, setComment] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (lead.handled_at) {
+    return (
+      <div className="lead-handled">
+        <span className="detail-label">Обработана</span>
+        <p className="lead-handled-comment">{lead.handled_comment}</p>
+        <p className="lead-handled-meta">
+          {lead.handled_by_name ?? "—"}, {formatHandledAt(lead.handled_at)}
+        </p>
+      </div>
+    );
+  }
+
+  const close = () => {
+    if (saving) return;
+    setOpen(false);
+    setComment("");
+    setError(null);
+  };
+
+  const submit = async () => {
+    if (!comment.trim()) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/leads/${lead.id}/handled`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ comment: comment.trim() }),
+      });
+      const body = (await res.json()) as WebsiteLead & { error?: string };
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+      onHandled(body);
+      setOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось сохранить");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="lead-handled">
+      <button type="button" className="admin-btn admin-btn-primary" onClick={() => setOpen(true)}>
+        Обработано
+      </button>
+      <AdminModal open={open} title="Заявка обработана" onClose={close}>
+        <div className="lead-handled-dialog">
+          <label htmlFor={`lead-handled-${lead.id}`}>Комментарий (обязательно)</label>
+          <textarea
+            id={`lead-handled-${lead.id}`}
+            value={comment}
+            rows={5}
+            maxLength={2000}
+            autoFocus
+            onChange={(event) => setComment(event.target.value)}
+            placeholder="Что сделали по заявке: дозвонились, записали, отказ…"
+          />
+          {error && <p className="admin-form-error">{error}</p>}
+          <div className="lead-handled-actions">
+            <button
+              type="button"
+              className="admin-btn admin-btn-primary"
+              disabled={saving || !comment.trim()}
+              onClick={() => void submit()}
+            >
+              {saving ? "Сохраняю…" : "Ок"}
+            </button>
+            <button type="button" className="admin-btn" disabled={saving} onClick={close}>
+              Отмена
+            </button>
+          </div>
+        </div>
+      </AdminModal>
+    </div>
+  );
+}
+
+function LeadDetail({ lead, onHandled }: { lead: WebsiteLead; onHandled: (lead: WebsiteLead) => void }) {
   return (
     <tr className="leads-detail-row">
       <td colSpan={9}>
         <div className="leads-detail-card">
           <LeadInfo lead={lead} />
+          <LeadHandled lead={lead} onHandled={onHandled} />
           <div className="leads-calls-section">
             <span className="detail-label">Звонки с этим номером</span>
             <LeadCallsSection leadId={lead.id} />
@@ -161,6 +259,9 @@ export function LeadsView({
    * hidden by a non-"all" default). */
   initialOpenId?: string;
 }) {
+  const [leads, setLeads] = useState(initialLeads);
+  // Страница обновилась с сервера (новые заявки, статусы) - берём свежий список.
+  useEffect(() => setLeads(initialLeads), [initialLeads]);
   const [filter, setFilter] = useState<LeadStatus | "all">("all");
   const [expandedId, setExpandedId] = useState<string | null>(initialOpenId ?? null);
   const openedRowRef = useRef<HTMLTableRowElement | null>(null);
@@ -173,8 +274,8 @@ export function LeadsView({
   }, []);
 
   const filtered = useMemo(
-    () => (filter === "all" ? initialLeads : initialLeads.filter((lead) => lead.status === filter)),
-    [initialLeads, filter],
+    () => (filter === "all" ? leads : leads.filter((lead) => lead.status === filter)),
+    [leads, filter],
   );
 
   return (
@@ -244,7 +345,12 @@ export function LeadsView({
                   </span>
                 </td>
               </tr>
-              {expandedId === lead.id && <LeadDetail lead={lead} />}
+              {expandedId === lead.id && (
+                <LeadDetail
+                  lead={lead}
+                  onHandled={(updated) => setLeads((prev) => prev.map((l) => (l.id === updated.id ? updated : l)))}
+                />
+              )}
             </Fragment>
           ))}
           {filtered.length === 0 && (

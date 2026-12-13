@@ -1039,3 +1039,63 @@ def test_all_photo_links_up_to_the_limit_are_fetched_before_answering() -> None:
     urls = [f"https://panmotors77.ru/tmp/upload_{n}.jpg" for n in range(12)]
     assert site_photo_urls_to_fetch_now({"photo_urls": urls}) == urls[:MAX_PHOTO_URLS]
     assert MAX_PHOTO_URLS >= 8  # восемь фото от посетителя не теряются
+
+
+# ---- Кнопка «Обработано» -----------------------------------------------
+
+
+def _fresh_lead(client, db_session, phone: str) -> str:
+    _enable_intake(db_session)
+    client.post(
+        INTAKE_URL,
+        json={"form_name": "Рассрочка", "user_phone": phone},
+        headers={"Authorization": "Bearer test-intake-token"},
+    )
+    return client.get(LEADS_URL, headers={"Authorization": f"Bearer {_token()}"}).json()["leads"][
+        0
+    ]["id"]
+
+
+def _token() -> str:
+    from app.core.config import get_settings
+
+    return get_settings().api_token
+
+
+def test_mark_lead_handled_stores_who_when_and_comment(client, db_session, auth_headers) -> None:
+    lead_id = _fresh_lead(client, db_session, "9330000001")
+    assert client.get(OPEN_URL, headers=auth_headers).json()["count"] == 1
+    response = client.post(
+        f"{LEADS_URL}/{lead_id}/handled",
+        json={"comment": "  Перезвонили, записали на пятницу  "},
+        headers={**auth_headers, "X-Actor-Name": "%D0%98%D0%B2%D0%B0%D0%BD"},  # «Иван»
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "resolved"
+    assert body["handled_comment"] == "Перезвонили, записали на пятницу"
+    assert body["handled_by_name"] == "Иван"
+    assert body["handled_at"] is not None
+    # обработанная больше не «открытая» (значок в планировщике)
+    assert client.get(OPEN_URL, headers=auth_headers).json()["count"] == 0
+    listed = client.get(LEADS_URL, headers=auth_headers).json()["leads"][0]
+    assert listed["handled_comment"] == "Перезвонили, записали на пятницу"
+
+
+def test_mark_lead_handled_needs_a_comment_and_works_once(client, db_session, auth_headers) -> None:
+    lead_id = _fresh_lead(client, db_session, "9330000002")
+    url = f"{LEADS_URL}/{lead_id}/handled"
+    assert client.post(url, json={"comment": "   "}, headers=auth_headers).status_code == 422
+    assert client.post(url, json={}, headers=auth_headers).status_code == 422
+    assert client.post(url, json={"comment": "ok"}, headers=auth_headers).status_code == 200
+    again = client.post(url, json={"comment": "второй раз"}, headers=auth_headers)
+    assert again.status_code == 409
+    listed = client.get(LEADS_URL, headers=auth_headers).json()["leads"][0]
+    assert listed["handled_comment"] == "ok"  # первый комментарий не затёрт
+
+
+def test_mark_unknown_lead_handled_is_404(client, auth_headers) -> None:
+    response = client.post(
+        f"{LEADS_URL}/{uuid.uuid4()}/handled", json={"comment": "x"}, headers=auth_headers
+    )
+    assert response.status_code == 404

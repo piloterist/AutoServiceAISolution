@@ -16,7 +16,7 @@ one), and `created_at`.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ARRAY, DateTime, String, func
+from sqlalchemy import ARRAY, DateTime, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -75,6 +75,12 @@ class WebsiteLead(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
     )
+
+    # «Обработано» руками (кнопка в раскрытой заявке): кто, когда и с каким комментарием. Заполнены
+    # все три сразу; такая заявка считается обработанной независимо от звонков.
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    handled_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    handled_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return f"<WebsiteLead {self.source} {self.phone}>"
