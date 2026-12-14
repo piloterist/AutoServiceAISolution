@@ -102,3 +102,30 @@ export function LivePlayer({ bayId }: { bayId: string }) {
     </div>
   );
 }
+
+/** Живое видео одного бокса в окне (кнопка LIVE на плитке бокса). */
+export function LiveVideo({ bayId, title, onClose }: { bayId: string; title: string; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="bay-lightbox bay-live" role="dialog" aria-modal="true" onClick={onClose}>
+      <div className="bay-live-box" onClick={(e) => e.stopPropagation()}>
+        <div className="bay-live-head">
+          <span className="bay-live-badge">LIVE</span>
+          <strong>{title}</strong>
+          <button type="button" className="admin-btn" onClick={onClose}>
+            Закрыть
+          </button>
+        </div>
+        <LivePlayer bayId={bayId} />
+        <div className="bay-live-foot">
+          Задержка около 5–8 секунд. Видео и звук не записываются. Звук - со встроенного микрофона камеры.
+        </div>
+      </div>
+    </div>
+  );
+}

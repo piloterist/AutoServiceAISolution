@@ -7309,6 +7309,49 @@ main:has(.cockpit-page) {
 .bay-live-row {
   position: relative;
 }
+.bay-viewer-live {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 3px 12px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+  background: #d9262c;
+  border-color: #d9262c;
+}
+.bay-live {
+  cursor: default;
+}
+.bay-live-box {
+  width: min(96vw, 1280px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bay-live-box .bay-live-screen {
+  max-height: 82vh;
+}
+.bay-live-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #fff;
+}
+.bay-live-head .admin-btn {
+  margin-left: auto;
+}
+.bay-live-badge {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #d9262c;
+  font-weight: 800;
+  font-size: 12px;
+}
+.bay-live-foot {
+  color: #cfcfcf;
+  font-size: 12px;
+}
 .bays-live-toggle {
   margin-left: auto;
   padding: 0.7rem 2.2rem;

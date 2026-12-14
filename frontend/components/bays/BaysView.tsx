@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { formatTime, linkStatus } from "@/components/bays/bay-utils";
 import { GateView } from "@/components/bays/GateView";
-import { LivePlayer } from "@/components/bays/LiveVideo";
+import { LivePlayer, LiveVideo } from "@/components/bays/LiveVideo";
 import type { BayCard, BayEvent, Workshop } from "@/lib/backend-api";
 import { eventSnapshotUrl, latestFrameUrl, baysClient } from "@/lib/bays-client";
 
@@ -48,6 +48,7 @@ function BayTile({
   onChanged: () => void;
 }) {
   const [cameraCode, setCameraCode] = useState(bay.camera_code ?? "");
+  const [videoOpen, setVideoOpen] = useState(false);
   const [cameraNote, setCameraNote] = useState<string | null>(null);
 
   const saveCameraCode = async () => {
@@ -189,6 +190,11 @@ function BayTile({
 
       <div className="bay-live-row">
         {pane("Сейчас", nowFrame, liveEmpty)}
+        {bay.camera_code && (
+          <button type="button" className="admin-btn bay-viewer-live" onClick={() => setVideoOpen(true)}>
+            LIVE
+          </button>
+        )}
       </div>
       <div className="bay-pair">
         {pane(
@@ -266,6 +272,7 @@ function BayTile({
           </div>
         )}
       </div>
+      {videoOpen && <LiveVideo bayId={bay.id} title={bay.name} onClose={() => setVideoOpen(false)} />}
     </section>
   );
 }
