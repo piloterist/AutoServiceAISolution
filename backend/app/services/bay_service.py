@@ -614,6 +614,45 @@ def plateless_prior_interval(db: Session, event: BayEvent) -> BayOccupancy | Non
     return last
 
 
+# Въезд без номера, вид которого сильно отличается от прежней машины бокса, - другая машина, а не
+# продолжение заезда. Порог низкий: тёмные машины между собой различаются плохо, поэтому отсекаем
+# только явно разные (белая и тёмная). Сходство пишется в примечание каждого такого въезда - по
+# этим цифрам порог можно уточнять.
+APPEARANCE_DIFFERENT = 0.30
+
+
+def appearance_similarity(first: list[float], second: list[float]) -> float:
+    """Пересечение гистограмм: 1 - одинаковый вид, 0 - ничего общего."""
+    return float(sum(min(a, b) for a, b in zip(first, second, strict=False)))
+
+
+def _looks_like_another_car(db: Session, event: BayEvent) -> bool:
+    """Въезд без номера: отпечаток сравнивается с въездом прежней (последней в боксе) машины.
+    Результат дописывается в примечание; True - вид явно другой."""
+    if event.plate or not event.appearance:
+        return False
+    prior = db.scalars(
+        select(BayEvent)
+        .join(BayOccupancy, BayOccupancy.entry_event_id == BayEvent.id)
+        .where(
+            BayOccupancy.bay_id == event.bay_id,
+            BayOccupancy.started_at <= event.occurred_at,
+            BayEvent.appearance.is_not(None),
+        )
+        .order_by(BayOccupancy.started_at.desc())
+        .limit(1)
+    ).first()
+    if prior is None or not prior.appearance:
+        return False
+    similarity = appearance_similarity(event.appearance, prior.appearance)
+    other = similarity < APPEARANCE_DIFFERENT
+    mark = f"вид машины: сходство с прежней {similarity:.2f}" + (
+        " - другая машина" if other else ""
+    )
+    event.note = f"{event.note}; {mark}" if event.note else mark
+    return other
+
+
 def _visited_other_bay(db: Session, event: BayEvent) -> bool:
     """Та же машина (номер) после выезда из ЭТОГО бокса побывала в другом боксе и теперь вернулась
     (2026-12-12: Tiguan Бокс 5 -> Бокс 1 -> Бокс 5). Это не ложный выезд, а новый заезд: в боксе
@@ -730,6 +769,7 @@ def record_event(
     needs_review: bool = False,
     actor_name: str | None = None,
     skip_rules: bool = False,
+    appearance: list[float] | None = None,
 ) -> BayEvent:
     """skip_rules: автоматический въезд не проверяется на «шум»/возврат прежней машины (его создал
     сам сервер: в боксе другая машина)."""
@@ -769,6 +809,7 @@ def record_event(
         note=note,
         source=source,
         created_by_name=actor_name if source == "manual" else None,
+        appearance=appearance or None,
         review_status=(
             "confirmed" if source == "manual" else REVIEW_NEEDS if needs_review else "auto"
         ),
@@ -786,10 +827,12 @@ def record_event(
             ).first()
             reason = None
             # Машина ездила в другой бокс и вернулась: это новый заезд здесь, а не ложный выезд.
-            moved = open_now is None and _visited_other_bay(db, event)
+            moved = open_now is None and (
+                _visited_other_bay(db, event) or _looks_like_another_car(db, event)
+            )
             if open_now is None and not moved and same_car_interval(db, event) is not None:
                 reason = SAME_CAR_NOTE
-            elif open_now is None and plateless_prior_interval(db, event) is not None:
+            elif open_now is None and not moved and plateless_prior_interval(db, event) is not None:
                 reason = SAME_PLATELESS_NOTE
             elif open_now is None:
                 last_exit = None if moved else _quick_reentry_exit(db, bay.id, occurred_at)

@@ -1,6 +1,7 @@
 """Видеоконтроль <-> планировщик: перевод записи в «В работе», автосоздание, продление,
 «Готова» после выезда, наложение записей и лист «Ошибки»."""
 
+import base64
 import uuid
 from datetime import UTC, date, datetime, time
 
@@ -23,6 +24,9 @@ from app.services.settings_service import get_app_settings
 DAY = date(2026, 11, 2)  # понедельник
 # Москва = UTC+3: 10:00 по цеху = 07:00 UTC
 PLAN_URL = "/api/v1/planner"
+
+
+JPEG = base64.b64encode(b"\xff\xd8fake-jpeg\xff\xd9").decode()
 
 
 def moment(hour: int, minute: int = 0, second: int = 0) -> datetime:
@@ -2062,6 +2066,123 @@ def test_correcting_a_plate_replaces_the_work_order_of_another_car_by_the_new_pl
     assert db_session.get(BayEvent, entry["id"]).work_order_id == bmw.id
     job = db_session.get(WorkshopJob, stay.workshop_job_id)
     assert job.work_order_id == bmw.id and "BMW" in (job.car_description or "")
+
+
+def test_other_car_button_splits_a_plateless_stay_and_starts_a_new_one_with_the_current_frame(
+    client, auth_headers, bay_id, workshop, statuses, db_session, monkeypatch
+) -> None:
+    """2026-12-14, Бокс 2: за машиной без номера заехала другая без номера, заезд продолжился.
+    Оператор жмёт «Это другая машина»: выезд прежней и новый заезд с текущим кадром."""
+    from app.services import bay_service
+
+    uploads: dict[str, bytes] = {}
+    monkeypatch.setattr(
+        bay_service,
+        "_upload",
+        lambda db, bay, path, data, overwrite: uploads.update({path: data}) or True,
+    )
+    _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(11, 49))
+    client.post(
+        f"/api/v1/bays/{bay_id}/latest-frame",
+        json={"snapshot_base64": JPEG},
+        headers=auth_headers,
+    )
+    response = client.post(
+        f"/api/v1/bays/{bay_id}/other-car",
+        json={"occurred_at": moment(14, 17).isoformat()},
+        headers={**auth_headers, "X-Actor-Name": "%D0%98%D0%B2%D0%B0%D0%BD"},
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["plate"] is None and response.json()["has_snapshot"] is True
+    assert list(uploads.values()) == [base64.b64decode(JPEG)]  # кадр - последний кадр бокса
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert len(stays) == 2
+    assert stays[0].ended_at is not None and stays[0].exit_event_id is not None
+    assert stays[1].ended_at is None and stays[1].plate is None
+    assert stays[1].workshop_job_id != stays[0].workshop_job_id  # своя запись плана
+    assert "Иван" in db_session.get(BayEvent, stays[1].entry_event_id).note
+
+
+def test_other_car_button_with_a_plate_and_validation(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(11, 0))
+    url = f"/api/v1/bays/{bay_id}/other-car"
+    early = client.post(url, json={"occurred_at": moment(10, 0).isoformat()}, headers=auth_headers)
+    assert early.status_code == 422  # раньше въезда прежней машины
+    bad = client.post(url, json={"plate": "АВ1"}, headers=auth_headers)
+    assert bad.status_code == 422
+    ok = client.post(
+        url,
+        json={"plate": "С363ОВ777", "occurred_at": moment(12, 0).isoformat()},
+        headers=auth_headers,
+    )
+    assert ok.status_code == 201 and ok.json()["plate"] == "С363ОВ777"
+    db_session.expire_all()
+    assert [
+        s.plate for s in db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at))
+    ] == [None, "С363ОВ777"]
+
+
+def test_other_car_button_in_an_empty_bay_just_opens_a_stay(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    response = client.post(
+        f"/api/v1/bays/{bay_id}/other-car",
+        json={"occurred_at": moment(9, 0).isoformat()},
+        headers=auth_headers,
+    )
+    assert response.status_code == 201
+    db_session.expire_all()
+    assert len(db_session.scalars(select(BayOccupancy)).all()) == 1
+
+
+DARK = [0.0] * 12 + [0.8, 0.15, 0.05]  # тёмная машина
+WHITE = [0.0] * 12 + [0.05, 0.1, 0.85]  # белая машина
+DARK_LIFTED = [0.0] * 12 + [0.7, 0.2, 0.1]  # та же тёмная, другой ракурс/свет
+
+
+def _plateless_look(client, headers, bay, kind, at, look):
+    body = {
+        "event_type": kind,
+        "plate": None,
+        "ocr_confidence": 0.0,
+        "occurred_at": at.isoformat(),
+        "appearance": look,
+    }
+    response = client.post(f"/api/v1/bays/{bay}/events", json=body, headers=headers)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_a_plateless_entry_of_a_clearly_different_looking_car_is_a_new_stay(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """2026-12-14, Бокс 2: за тёмной машиной без номера заехала белая без номера. По внешнему
+    виду это другая машина: заезд не продолжается, выезд первой остаётся."""
+    _plateless_look(client, auth_headers, bay_id, "entry_confirmed", moment(11, 49), DARK)
+    _plateless_look(client, auth_headers, bay_id, "exit_confirmed", moment(14, 10), DARK)
+    second = _plateless_look(client, auth_headers, bay_id, "entry_confirmed", moment(14, 12), WHITE)
+    assert "другая машина" in second["note"] and "продолжение" not in second["note"]
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert len(stays) == 2
+    assert stays[0].ended_at is not None and stays[1].ended_at is None
+
+
+def test_a_plateless_entry_of_a_similar_looking_car_still_continues_the_stay(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    _plateless_look(client, auth_headers, bay_id, "entry_confirmed", moment(11, 49), DARK)
+    _plateless_look(client, auth_headers, bay_id, "exit_confirmed", moment(14, 10), DARK)
+    again = _plateless_look(
+        client, auth_headers, bay_id, "entry_confirmed", moment(14, 12), DARK_LIFTED
+    )
+    assert "продолжение прежнего заезда" in again["note"] and "сходство" in again["note"]
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy)).all()
+    assert len(stays) == 1 and stays[0].ended_at is None
 
 
 def test_plate_found_without_an_open_stay_is_ignored_not_an_error(

@@ -16,6 +16,8 @@ export function LivePlayer({ bayId }: { bayId: string }) {
   const [status, setStatus] = useState<Status>("connecting");
   // Браузер разрешает автозапуск только без звука: звук включается кнопкой.
   const [muted, setMuted] = useState(true);
+  // false - узел сообщил, что в потоке камеры звука нет (тип потока в камере не «Видео и аудио»).
+  const [hasAudio, setHasAudio] = useState<boolean | null>(null);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -53,7 +55,8 @@ export function LivePlayer({ bayId }: { bayId: string }) {
       try {
         const res = await fetch(`/api/bays/${bayId}/live/watch`, { method: "POST" });
         if (stopped) return;
-        const body = (await res.json()) as { ready?: boolean };
+        const body = (await res.json()) as { ready?: boolean; audio?: boolean | null };
+        if (body.ready) setHasAudio(body.audio ?? null);
         if (body.ready && !started) start();
       } catch {
         // сеть мигнула: следующий сигнал через 5 секунд
@@ -88,6 +91,9 @@ export function LivePlayer({ bayId }: { bayId: string }) {
             : "Подключаем камеру… обычно 10–20 секунд"}
         </div>
       )}
+      {status === "playing" && hasAudio === false && (
+        <div className="bay-live-noaudio">В потоке камеры нет звука</div>
+      )}
       <button
         type="button"
         className="admin-btn bay-live-sound"
@@ -97,7 +103,7 @@ export function LivePlayer({ bayId }: { bayId: string }) {
           setMuted(!muted);
         }}
       >
-        {muted ? "Включить звук" : "Выключить звук"}
+        {muted ? "🔇 Включить звук" : "🔊 Выключить звук"}
       </button>
     </div>
   );

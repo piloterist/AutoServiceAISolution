@@ -7412,9 +7412,21 @@ main:has(.cockpit-page) {
   position: absolute;
   right: 8px;
   bottom: 8px;
-  padding: 3px 10px;
-  font-size: 12px;
-  opacity: 0.9;
+  z-index: 2;
+  padding: 6px 14px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.bay-live-noaudio {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #ffd2d2;
+  font-size: 13px;
+  pointer-events: none;
 }
 @media (max-width: 1100px) {
   .bays-live-grid {

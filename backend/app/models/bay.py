@@ -14,8 +14,10 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    ARRAY,
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     LargeBinary,
@@ -114,6 +116,9 @@ class BayEvent(Base):
         String(10), nullable=False, default=SOURCE_AUTO, server_default=SOURCE_AUTO
     )
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # «Отпечаток» внешнего вида машины (цветовая гистограмма, Camera/vehicle_presence.appearance):
+    # узел присылает его у въезда без номера, чтобы отличить другую машину от той же.
+    appearance: Mapped[list[float] | None] = mapped_column(ARRAY(Float), nullable=True)
     # Кто ввёл событие вручную (у событий узла - пусто); когда - created_at.
     created_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

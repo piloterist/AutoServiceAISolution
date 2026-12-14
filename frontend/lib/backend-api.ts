@@ -2982,6 +2982,15 @@ export function createBayEvent(
   );
 }
 
+/** «Это другая машина»: прежний заезд закрывается выездом, новой машине (с номером или без) открывается заезд. */
+export function createBayOtherCar(
+  bayId: string,
+  payload: { plate: string | null; occurred_at: string | null },
+  actor: { id: string; fullName: string },
+): Promise<BayEvent> {
+  return backendPost<BayEvent>(`/api/v1/bays/${bayId}/other-car`, payload, actorHeaders(actor));
+}
+
 export function requestBaySnapshot(bayId: string): Promise<BaySnapshotRequest> {
   return backendPost<BaySnapshotRequest>(`/api/v1/bays/${bayId}/snapshot-requests`, {});
 }
@@ -3012,8 +3021,8 @@ export function fetchBayLatestFrame(bayId: string) {
 }
 
 /** Живое видео бокса: «я смотрю» (раз в несколько секунд); ready - видео уже идёт. */
-export function watchBayLive(bayId: string): Promise<{ ready: boolean }> {
-  return backendPost<{ ready: boolean }>(`/api/v1/bays/${bayId}/live/watch`, {});
+export function watchBayLive(bayId: string): Promise<{ ready: boolean; audio: boolean | null }> {
+  return backendPost<{ ready: boolean; audio: boolean | null }>(`/api/v1/bays/${bayId}/live/watch`, {});
 }
 
 export async function fetchBayLivePlaylist(bayId: string): Promise<string | null> {

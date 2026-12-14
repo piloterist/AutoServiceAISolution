@@ -20,7 +20,7 @@ import bay_events as be
 from bay_tracker import EMPTY, BayTracker, Event, TrackerConfig
 from gate_tracker import GateConfig, GateTracker, MotionGate
 from plate_pipeline import PlatePipeline, jpeg_bytes
-from vehicle_presence import VehiclePresence, ensure_model
+from vehicle_presence import VehiclePresence, appearance, ensure_model
 from read_log import ReadLog
 from stream_check import build_url, get_password, open_capture
 
@@ -245,6 +245,19 @@ class CameraWatcher(threading.Thread):
 
     # ---- события -----------------------------------------------------------------
 
+    def _appearance(self, frame) -> list[float] | None:
+        presence = self.presence
+        if presence is None:
+            return None
+        try:
+            found = presence.check(frame)
+            if found is None or not found.present or found.box is None:
+                return None
+            return appearance(frame, found.box)
+        except Exception as exc:  # noqa: BLE001 - отпечаток необязателен: событие уйдёт и без него
+            log(f"{self.camera['id']}: отпечаток внешнего вида не снят ({type(exc).__name__})")
+            return None
+
     def _queue(self, event: Event, conn) -> None:
         result = event.result
         entry = event.kind == "entry_confirmed"
@@ -274,6 +287,12 @@ class CameraWatcher(threading.Thread):
         jpeg = jpeg_bytes(event.frame) if event.frame is not None else None
         if jpeg:
             body["snapshot_base64"] = base64.b64encode(jpeg).decode()
+        if entry and result.plate is None and not self.gate and event.frame is not None:
+            # Въезд без номера: «отпечаток» внешнего вида (цвет кузова), чтобы сервер отличил другую
+            # машину от той же, которую подняли на подъёмник (2026-12-14, Бокс 2).
+            look = self._appearance(event.frame)
+            if look:
+                body["appearance"] = look
         self.outbox.append(body)
         if not found:  # plate_found правит текущий заезд на сервере, в местный журнал интервалов не пишется
             try:

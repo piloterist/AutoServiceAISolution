@@ -79,6 +79,9 @@ class Presence:
     score: float = 0.0  # уверенность лучшей найденной машины
     area: float = 0.0  # её доля площади кадра
     dark: bool = False  # кадр слишком тёмный: present=True лишь потому, что проверить нельзя
+    # Рамка лучшей машины в долях кадра (x1, y1, x2, y2): по ней узел снимает «отпечаток» внешнего
+    # вида машины (цвет кузова), см. appearance().
+    box: tuple[float, float, float, float] | None = None
 
 
 def _grid() -> tuple[np.ndarray, np.ndarray]:
@@ -152,5 +155,54 @@ class VehiclePresence:
                 ):
                     continue
                 if scores[i] > best.score:
-                    best = Presence(True, float(scores[i]), area)
+                    half_w = float(sizes[i, 0]) / ratio / width / 2
+                    half_h = float(sizes[i, 1]) / ratio / height / 2
+                    box = (
+                        max(cx - half_w, 0.0),
+                        max(cy - half_h, 0.0),
+                        min(cx + half_w, 1.0),
+                        min(cy + half_h, 1.0),
+                    )
+                    best = Presence(True, float(scores[i]), area, box=box)
         return best
+
+
+APPEARANCE_BINS = 12  # по цветовому тону; плюс 3 корзины для «бесцветных» (тёмная/серая/светлая)
+
+
+def appearance(frame, box: tuple[float, float, float, float] | None) -> list[float] | None:
+    """«Отпечаток» внешнего вида машины - цветовая гистограмма центра рамки (капот, лобовое, бампер):
+    12 корзин цветового тона для насыщенных пикселей и 3 корзины по яркости для бесцветных
+    (чёрная / серая / белая). Сумма 1. Нужна, чтобы отличить «другая машина без номера» от той же
+    самой (подняли на подъёмник): детектор номера в обоих случаях ничего не видит.
+    None - рамки нет или кадр непригоден."""
+    if box is None or frame is None:
+        return None
+    height, width = frame.shape[:2]
+    x1, y1, x2, y2 = box
+    # Берём центральные 60% рамки: края - пол, стены, люди, подъёмник.
+    w, h = (x2 - x1), (y2 - y1)
+    x1, x2 = x1 + 0.2 * w, x2 - 0.2 * w
+    y1, y2 = y1 + 0.2 * h, y2 - 0.2 * h
+    crop = frame[int(y1 * height) : int(y2 * height), int(x1 * width) : int(x2 * width)]
+    if crop.size == 0 or crop.shape[0] < 8 or crop.shape[1] < 8:
+        return None
+    hsv = cv2.cvtColor(cv2.resize(crop, (64, 64)), cv2.COLOR_BGR2HSV)
+    hue, sat, val = hsv[..., 0].ravel(), hsv[..., 1].ravel(), hsv[..., 2].ravel()
+    colored = sat >= 60
+    hist = np.zeros(APPEARANCE_BINS + 3, np.float32)
+    bins = (hue[colored].astype(np.int32) * APPEARANCE_BINS) // 180
+    np.add.at(hist, np.clip(bins, 0, APPEARANCE_BINS - 1), 1.0)
+    gray_val = val[~colored]
+    hist[APPEARANCE_BINS] = float(np.count_nonzero(gray_val < 70))
+    hist[APPEARANCE_BINS + 1] = float(np.count_nonzero((gray_val >= 70) & (gray_val < 170)))
+    hist[APPEARANCE_BINS + 2] = float(np.count_nonzero(gray_val >= 170))
+    total = float(hist.sum())
+    if total <= 0:
+        return None
+    return [round(float(x) / total, 4) for x in hist]
+
+
+def appearance_similarity(first: list[float], second: list[float]) -> float:
+    """Пересечение гистограмм: 1 - одинаковый вид, 0 - ничего общего."""
+    return float(sum(min(a, b) for a, b in zip(first, second, strict=False)))

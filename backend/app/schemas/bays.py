@@ -94,10 +94,20 @@ class BayEventCreate(BaseModel):
     source: Literal["auto", "manual"] = "auto"
     # The node could not match the read plate to a known one - a person should look.
     needs_review: bool = False
+    # Отпечаток внешнего вида машины (въезд без номера): 15 долей, сумма 1.
+    appearance: list[float] | None = Field(default=None, max_length=32)
 
     def validate_event_type(self) -> None:
         if self.event_type not in EVENT_TYPES:
             raise ValueError(f"Unknown event_type: {self.event_type}")
+
+
+class OtherCarIn(BaseModel):
+    """«Это другая машина» (форма ручного ввода): прежний заезд закрывается выездом, для новой
+    машины открывается заезд - с номером или без, с текущим кадром бокса."""
+
+    plate: str | None = Field(default=None, max_length=20)
+    occurred_at: datetime | None = None  # пусто - сейчас
 
 
 class SnapshotRequestOut(BaseModel):

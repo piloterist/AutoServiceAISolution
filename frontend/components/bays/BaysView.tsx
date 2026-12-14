@@ -67,6 +67,33 @@ function BayTile({
   const [manualTime, setManualTime] = useState(""); // datetime-local, время цеха (Москва)
   const [manualError, setManualError] = useState<string | null>(null);
 
+  // «Это другая машина»: узел принял новую машину за прежнюю (заезд без номера продолжился).
+  const submitOtherCar = async () => {
+    setManualError(null);
+    if (manualTime && manualTime > nowLocalInput()) {
+      setManualError("Время не может быть в будущем");
+      return;
+    }
+    const text = manualPlate.trim() ? `с номером ${manualPlate.trim()}` : "без номера";
+    if (
+      !window.confirm(
+        `Закрыть заезд прежней машины и начать новый ${text}${manualTime ? "" : " (время - сейчас)"}? Кадр новой машины - текущий кадр бокса.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      const local = manualTime ? (manualTime.length === 16 ? `${manualTime}:00` : manualTime) : null;
+      await baysClient.otherCar(bay.id, manualPlate, local ? `${local}+03:00` : null);
+      setManualPlate("");
+      setManualTime("");
+      setManualOpen(false);
+      onChanged();
+    } catch (err) {
+      setManualError(err instanceof Error ? err.message : "Не удалось сохранить");
+    }
+  };
+
   const submitManual = async () => {
     setManualError(null);
     if (!manualTime) {
@@ -267,6 +294,14 @@ function BayTile({
             />
             <button type="button" className="admin-btn" onClick={submitManual}>
               Записать
+            </button>
+            <button
+              type="button"
+              className="admin-btn"
+              onClick={() => void submitOtherCar()}
+              title="Закрыть заезд прежней машины и начать новый (номер можно не вводить, время - пусто = сейчас)"
+            >
+              Это другая машина
             </button>
             {manualError && <div className="bay-error">{manualError}</div>}
           </div>

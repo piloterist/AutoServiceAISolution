@@ -85,14 +85,17 @@ def test_live_api_flow(client: TestClient, auth_headers: dict, db_session: Sessi
     assert wanted == {"camera_codes": ["cam1"]}
 
     watch = client.post(f"/api/v1/bays/{bay['id']}/live/watch", headers=auth_headers)
-    assert watch.json() == {"ready": False}
+    assert watch.json() == {"ready": False, "audio": None}
 
     up = client.post(
-        "/api/v1/bays/live/segments/cam1?duration=1.5", content=b"TSDATA", headers=auth_headers
+        "/api/v1/bays/live/segments/cam1?duration=1.5&audio=false",
+        content=b"TSDATA",
+        headers=auth_headers,
     )
     assert up.status_code == 204
     assert client.post(f"/api/v1/bays/{bay['id']}/live/watch", headers=auth_headers).json() == {
-        "ready": True
+        "ready": True,
+        "audio": False,
     }
     playlist = client.get(f"/api/v1/bays/{bay['id']}/live/index.m3u8", headers=auth_headers)
     assert playlist.status_code == 200 and "seg/0.ts" in playlist.text

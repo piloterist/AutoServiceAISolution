@@ -42,6 +42,7 @@ TRANSCODE_ARGS = [
     "-g", "25", "-sc_threshold", "0",
 ]  # fmt: skip
 _EXTINF = re.compile(r"#EXTINF:([\d.]+)")
+_AUDIO_STREAM = re.compile(r"Stream #0:\d+.*?: Audio: (\w+)")
 
 
 def locate_ffmpeg(app_dir: Path) -> str | None:
@@ -87,6 +88,9 @@ class LiveStream(threading.Thread):
         self.stop_event = threading.Event()
         self.transcode = bool(camera.get("live_transcode", False))
         self._hevc = False
+        self._in_input = True  # разбор вывода ffmpeg: пока идут описания входных потоков
+        self._audio_codec: str | None = None  # кодек звука в потоке камеры (None - звука нет)
+        self._reported = False
         self._proc: subprocess.Popen | None = None
 
     def stop(self) -> None:
@@ -121,9 +125,32 @@ class LiveStream(threading.Thread):
             return ["-an"]
         return ["-c:a", "aac", "-ar", "16000", "-ac", "1", "-b:a", "32k"]
 
+    def _scan_line(self, line: str) -> None:
+        """Из вывода ffmpeg: есть ли в потоке камеры звук (по описанию входных потоков)."""
+        if self._in_input:
+            match = _AUDIO_STREAM.search(line)
+            if match:
+                self._audio_codec = match.group(1)
+            if line.startswith("Output #0"):
+                self._in_input = False
+                if not self._reported:
+                    self._reported = True
+                    code = self.camera["id"]
+                    if not self.camera.get("live_audio", True):
+                        note = "звук выключен настройкой live_audio"
+                    elif self._audio_codec:
+                        note = f"звук есть ({self._audio_codec})"
+                    else:
+                        note = (
+                            "в потоке камеры ЗВУКА НЕТ - в настройках камеры у этого потока "
+                            "выберите тип «Видео и аудио»"
+                        )
+                    self.log(f"{code}: живое видео: {note}")
+
     def _watch_stderr(self, proc: subprocess.Popen) -> None:
         for raw in proc.stderr or ():
             line = raw.decode("utf-8", "replace")
+            self._scan_line(line)
             if "Video: hevc" in line or "Video: h265" in line:
                 self._hevc = True
                 proc.kill()  # браузер H.265 не сыграет: перезапуск с перекодированием
@@ -148,6 +175,7 @@ class LiveStream(threading.Thread):
 
     def _run_once(self, workdir: Path, first: bool) -> None:
         code = self.camera["id"]
+        self._in_input, self._audio_codec = True, None  # новый запуск ffmpeg - разбор заново
         proc = subprocess.Popen(
             self._command(workdir), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -194,7 +222,11 @@ class LiveStream(threading.Thread):
         try:
             response = client.post(
                 f"/api/v1/bays/live/segments/{code}",
-                params={"duration": f"{duration:.3f}", "discontinuity": "true" if discontinuity else "false"},
+                params={
+                    "duration": f"{duration:.3f}",
+                    "discontinuity": "true" if discontinuity else "false",
+                    "audio": "true" if self._audio_codec and self.camera.get("live_audio", True) else "false",
+                },
                 content=data,
                 headers={"Content-Type": "video/mp2t"},
                 timeout=UPLOAD_TIMEOUT,

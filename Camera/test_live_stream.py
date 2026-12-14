@@ -23,6 +23,38 @@ class ParsePlaylistTest(unittest.TestCase):
         self.assertEqual(ls.parse_playlist(""), [])
 
 
+class AudioDetectionTest(unittest.TestCase):
+    def stream(self, camera=None):
+        logs = []
+        stream = ls.LiveStream(camera or {"id": "cam1"}, "ffmpeg", lambda: None, logs.append)
+        return stream, logs
+
+    def feed(self, stream, lines):
+        for line in lines:
+            stream._scan_line(line)
+
+    def test_audio_in_the_camera_stream_is_reported(self):
+        stream, logs = self.stream()
+        self.feed(stream, [
+            "Input #0, rtsp, from 'rtsp://x':",
+            "  Stream #0:0: Video: h264 (High), yuv420p, 1280x720",
+            "  Stream #0:1: Audio: pcm_alaw, 8000 Hz, mono, s16, 64 kb/s",
+            "Output #0, hls, to 'index.m3u8':",
+        ])  # fmt: skip
+        self.assertEqual(stream._audio_codec, "pcm_alaw")
+        self.assertTrue(any("звук есть (pcm_alaw)" in m for m in logs))
+
+    def test_no_audio_is_reported_with_a_hint(self):
+        stream, logs = self.stream()
+        self.feed(stream, [
+            "  Stream #0:0: Video: h264 (High), yuv420p, 1280x720",
+            "Output #0, hls, to 'index.m3u8':",
+            "  Stream #0:0: Audio: aac, 16000 Hz, mono",  # выход, не вход - не считается
+        ])  # fmt: skip
+        self.assertIsNone(stream._audio_codec)
+        self.assertTrue(any("ЗВУКА НЕТ" in m for m in logs))
+
+
 class ManagerTest(unittest.TestCase):
     def make(self, ffmpeg="ffmpeg"):
         started, logs = [], []

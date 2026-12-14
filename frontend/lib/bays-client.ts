@@ -50,6 +50,12 @@ export const baysClient = {
       headers: jsonHeaders,
       body: JSON.stringify({ event_type: eventType, plate: plate || null, occurred_at: occurredAt }),
     }),
+  otherCar: (bayId: string, plate: string, occurredAt: string | null) =>
+    proxyFetch<BayEvent>(`/api/bays/${bayId}/other-car`, {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ plate: plate || null, occurred_at: occurredAt }),
+    }),
   history: (params: { dateFrom?: string; dateTo?: string; bayId?: string; jobId?: string }) => {
     const query = new URLSearchParams();
     if (params.dateFrom) query.set("date_from", params.dateFrom);

@@ -28,6 +28,7 @@ class Segment:
     data: bytes
     received: float
     discontinuity: bool = False
+    audio: bool | None = None  # есть ли звук в потоке (None - узел не сказал)
 
 
 class LiveRelay:
@@ -61,6 +62,7 @@ class LiveRelay:
         duration: float,
         *,
         discontinuity: bool = False,
+        audio: bool | None = None,
         now: float | None = None,
     ) -> int | None:
         """Кладёт сегмент; None, если камеру никто не смотрит (узел ещё не остановился)."""
@@ -72,7 +74,7 @@ class LiveRelay:
             seq = self._next_seq.get(camera_code, 0)
             self._next_seq[camera_code] = seq + 1
             queue = self._segments.setdefault(camera_code, deque(maxlen=KEEP_SEGMENTS))
-            queue.append(Segment(seq, duration, data, now, discontinuity))
+            queue.append(Segment(seq, duration, data, now, discontinuity, audio))
             return seq
 
     def ready(self, camera_code: str, now: float | None = None) -> bool:
@@ -81,6 +83,12 @@ class LiveRelay:
         with self._lock:
             queue = self._segments.get(camera_code)
             return bool(queue) and now - queue[-1].received <= STALE_SEGMENT_SEC
+
+    def audio(self, camera_code: str) -> bool | None:
+        """Есть ли звук в последнем присланном сегменте; None - сегментов нет или узел не сказал."""
+        with self._lock:
+            queue = self._segments.get(camera_code)
+            return queue[-1].audio if queue else None
 
     def segment(self, camera_code: str, seq: int) -> bytes | None:
         with self._lock:

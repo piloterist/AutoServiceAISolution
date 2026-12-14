@@ -5,6 +5,7 @@
 секунд спрашивает, не нужен ли кадр (`/snapshot-requests/pending`).
 """
 
+import base64
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
@@ -26,6 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import verify_api_token
+from app.api.v1.endpoints.planner import actor
 from app.db.session import get_db
 from app.models.bay import (
     BAY_KIND_GATE,
@@ -58,6 +60,7 @@ from app.schemas.bays import (
     HeartbeatIn,
     KnownPlatesResponse,
     LatestFrameIn,
+    OtherCarIn,
     PendingSnapshotRequestsResponse,
     SnapshotRequestOut,
     SnapshotResult,
@@ -441,22 +444,27 @@ def read_live_wanted() -> dict[str, list[str]]:
 
 @router.post("/live/segments/{camera_code}", status_code=status.HTTP_204_NO_CONTENT)
 async def post_live_segment(
-    camera_code: str, request: Request, duration: float, discontinuity: bool = False
+    camera_code: str,
+    request: Request,
+    duration: float,
+    discontinuity: bool = False,
+    audio: bool | None = None,
 ) -> Response:
     """Узел: очередной сегмент (MPEG-TS) живого видео камеры."""
     data = await request.body()
     if not data or len(data) > MAX_SEGMENT_BYTES or not 0.1 <= duration <= 30:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Некорректный сегмент")
-    relay.add_segment(camera_code, data, duration, discontinuity=discontinuity)
+    relay.add_segment(camera_code, data, duration, discontinuity=discontinuity, audio=audio)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/{bay_id}/live/watch")
-def post_live_watch(bay_id: uuid.UUID, db: Session = Depends(get_db)) -> dict[str, bool]:
-    """Страница с видео: «я смотрю» (раз в несколько секунд). ready - видео уже идёт."""
+def post_live_watch(bay_id: uuid.UUID, db: Session = Depends(get_db)) -> dict[str, bool | None]:
+    """Страница с видео: «я смотрю» (раз в несколько секунд). ready - видео уже идёт, audio - есть
+    ли в потоке камеры звук (False - в камере он выключен; None - неизвестно)."""
     code = _live_camera_code(db, bay_id)
     relay.watch(code)
-    return {"ready": relay.ready(code)}
+    return {"ready": relay.ready(code), "audio": relay.audio(code)}
 
 
 @router.get("/{bay_id}/live/index.m3u8")
@@ -517,6 +525,53 @@ def _fetch_work_order_live(bind, entry_event_id: uuid.UUID) -> None:
             logger.exception("bay_live_lookup_task_failed")
 
 
+def _switch_to_other_car(
+    db: Session,
+    bay_id: uuid.UUID,
+    previous: BayOccupancy | None,
+    *,
+    plate: str | None,
+    moment: datetime,
+    confidence,
+    entry_note: str,
+    exit_note: str,
+    snapshot_base64: str | None,
+    background: BackgroundTasks,
+) -> BayEventOut:
+    """Выезд прежней машины (если она числится в боксе) и въезд новой. moment - когда сменились
+    машины (если неизвестно точно - момент, когда это заметили)."""
+    if previous is not None:
+        exit_event = bay_service.record_event(
+            db,
+            bay_id,
+            event_type=EVENT_EXIT_CONFIRMED,
+            plate=previous.plate,
+            occurred_at=max(moment - timedelta(seconds=1), previous.started_at),
+            note=exit_note,
+            source="auto",
+            needs_review=True,
+        )
+        bay_planner.on_exit(db, exit_event)
+    entry_event = bay_service.record_event(
+        db,
+        bay_id,
+        event_type=EVENT_ENTRY_CONFIRMED,
+        plate=plate,
+        ocr_confidence=confidence,
+        occurred_at=moment,
+        note=entry_note,
+        snapshot_base64=snapshot_base64,
+        source="auto",
+        needs_review=True,
+        skip_rules=True,
+    )
+    bay_planner.on_entry(db, entry_event)
+    if entry_event.work_order_id is None and plate:
+        background.add_task(_fetch_work_order_live, db.get_bind(), entry_event.id)
+    db.refresh(entry_event)
+    return BayEventOut(**bay_service.event_out(entry_event))
+
+
 def _replace_stay_by_other_car(
     db: Session,
     bay_id: uuid.UUID,
@@ -526,37 +581,73 @@ def _replace_stay_by_other_car(
 ) -> BayEventOut:
     """Выезд прежней машины и въезд новой по повторному чтению номера (время - момент чтения: когда
     именно сменились машины, узел не видел)."""
-    moment = payload.occurred_at or datetime.now(UTC)
-    exit_event = bay_service.record_event(
-        db,
-        bay_id,
-        event_type=EVENT_EXIT_CONFIRMED,
-        plate=previous.plate,
-        occurred_at=moment - timedelta(seconds=1),
-        note=f"в боксе другая машина ({payload.plate}): прежняя уехала, выезд не был замечен",
-        source="auto",
-        needs_review=True,
-    )
-    bay_planner.on_exit(db, exit_event)
     note = f"{payload.note}; " if payload.note else ""
-    entry_event = bay_service.record_event(
+    return _switch_to_other_car(
         db,
         bay_id,
-        event_type=EVENT_ENTRY_CONFIRMED,
+        previous,
         plate=payload.plate,
-        ocr_confidence=payload.ocr_confidence,
-        occurred_at=moment,
-        note=f"{note}въезд найден повторным чтением номера: машина сменилась без выезда",
+        moment=payload.occurred_at or datetime.now(UTC),
+        confidence=payload.ocr_confidence,
+        entry_note=f"{note}въезд найден повторным чтением номера: машина сменилась без выезда",
+        exit_note=f"в боксе другая машина ({payload.plate}): прежняя уехала, выезд не был замечен",
         snapshot_base64=payload.snapshot_base64,
-        source="auto",
-        needs_review=True,
-        skip_rules=True,
+        background=background,
     )
-    bay_planner.on_entry(db, entry_event)
-    if entry_event.work_order_id is None:
-        background.add_task(_fetch_work_order_live, db.get_bind(), entry_event.id)
-    db.refresh(entry_event)
-    return BayEventOut(**bay_service.event_out(entry_event))
+
+
+@router.post("/{bay_id}/other-car", response_model=BayEventOut, status_code=status.HTTP_201_CREATED)
+def post_other_car(
+    bay_id: uuid.UUID,
+    payload: OtherCarIn,
+    background: BackgroundTasks,
+    who: tuple[uuid.UUID | None, str] = Depends(actor),
+    db: Session = Depends(get_db),
+) -> BayEventOut:
+    """«Это другая машина» в форме ручного ввода: узел принял новую машину за прежнюю (заезд без
+    номера продолжился) - оператор делит заезд. Кадр новой машины - последний кадр бокса."""
+    try:
+        bay = bay_service.get_bay(db, bay_id)
+    except bay_service.BayNotFound as exc:
+        raise _not_found(exc) from exc
+    now = datetime.now(UTC)
+    moment = payload.occurred_at or now
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    if moment > now + timedelta(minutes=2):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Время в будущем")
+    previous = db.scalars(
+        select(BayOccupancy)
+        .where(BayOccupancy.bay_id == bay.id, BayOccupancy.ended_at.is_(None))
+        .order_by(BayOccupancy.started_at.desc())
+        .limit(1)
+    ).first()
+    if previous is not None and moment <= previous.started_at:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Время раньше въезда прежней машины в этом боксе",
+        )
+    plate = bay_service.normalize_plate(payload.plate)
+    if plate is not None and not 6 <= len(plate) <= 9:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Номер: 6-9 знаков или оставьте пустым"
+        )
+    frame = bay_service.get_latest_frame(db, bay.id)
+    snapshot = base64.b64encode(frame.image).decode() if frame is not None else None
+    by = f" ({who[1]})"
+    return _switch_to_other_car(
+        db,
+        bay.id,
+        previous,
+        plate=plate,
+        moment=moment,
+        confidence=None if plate else 0,
+        entry_note=f"заезд другой машины создан вручную{by}: «Это другая машина»"
+        + ("" if plate else "; без номера"),
+        exit_note=f"прежняя машина уехала: оператор отметил «Это другая машина»{by}",
+        snapshot_base64=snapshot,
+        background=background,
+    )
 
 
 @router.post("/{bay_id}/events", response_model=BayEventOut, status_code=status.HTTP_201_CREATED)
@@ -631,6 +722,7 @@ def create_bay_event(
             source=payload.source,
             needs_review=payload.needs_review,
             actor_name=unquote(x_actor_name) if x_actor_name else None,
+            appearance=payload.appearance,
         )
     except bay_service.BayNotFound as exc:
         raise _not_found(exc) from exc
