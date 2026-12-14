@@ -241,10 +241,10 @@ def card_balance_today(db: Session, access: CashAccess, holder_id: uuid.UUID) ->
     return _money(totals.get(KIND_CASH_IN, Decimal(0)) - totals.get(KIND_CASH_OUT, Decimal(0)))
 
 
-def _sum(db: Session, workshop_id: uuid.UUID, kind: str, *conditions) -> Decimal:
+def _sum(db: Session, workshop_ids: set[uuid.UUID], kind: str, *conditions) -> Decimal:
     total = db.scalar(
         select(func.coalesce(func.sum(CashEntry.amount), 0)).where(
-            CashEntry.workshop_id == workshop_id, CashEntry.kind == kind, *conditions
+            CashEntry.workshop_id.in_(workshop_ids), CashEntry.kind == kind, *conditions
         )
     )
     return Decimal(total or 0)
@@ -253,7 +253,7 @@ def _sum(db: Session, workshop_id: uuid.UUID, kind: str, *conditions) -> Decimal
 def get_book(
     db: Session,
     access: CashAccess,
-    workshop_id: uuid.UUID,
+    workshop_id: uuid.UUID | None,
     date_from: date,
     date_to: date,
     scope: str = "all",
@@ -263,8 +263,13 @@ def get_book(
     cash in minus cash out before date_from), the period's entries and
     totals, and the balance at the end. `scope` narrows it to the cash entries
     (no personal cards), the personal-card ones, or - with `card_holder_id` - one
-    person's card (balances then count only those entries)."""
-    _require(access, workshop_id)
+    person's card (balances then count only those entries). Without `workshop_id` the
+    book covers every desk (department) the caller may see."""
+    if workshop_id is None:
+        workshop_ids = set(access.workshop_ids)
+    else:
+        _require(access, workshop_id)
+        workshop_ids = {workshop_id}
     if date_to < date_from:
         raise CashInvalid("Дата «по» не может быть раньше даты «с»")
     if scope not in SCOPES:
@@ -272,15 +277,15 @@ def get_book(
     scope_conditions = _scope_conditions(scope, card_holder_id)
 
     before = CashEntry.entry_date < date_from
-    opening = _sum(db, workshop_id, KIND_CASH_IN, before, *scope_conditions) - _sum(
-        db, workshop_id, KIND_CASH_OUT, before, *scope_conditions
+    opening = _sum(db, workshop_ids, KIND_CASH_IN, before, *scope_conditions) - _sum(
+        db, workshop_ids, KIND_CASH_OUT, before, *scope_conditions
     )
 
     entries = list(
         db.scalars(
             select(CashEntry)
             .where(
-                CashEntry.workshop_id == workshop_id,
+                CashEntry.workshop_id.in_(workshop_ids),
                 CashEntry.entry_date >= date_from,
                 CashEntry.entry_date <= date_to,
                 *scope_conditions,
@@ -343,13 +348,17 @@ _ENTRY_FIELDS = (
 
 
 def search_entries(
-    db: Session, access: CashAccess, workshop_id: uuid.UUID, q: str
+    db: Session, access: CashAccess, workshop_id: uuid.UUID | None, q: str
 ) -> list[CashEntry]:
     """Entries of the desk whose work-order number OR comment contains the
     typed text (one field, product ask 2026-10-26), EARLIEST first (by day,
     then by when they were entered) - the page jumps to the first and the
-    arrows walk through the rest."""
-    _require(access, workshop_id)
+    arrows walk through the rest. Without `workshop_id` - over every desk the caller may see."""
+    if workshop_id is None:
+        workshop_ids = set(access.workshop_ids)
+    else:
+        _require(access, workshop_id)
+        workshop_ids = {workshop_id}
     text = q.strip()
     if not text:
         return []
@@ -357,7 +366,7 @@ def search_entries(
         db.scalars(
             select(CashEntry)
             .where(
-                CashEntry.workshop_id == workshop_id,
+                CashEntry.workshop_id.in_(workshop_ids),
                 or_(
                     CashEntry.work_order_number.ilike(f"%{text}%"),
                     CashEntry.comment.ilike(f"%{text}%"),

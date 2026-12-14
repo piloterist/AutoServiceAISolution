@@ -77,8 +77,8 @@ def export_rows(
         raise CashInvalid("Слишком длинный период для выгрузки")
 
     before = CashEntry.entry_date < date_from
-    balance = cash_service._sum(db, workshop_id, KIND_CASH_IN, before) - cash_service._sum(
-        db, workshop_id, KIND_CASH_OUT, before
+    balance = cash_service._sum(db, {workshop_id}, KIND_CASH_IN, before) - cash_service._sum(
+        db, {workshop_id}, KIND_CASH_OUT, before
     )
 
     by_day: dict[date, list[CashEntry]] = {}

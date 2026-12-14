@@ -70,17 +70,18 @@ def context(
 
 @router.get("/book", response_model=CashBookResponse)
 def book(
-    workshop_id: uuid.UUID,
     date_from: date,
     date_to: date | None = None,
     scope: str = "all",
     card_holder_id: uuid.UUID | None = None,
+    workshop_id: uuid.UUID | None = None,
     who: tuple[uuid.UUID | None, str] = Depends(actor),
     db: Session = Depends(get_db),
 ) -> CashBookResponse:
     """Opening/closing cash balance, totals and entries of one cash desk for
     [date_from, date_to] (a single day when date_to is omitted). `scope`: all /
-    cash / personal; `card_holder_id`: one person's personal card."""
+    cash / personal; `card_holder_id`: one person's personal card. Without `workshop_id` -
+    every desk (department) the caller may see."""
     access = cash_service.get_access(db, who[0])
     try:
         return CashBookResponse.model_validate(
@@ -121,7 +122,7 @@ def export_excel(
 
 @router.get("/search", response_model=list[CashSearchHit])
 def search(
-    workshop_id: uuid.UUID,
+    workshop_id: uuid.UUID | None = None,
     q: str = Query(default=""),
     who: tuple[uuid.UUID | None, str] = Depends(actor),
     db: Session = Depends(get_db),

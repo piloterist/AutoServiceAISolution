@@ -26,25 +26,26 @@ async function proxyFetch<T>(input: RequestInfo, init?: RequestInit): Promise<T>
 const jsonHeaders = { "Content-Type": "application/json" };
 
 export function getCashBookClient(params: {
-  workshopId: string;
+  workshopId: string | null;
   dateFrom: string;
   dateTo: string;
   scope?: CashScope;
   cardHolderId?: string;
 }): Promise<CashBook> {
   const query = new URLSearchParams({
-    workshop_id: params.workshopId,
     date_from: params.dateFrom,
     date_to: params.dateTo,
   });
+  if (params.workshopId) query.set("workshop_id", params.workshopId);
   if (params.scope && params.scope !== "all") query.set("scope", params.scope);
   if (params.cardHolderId) query.set("card_holder_id", params.cardHolderId);
   return proxyFetch<CashBook>(`/api/cash/book?${query}`);
 }
 
 /** Entries of the desk by work-order number, earliest first. */
-export function searchCashEntriesClient(workshopId: string, q: string): Promise<CashSearchHit[]> {
-  const query = new URLSearchParams({ workshop_id: workshopId, q });
+export function searchCashEntriesClient(workshopId: string | null, q: string): Promise<CashSearchHit[]> {
+  const query = new URLSearchParams({ q });
+  if (workshopId) query.set("workshop_id", workshopId);
   return proxyFetch<CashSearchHit[]>(`/api/cash/search?${query}`);
 }
 

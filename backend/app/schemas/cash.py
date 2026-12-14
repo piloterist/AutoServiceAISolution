@@ -71,7 +71,8 @@ class CashTotals(BaseModel):
 
 
 class CashBookResponse(BaseModel):
-    workshop_id: uuid.UUID
+    # None - the book of every desk the caller may see (all departments).
+    workshop_id: uuid.UUID | None
     date_from: date
     date_to: date
     # Cash in the drawer at the start of date_from / the end of date_to:

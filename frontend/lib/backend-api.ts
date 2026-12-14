@@ -2202,7 +2202,8 @@ export type CashEntry = {
 };
 
 export type CashBook = {
-  workshop_id: string;
+  // null - the book of every desk (department) the user may see.
+  workshop_id: string | null;
   date_from: string;
   date_to: string;
   opening: string;
@@ -2249,7 +2250,7 @@ export function getCashContext(actor: CashActor): Promise<CashContext> {
 
 export function getCashBook(
   params: {
-    workshopId: string;
+    workshopId?: string;
     dateFrom: string;
     dateTo: string;
     scope?: CashScope;
@@ -2260,7 +2261,7 @@ export function getCashBook(
   return backendGet<CashBook>(
     "/api/v1/cash/book",
     {
-      workshop_id: params.workshopId,
+      ...(params.workshopId ? { workshop_id: params.workshopId } : {}),
       date_from: params.dateFrom,
       date_to: params.dateTo,
       ...(params.scope ? { scope: params.scope } : {}),
@@ -2295,13 +2296,13 @@ export async function getCashExcel(
 }
 
 export function searchCashEntries(
-  workshopId: string,
+  workshopId: string | null,
   q: string,
   actor: CashActor,
 ): Promise<CashSearchHit[]> {
   return backendGet<CashSearchHit[]>(
     "/api/v1/cash/search",
-    { workshop_id: workshopId, q },
+    { ...(workshopId ? { workshop_id: workshopId } : {}), q },
     actorHeaders(actor),
   );
 }

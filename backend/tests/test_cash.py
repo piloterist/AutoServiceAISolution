@@ -1167,3 +1167,49 @@ def test_context_lists_the_master_employees_and_the_linked_one(
     ]
     assert context["current_employee_id"] == cards["ivanov"].id
     assert cash_service.get_context(db_session, world["cashier"].id)["current_employee_id"] is None
+
+
+def test_book_and_search_without_a_desk_cover_every_visible_desk(
+    db_session: Session, world: dict
+) -> None:
+    db_session.add(RoleTabVisibility(role="Админ", visible_tabs=["/cash"], all_departments=True))
+    admin = _user(db_session, role="Админ")
+    db_session.commit()
+    _add(db_session, world, KIND_CASH_IN, "100", DAY - timedelta(days=1), work_order_number="ПС1")
+    _add(db_session, world, KIND_CASH_IN, "10", workshop="body", work_order_number="ПС1")
+    db_session.add(
+        CashEntry(
+            workshop_id=world["mech"].id,
+            entry_date=DAY,
+            kind=KIND_CASH_IN,
+            amount=Decimal("20"),
+            work_order_number="ПС1",
+            created_by_name="x",
+        )
+    )
+    db_session.add(
+        CashEntry(
+            workshop_id=world["other"].id,
+            entry_date=DAY,
+            kind=KIND_CASH_OUT,
+            amount=Decimal("5"),
+            created_by_name="x",
+        )
+    )
+    db_session.commit()
+    access = _access(db_session, admin)
+
+    book = cash_service.get_book(db_session, access, None, DAY, DAY)
+
+    assert book["workshop_id"] is None
+    assert book["opening"] == Decimal("100")
+    assert book["totals"]["cash_in"] == Decimal("30")
+    assert book["totals"]["cash_out"] == Decimal("5")
+    assert book["closing"] == Decimal("125")
+    assert len(book["entries"]) == 3
+    assert len(cash_service.search_entries(db_session, access, None, "ПС1")) == 3
+
+    # A cashier sees only their own desk, even without naming it.
+    own = cash_service.get_book(db_session, _access(db_session, world["cashier"]), None, DAY, DAY)
+    assert own["totals"]["cash_in"] == Decimal("10")
+    assert own["totals"]["cash_out"] == Decimal("0")

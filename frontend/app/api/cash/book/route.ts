@@ -14,15 +14,16 @@ export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const workshopId = params.get("workshop_id");
   const dateFrom = params.get("date_from");
-  if (!workshopId || !dateFrom) {
-    return NextResponse.json({ error: "workshop_id and date_from are required" }, { status: 400 });
+  // No workshop_id = every desk (department) the user may see.
+  if (!dateFrom) {
+    return NextResponse.json({ error: "date_from is required" }, { status: 400 });
   }
 
   try {
     return NextResponse.json(
       await getCashBook(
         {
-          workshopId,
+          workshopId: workshopId ?? undefined,
           dateFrom,
           dateTo: params.get("date_to") ?? dateFrom,
           scope: (params.get("scope") as CashScope | null) ?? undefined,

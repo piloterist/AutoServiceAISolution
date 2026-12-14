@@ -62,6 +62,14 @@ export function CashView({ context }: { context: CashContext }) {
   const [hitIndex, setHitIndex] = useState(0);
   const [searchNote, setSearchNote] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  // After "Найти" only the entries that match stay in the book (and the column totals count
+  // only them); "Сбросить" brings everything back.
+  const [searchActive, setSearchActive] = useState(false);
+  // "Показать" shows the whole book of the "Касса" field - every department the user may see,
+  // not just the department/workshop picked above. Picking a department or workshop tab goes
+  // back to that single desk.
+  const [allDesks, setAllDesks] = useState(false);
+  const bookWorkshopId = allDesks ? null : workshopId;
   const foundId = hits.length > 0 ? hits[hitIndex]?.id : null;
   const foundIds = useMemo(() => new Set(hits.map((hit) => hit.id)), [hits]);
 
@@ -73,13 +81,19 @@ export function CashView({ context }: { context: CashContext }) {
   }, [context.workshops]);
   const workshopTypes = context.workshops.filter((w) => w.department_id === workshop?.department_id);
 
+  const workshopLabels = useMemo(
+    () =>
+      new Map(context.workshops.map((w) => [w.id, `${w.department_name} — ${w.workshop_type}`])),
+    [context.workshops],
+  );
+
   const load = useCallback(async () => {
-    if (!workshopId) return;
+    if (!allDesks && !workshopId) return;
     setLoading(true);
     setError(null);
     try {
       const result = await getCashBookClient({
-        workshopId,
+        workshopId: bookWorkshopId,
         dateFrom: from,
         dateTo: to,
         scope,
@@ -93,7 +107,7 @@ export function CashView({ context }: { context: CashContext }) {
     } finally {
       setLoading(false);
     }
-  }, [workshopId, from, to, scope, cardHolderId]);
+  }, [allDesks, workshopId, bookWorkshopId, from, to, scope, cardHolderId]);
 
   useEffect(() => {
     void load();
@@ -116,12 +130,13 @@ export function CashView({ context }: { context: CashContext }) {
 
   const runSearch = async () => {
     const text = searchText.trim();
-    if (!workshopId || !text) return;
+    if (!text || (!allDesks && !workshopId)) return;
     setSearching(true);
     setSearchNote(null);
     try {
-      const found = await searchCashEntriesClient(workshopId, text);
+      const found = await searchCashEntriesClient(bookWorkshopId, text);
       setHits(found);
+      setSearchActive(true);
       if (found.length === 0) setSearchNote("Не найдено");
       else {
         // Start from the first hit inside the chosen period (else from the first one overall).
@@ -130,6 +145,7 @@ export function CashView({ context }: { context: CashContext }) {
       }
     } catch (err) {
       setHits([]);
+      setSearchActive(false);
       setSearchNote(err instanceof Error ? err.message : "Не удалось выполнить поиск");
     } finally {
       setSearching(false);
@@ -140,6 +156,7 @@ export function CashView({ context }: { context: CashContext }) {
   const resetSearch = () => {
     setSearchText("");
     setHits([]);
+    setSearchActive(false);
     setHitIndex(0);
     setSearchNote(null);
     selectDay(today);
@@ -173,6 +190,15 @@ export function CashView({ context }: { context: CashContext }) {
     setFrom(draftFrom);
     setTo(draftTo);
   };
+  const showAllDesks = () => {
+    if (!allDesks) {
+      setHits([]);
+      setSearchActive(false);
+      setSearchNote(null);
+      setAllDesks(true);
+    }
+    applyPeriod();
+  };
   const periodChanged = draftFrom !== from || draftTo !== to;
   const resetFilters = () => {
     selectDay(today);
@@ -186,7 +212,9 @@ export function CashView({ context }: { context: CashContext }) {
     // department has one - what the user is most likely after.
     const same = candidates.find((w) => w.workshop_type === workshop?.workshop_type);
     setWorkshopId((same ?? candidates[0])?.id ?? null);
+    setAllDesks(false);
     setHits([]);
+    setSearchActive(false);
     setSearchNote(null);
   };
 
@@ -198,9 +226,16 @@ export function CashView({ context }: { context: CashContext }) {
   const singleDay = from === to;
   const period = singleDay ? formatDay(from) : `${formatDay(from)} — ${formatDay(to)}`;
 
-  const entriesOf = (kind: CashKind) => book?.entries.filter((e) => e.kind === kind) ?? [];
-  const totalOf = (kind: CashKind) =>
-    book ? book.totals[kind] : "0";
+  const entriesOf = (kind: CashKind) =>
+    book?.entries.filter((e) => e.kind === kind && (!searchActive || foundIds.has(e.id))) ?? [];
+  // The column total: the server's figure, or - while a search narrows the list - the sum of
+  // what is left.
+  const totalOf = (kind: CashKind) => {
+    if (!book) return "0";
+    if (!searchActive) return book.totals[kind];
+    const cents = entriesOf(kind).reduce((sum, e) => sum + Math.round(Number(e.amount) * 100), 0);
+    return (cents / 100).toFixed(2);
+  };
 
   return (
     <div className="cash-layout">
@@ -233,7 +268,9 @@ export function CashView({ context }: { context: CashContext }) {
               className={w.id === workshopId ? "admin-tab admin-tab--on" : "admin-tab"}
               onClick={() => {
                 setWorkshopId(w.id);
+                setAllDesks(false);
                 setHits([]);
+                setSearchActive(false);
                 setSearchNote(null);
               }}
             >
@@ -297,8 +334,9 @@ export function CashView({ context }: { context: CashContext }) {
           <button
             type="button"
             className="admin-btn admin-btn-primary cash-period-apply"
-            onClick={applyPeriod}
-            disabled={!periodChanged}
+            onClick={showAllDesks}
+            disabled={!periodChanged && allDesks}
+            title="Показать книгу по полю «Касса» - по всем подразделениям"
           >
             Показать
           </button>
@@ -334,7 +372,7 @@ export function CashView({ context }: { context: CashContext }) {
       <div className="card cash-book">
         <div className="cash-book-title">
           <h2 className="chart-title">
-            {workshop ? `${workshop.department_name} — ${workshop.workshop_type}` : "Касса"}
+            {allDesks ? "Все подразделения" : workshop ? `${workshop.department_name} — ${workshop.workshop_type}` : "Касса"}
           </h2>
           <span className="cash-book-period">{period}</span>
           {loading && <span className="cash-book-loading">Загрузка…</span>}
@@ -456,6 +494,9 @@ export function CashView({ context }: { context: CashContext }) {
                           <span className="cash-entry-main">
                             <span className="cash-entry-head">
                               {!singleDay && <span className="cash-entry-date">{formatDay(entry.entry_date)}</span>}
+                              {allDesks && (
+                                <span className="cash-entry-date">{workshopLabels.get(entry.workshop_id) ?? ""}</span>
+                              )}
                               <span className="cash-entry-wo">{entry.work_order_number ?? ""}</span>
                               {entry.personal_card && (
                                 <span className="cash-entry-card" title="Личная карта">
@@ -489,7 +530,7 @@ export function CashView({ context }: { context: CashContext }) {
       {dialog && workshopId && (
         <CashEntryDialog
           key={dialog.entry?.id ?? `new-${dialog.kind}`}
-          workshopId={workshopId}
+          workshopId={dialog.entry?.workshop_id ?? workshopId}
           entry={dialog.entry}
           initialKind={dialog.kind}
           initialDate={newEntryDate}

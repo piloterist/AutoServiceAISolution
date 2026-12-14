@@ -9,8 +9,8 @@ export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
 
+  // No workshop_id = every desk (department) the user may see.
   const workshopId = request.nextUrl.searchParams.get("workshop_id");
-  if (!workshopId) return NextResponse.json({ error: "workshop_id is required" }, { status: 400 });
 
   try {
     return NextResponse.json(
