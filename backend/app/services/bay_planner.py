@@ -58,6 +58,8 @@ from app.services.bay_service import (
     SAME_PLATELESS_NOTE,
     SHOP_TZ,
     _confident,
+    _is_confident_read,
+    clearly_different,
     known_plates,
     normalize_plate,
     plate_from_description,
@@ -1365,6 +1367,32 @@ def cancel_exit(db: Session, occupancy_id: uuid.UUID, *, who: str) -> tuple[BayO
 
 class NoOpenStay(Exception):
     pass
+
+
+def other_car_behind_found_plate(db: Session, bay_id: uuid.UUID, plate: str) -> BayOccupancy | None:
+    """Повторное чтение номера нашло ПОЛНОСТЬЮ другой номер, а прежний у открытого заезда был
+    прочитан уверенно: в боксе уже другая машина (прежняя уехала, новую узел принял за ту же:
+    2026-12-14, Бокс 1, Nissan -> BMW). Возвращает заезд прежней машины; None - это та же машина
+    (уточнение номера) или номер подтвердил человек."""
+    new_plate = normalize_plate(plate)
+    if new_plate is None:
+        return None
+    interval = db.scalars(
+        select(BayOccupancy)
+        .where(BayOccupancy.bay_id == bay_id, BayOccupancy.ended_at.is_(None))
+        .order_by(BayOccupancy.started_at.desc())
+        .limit(1)
+    ).first()
+    if interval is None or not interval.plate or interval.review_status == REVIEW_CONFIRMED:
+        return None
+    entry = db.get(BayEvent, interval.entry_event_id)
+    if (
+        entry is None
+        or not _is_confident_read(entry)
+        or not clearly_different(interval.plate, new_plate)
+    ):
+        return None
+    return interval
 
 
 def apply_found_plate(

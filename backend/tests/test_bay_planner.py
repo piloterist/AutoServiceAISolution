@@ -1971,6 +1971,73 @@ def test_plate_found_by_a_retry_gives_the_plateless_stay_its_plate_and_work_orde
     assert again.status_code == 201
 
 
+def _entry_read(client, headers, bay, plate, at, percent=80, frames=49):
+    body = {
+        "event_type": "entry_confirmed",
+        "plate": plate,
+        "ocr_confidence": 0.8,
+        "occurred_at": at.isoformat(),
+        "note": f"прочитано: {plate} (первые 6 символов: {percent}%, кадров: {frames})",
+    }
+    response = client.post(f"/api/v1/bays/{bay}/events", json=body, headers=headers)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_plate_found_with_a_completely_different_plate_means_another_car_in_the_bay(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """2026-12-14, Бокс 1: Nissan Е774ТО799 уехал, встала BMW; узел принял её за ту же машину, и
+    повторное чтение номера подменило номер. Это другая машина: выезд + новый заезд."""
+    _entry_read(client, auth_headers, bay_id, "Е774ТО799", moment(10, 27))
+    found = client.post(
+        f"/api/v1/bays/{bay_id}/events",
+        json={
+            "event_type": "plate_found",
+            "plate": "С363ВВ77",
+            "ocr_confidence": 0.61,
+            "occurred_at": moment(10, 48).isoformat(),
+            "note": "прочитано: С363ВВ77 (первые 6 символов: 61%, кадров: 27)",
+        },
+        headers=auth_headers,
+    )
+    assert found.status_code == 201, found.text
+    assert found.json()["plate"] == "С363ВВ77"
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert [s.plate for s in stays] == ["Е774ТО799", "С363ВВ77"]
+    assert stays[0].ended_at is not None and stays[0].exit_event_id is not None
+    assert stays[1].ended_at is None and stays[1].review_status == "needs_review"
+    assert stays[0].ended_at <= stays[1].started_at
+
+
+def test_plate_found_with_a_similar_plate_still_just_corrects_the_stay(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    _entry_read(client, auth_headers, bay_id, "Е774ТО799", moment(10, 27))
+    client.post(
+        f"/api/v1/bays/{bay_id}/events",
+        json={"event_type": "plate_found", "plate": "Е774ТО07", "ocr_confidence": 0.7},
+        headers=auth_headers,
+    )
+    db_session.expire_all()
+    assert len(db_session.scalars(select(BayOccupancy)).all()) == 1  # тот же номер, другой регион
+
+
+def test_plate_found_does_not_replace_a_stay_whose_plate_was_read_unreliably(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    _entry_read(client, auth_headers, bay_id, "Е774ТО799", moment(10, 27), percent=55, frames=9)
+    client.post(
+        f"/api/v1/bays/{bay_id}/events",
+        json={"event_type": "plate_found", "plate": "С363ВВ77", "ocr_confidence": 0.7},
+        headers=auth_headers,
+    )
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy)).all()
+    assert len(stays) == 1 and stays[0].plate == "С363ВВ77"  # прежнее чтение слабое: исправляем
+
+
 def test_plate_found_without_an_open_stay_is_ignored_not_an_error(
     client, auth_headers, bay_id, workshop, statuses, db_session
 ) -> None:

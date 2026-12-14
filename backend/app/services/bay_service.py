@@ -696,7 +696,7 @@ def _is_other_known_car(db: Session, event: BayEvent, last_exit: BayEvent) -> bo
     # Номера сильно отличаются (совпало не больше половины из 6 знаков - не просто опечатка OCR) и
     # прочитан стабильно, пусть и не на 80%: тоже другая машина (2026-12-12, Бокс 2: С057АМ797
     # уехала, через 83 с заехала С056ЕР55 с чтением 87% - выезд первой ошибочно отменился).
-    return _clearly_different(event.plate, prior_plate) and _is_confident_read(
+    return clearly_different(event.plate, prior_plate) and _is_confident_read(
         event, DIFFERENT_CAR_MIN_PERCENT
     )
 
@@ -704,7 +704,7 @@ def _is_other_known_car(db: Session, event: BayEvent, last_exit: BayEvent) -> bo
 DIFFERENT_CAR_MIN_PERCENT = 70
 
 
-def _clearly_different(first: str | None, second: str | None) -> bool:
+def clearly_different(first: str | None, second: str | None) -> bool:
     if not first or not second or len(first) < 6 or len(second) < 6:
         return False
     return sum(x == y for x, y in zip(first[:6], second[:6], strict=True)) <= 3
@@ -729,7 +729,10 @@ def record_event(
     source: str = "auto",
     needs_review: bool = False,
     actor_name: str | None = None,
+    skip_rules: bool = False,
 ) -> BayEvent:
+    """skip_rules: автоматический въезд не проверяется на «шум»/возврат прежней машины (его создал
+    сам сервер: в боксе другая машина)."""
     if event_type not in EVENT_TYPES:
         raise InvalidEvent(f"Unknown event_type: {event_type}")
     bay = get_bay(db, bay_id)
@@ -774,7 +777,7 @@ def record_event(
     if event_type == EVENT_ENTRY_CONFIRMED:
         event.work_order_id = _work_order_id_for_plate(db, event.plate)
         # Только автоматические события: ручной ввод оператора всегда считается.
-        if source == "auto":
+        if source == "auto" and not skip_rules:
             open_now = db.scalars(
                 select(BayOccupancy)
                 .where(BayOccupancy.bay_id == bay.id, BayOccupancy.ended_at.is_(None))

@@ -6,7 +6,7 @@
 """
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from urllib.parse import unquote
 
@@ -517,6 +517,48 @@ def _fetch_work_order_live(bind, entry_event_id: uuid.UUID) -> None:
             logger.exception("bay_live_lookup_task_failed")
 
 
+def _replace_stay_by_other_car(
+    db: Session,
+    bay_id: uuid.UUID,
+    previous: BayOccupancy,
+    payload: BayEventCreate,
+    background: BackgroundTasks,
+) -> BayEventOut:
+    """Выезд прежней машины и въезд новой по повторному чтению номера (время - момент чтения: когда
+    именно сменились машины, узел не видел)."""
+    moment = payload.occurred_at or datetime.now(UTC)
+    exit_event = bay_service.record_event(
+        db,
+        bay_id,
+        event_type=EVENT_EXIT_CONFIRMED,
+        plate=previous.plate,
+        occurred_at=moment - timedelta(seconds=1),
+        note=f"в боксе другая машина ({payload.plate}): прежняя уехала, выезд не был замечен",
+        source="auto",
+        needs_review=True,
+    )
+    bay_planner.on_exit(db, exit_event)
+    note = f"{payload.note}; " if payload.note else ""
+    entry_event = bay_service.record_event(
+        db,
+        bay_id,
+        event_type=EVENT_ENTRY_CONFIRMED,
+        plate=payload.plate,
+        ocr_confidence=payload.ocr_confidence,
+        occurred_at=moment,
+        note=f"{note}въезд найден повторным чтением номера: машина сменилась без выезда",
+        snapshot_base64=payload.snapshot_base64,
+        source="auto",
+        needs_review=True,
+        skip_rules=True,
+    )
+    bay_planner.on_entry(db, entry_event)
+    if entry_event.work_order_id is None:
+        background.add_task(_fetch_work_order_live, db.get_bind(), entry_event.id)
+    db.refresh(entry_event)
+    return BayEventOut(**bay_service.event_out(entry_event))
+
+
 @router.post("/{bay_id}/events", response_model=BayEventOut, status_code=status.HTTP_201_CREATED)
 def create_bay_event(
     bay_id: uuid.UUID,
@@ -546,6 +588,11 @@ def create_bay_event(
         return BayEventOut(**bay_service.event_out(event))
     if payload.event_type == EVENT_PLATE_FOUND:
         # Узел повторно прочитал номер стоящей машины: не событие, а правка текущего заезда.
+        # Но если номер ПОЛНОСТЬЮ другой, а прежний прочитан уверенно, в боксе уже другая машина:
+        # прежний заезд закрывается, а для этой открывается новый.
+        previous = bay_planner.other_car_behind_found_plate(db, bay_id, payload.plate or "")
+        if previous is not None:
+            return _replace_stay_by_other_car(db, bay_id, previous, payload, background)
         try:
             entry = bay_planner.apply_found_plate(
                 db,
