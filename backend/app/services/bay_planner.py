@@ -875,6 +875,24 @@ def correct_plate(
             _drop_false_order(db, job, old_wo_id)  # подтянулось из чужого заказ-наряда
         _log(db, job, before, actor=who)
 
+    # К заезду привязан заказ-наряд ДРУГОЙ машины (не по прежнему номеру, а, например, перенесён из
+    # соседнего заезда), а по исправленному номеру заказ-наряд в базе есть - берём его
+    # (2026-12-14, Бокс 1: заезд BMW остался на заказ-наряде Nissan).
+    if new_prefix and entry.work_order_id is not None:
+        linked_prefix = _wo_plate_prefix(db, entry.work_order_id)
+        if linked_prefix is not None and linked_prefix != new_prefix:
+            for known in known_plates(db):
+                if plate_prefix(known["plate"]) == new_prefix:
+                    wrong_id = entry.work_order_id
+                    entry.work_order_id = known["work_order_id"]
+                    if job is not None and job.work_order_id == wrong_id:
+                        before = _snapshot(job)
+                        _drop_false_order(db, job, wrong_id)
+                        # описание машины и клиент в записи тоже чужие: заполнятся из нового ЗН
+                        job.car_description = job.vin = job.client_name = None
+                        _log(db, job, before, actor=who)
+                    break
+
     # По новому номеру - заказ-наряд заново.
     if new_prefix and entry.work_order_id is None:
         for known in known_plates(db):

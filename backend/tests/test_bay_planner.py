@@ -2038,6 +2038,32 @@ def test_plate_found_does_not_replace_a_stay_whose_plate_was_read_unreliably(
     assert len(stays) == 1 and stays[0].plate == "С363ВВ77"  # прежнее чтение слабое: исправляем
 
 
+def test_correcting_a_plate_replaces_the_work_order_of_another_car_by_the_new_plates_own(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """2026-12-14, Бокс 1: у заезда BMW остался заказ-наряд Nissan; исправили номер на верный - а
+    заказ-наряд BMW в базе есть и должен привязаться."""
+    nissan = _order(db_session, "ПС-NISSAN", "NISSAN X-TRAIL № е774то799 VIN N")
+    bmw = _order(db_session, "ПС-BMW", "BMW X1 № С363ОВ777 VIN B")
+    entry = _entry_read(client, auth_headers, bay_id, "С363ВВ77", moment(10, 48))
+    stay = db_session.scalars(select(BayOccupancy)).one()
+    event = db_session.get(BayEvent, stay.entry_event_id)
+    event.work_order_id = nissan.id  # попал из соседнего заезда
+    job = db_session.get(WorkshopJob, stay.workshop_job_id)
+    job.work_order_id = nissan.id
+    job.car_description = nissan.vehicle_description
+    job.client_name = nissan.customer_name
+    db_session.commit()
+    response = client.patch(
+        f"/api/v1/bays/stays/{stay.id}/plate", json={"plate": "С363ОВ777"}, headers=auth_headers
+    )
+    assert response.status_code == 200, response.text
+    db_session.expire_all()
+    assert db_session.get(BayEvent, entry["id"]).work_order_id == bmw.id
+    job = db_session.get(WorkshopJob, stay.workshop_job_id)
+    assert job.work_order_id == bmw.id and "BMW" in (job.car_description or "")
+
+
 def test_plate_found_without_an_open_stay_is_ignored_not_an_error(
     client, auth_headers, bay_id, workshop, statuses, db_session
 ) -> None:
