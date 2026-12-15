@@ -616,3 +616,73 @@ def test_delete_body_car(client, auth_headers, body_workshop) -> None:
         client.get(f"{PLANNER_URL}/workshops/{body_workshop.id}/cars", headers=auth_headers).json()
         == []
     )
+
+
+def test_day_master_can_be_set_changed_and_cleared(
+    client, auth_headers, mechanical_workshop, db_session: Session
+) -> None:
+    first = Employee(
+        full_name="Ледяев Дмитрий",
+        specialty="Мастер приёмщик",
+        workshop_id=mechanical_workshop.id,
+    )
+    second = Employee(
+        full_name="Рагозин Андрей",
+        specialty="Мастер приемщик",
+        workshop_id=mechanical_workshop.id,
+    )
+    db_session.add_all([first, second])
+    db_session.commit()
+    url = f"{PLANNER_URL}/workshops/{mechanical_workshop.id}/day-masters"
+    headers = {**auth_headers, **_actor_header("Тест Тестов")}
+
+    saved = client.put(
+        url, headers=headers, json={"day": "2026-12-15", "employee_id": str(first.id)}
+    )
+    assert saved.status_code == 200
+    changed = client.put(
+        url, headers=headers, json={"day": "2026-12-15", "employee_id": str(second.id)}
+    )
+    assert changed.json()["employee_id"] == str(second.id)
+
+    params = {"date_from": "2026-12-14", "date_to": "2026-12-16"}
+    listed = client.get(url, params=params, headers=auth_headers).json()
+    assert listed == [{"day": "2026-12-15", "employee_id": str(second.id)}]
+
+    client.put(url, headers=headers, json={"day": "2026-12-15", "employee_id": None})
+    assert client.get(url, params=params, headers=auth_headers).json() == []
+
+
+def test_day_master_must_be_a_master_receiver(
+    client, auth_headers, mechanical_workshop, db_session: Session
+) -> None:
+    mechanic = Employee(
+        full_name="Иванов Иван", specialty="Механик", workshop_id=mechanical_workshop.id
+    )
+    db_session.add(mechanic)
+    db_session.commit()
+
+    response = client.put(
+        f"{PLANNER_URL}/workshops/{mechanical_workshop.id}/day-masters",
+        headers=auth_headers,
+        json={"day": "2026-12-15", "employee_id": str(mechanic.id)},
+    )
+
+    assert response.status_code == 422
+
+
+def test_day_master_must_belong_to_the_workshop(
+    client, auth_headers, mechanical_workshop, body_workshop, db_session: Session
+) -> None:
+    foreign = Employee(
+        full_name="Чемоданов Виктор", specialty="Мастер приёмщик", workshop_id=body_workshop.id
+    )
+    db_session.add(foreign)
+    db_session.commit()
+
+    response = client.put(
+        f"{PLANNER_URL}/workshops/{mechanical_workshop.id}/day-masters",
+        headers=auth_headers,
+        json={"day": "2026-12-15", "employee_id": str(foreign.id)},
+    )
+    assert response.status_code == 422

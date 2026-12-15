@@ -8,6 +8,7 @@
 import type {
   BodyCar,
   BodyCarWrite,
+  DayMaster,
   PlannerWorkOrder,
   WorkshopJob,
   WorkshopJobWrite,
@@ -62,6 +63,20 @@ export const workshopJobsApi = {
       body: JSON.stringify(payload),
     }),
   remove: (id: string) => proxyFetch<void>(`/api/planner/jobs/${id}`, { method: "DELETE" }),
+};
+
+export const dayMastersApi = {
+  list: (workshopId: string, dateFrom: string, dateTo: string) =>
+    proxyFetch<DayMaster[]>(
+      `/api/planner/workshops/${workshopId}/day-masters?date_from=${dateFrom}&date_to=${dateTo}&_=${Date.now()}`,
+      { cache: "no-store" },
+    ),
+  set: (workshopId: string, payload: DayMaster) =>
+    proxyFetch<DayMaster>(`/api/planner/workshops/${workshopId}/day-masters`, {
+      method: "PUT",
+      headers: jsonHeaders,
+      body: JSON.stringify(payload),
+    }),
 };
 
 export const bodyCarsApi = {

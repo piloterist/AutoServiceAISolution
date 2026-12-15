@@ -6,7 +6,7 @@ import { RefreshBadge, useAutoRefresh } from "./useAutoRefresh";
 
 import { DateInput } from "@/components/DateInput";
 import type { Employee, SlesarkaStatus, Workshop, WorkshopJob, WorkshopJobWrite } from "@/lib/backend-api";
-import { workshopJobsApi } from "@/lib/planner-client";
+import { dayMastersApi, workshopJobsApi } from "@/lib/planner-client";
 import {
   addDaysIso,
   formatLongDay,
@@ -276,11 +276,55 @@ function MechanicalViewInner({
   // entry from `slots`, which exists only to carry its label.
   const creationSlots = useMemo(() => slots.slice(0, -1), [slots]);
 
+  // Мастер-приёмщик дня (поле в заголовке дня): сотрудники с ролью «Мастер приёмщик» этого цеха.
+  const [dayMasters, setDayMasters] = useState<Record<string, string>>({});
+  const [dayMasterError, setDayMasterError] = useState<string | null>(null);
+  const masterReceivers = useMemo(
+    () =>
+      employees
+        .filter(
+          (e) =>
+            e.workshop_id === workshop.id &&
+            e.specialty.trim().toLowerCase().replace(/ё/g, "е") === "мастер приемщик",
+        )
+        .sort((a, b) => a.full_name.localeCompare(b.full_name, "ru")),
+    [employees, workshop.id],
+  );
+  const loadDayMasters = () =>
+    dayMastersApi
+      .list(workshop.id, days[0], days[days.length - 1])
+      .then((rows) => {
+        const next: Record<string, string> = {};
+        for (const row of rows) if (row.employee_id) next[row.day] = row.employee_id;
+        setDayMasters((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      })
+      .catch(() => undefined);
+  const changeDayMaster = (day: string, employeeId: string) => {
+    const previous = dayMasters[day];
+    setDayMasterError(null);
+    setDayMasters((prev) => {
+      const next = { ...prev };
+      if (employeeId) next[day] = employeeId;
+      else delete next[day];
+      return next;
+    });
+    dayMastersApi.set(workshop.id, { day, employee_id: employeeId || null }).catch((err) => {
+      setDayMasters((prev) => {
+        const next = { ...prev };
+        if (previous) next[day] = previous;
+        else delete next[day];
+        return next;
+      });
+      setDayMasterError(err instanceof Error ? err.message : "Не удалось сохранить мастера-приёмщика");
+    });
+  };
+
   const reload = () => {
     workshopJobsApi
       .list(workshop.id, days[0], days[days.length - 1])
       .then(setJobs)
       .catch(() => setJobs([]));
+    void loadDayMasters();
   };
 
   useEffect(reload, [workshop.id, days[0], days[days.length - 1]]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -291,9 +335,12 @@ function MechanicalViewInner({
     intervalSec: refreshSec,
     busy: dialogOpen || dragState !== null,
     refresh: () =>
-      workshopJobsApi
-        .list(workshop.id, days[0], days[days.length - 1])
-        .then((fresh) => setJobs((prev) => (JSON.stringify(prev) === JSON.stringify(fresh) ? prev : fresh))),
+      Promise.all([
+        workshopJobsApi
+          .list(workshop.id, days[0], days[days.length - 1])
+          .then((fresh) => setJobs((prev) => (JSON.stringify(prev) === JSON.stringify(fresh) ? prev : fresh))),
+        loadDayMasters(),
+      ]).then(() => undefined),
   });
 
   // "Перейти к записи" deep link (per product ask, 2026-10-01): once jobs
@@ -583,6 +630,7 @@ function MechanicalViewInner({
       </div>
 
       {dragError && <p className="admin-form-error">{dragError}</p>}
+      {dayMasterError && <p className="admin-form-error">{dayMasterError}</p>}
 
       <div
         className="mscroll"
@@ -614,6 +662,22 @@ function MechanicalViewInner({
                   <div className="planner-dayh-title">
                     <b>{formatLongDay(day)}</b>
                     {day === todayStr && <span className="dayh-badge">сегодня</span>}
+                  </div>
+                  <div className="planner-dayh-master">
+                    <select
+                      className="planner-dayh-master-select"
+                      value={dayMasters[day] ?? ""}
+                      onChange={(event) => changeDayMaster(day, event.target.value)}
+                      title="Мастер-приёмщик дня"
+                      aria-label={`Мастер-приёмщик, ${formatLongDay(day)}`}
+                    >
+                      <option value="">Мастер-приёмщик…</option>
+                      {masterReceivers.map((employee) => (
+                        <option key={employee.id} value={employee.id}>
+                          {employee.full_name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className="planner-dayh-stats">
                     {/* План/Факт в рублях скрыты по просьбе - расчёт (dayStats

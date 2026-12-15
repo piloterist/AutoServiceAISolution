@@ -27,6 +27,20 @@ class WorkOrderSearchResult(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class DayMasterOut(BaseModel):
+    """Мастер-приёмщик дня слесарного цеха (None - не выбран)."""
+
+    day: date
+    employee_id: uuid.UUID | None
+
+    model_config = {"from_attributes": True}
+
+
+class DayMasterWrite(BaseModel):
+    day: date
+    employee_id: uuid.UUID | None = None
+
+
 class AutoMatchResult(BaseModel):
     processed: int
     matched: int

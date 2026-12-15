@@ -3512,6 +3512,24 @@ table.admin-data-table td.audit-changes-cell {
   font-weight: 600;
 }
 
+.planner-dayh-master {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.planner-dayh-master-select {
+  width: 100%;
+  max-width: 260px;
+  padding: 2px 6px;
+  font-size: 0.78rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+
 .planner-dayh-stats {
   display: flex;
   gap: 10px;

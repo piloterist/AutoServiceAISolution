@@ -1324,6 +1324,28 @@ export function deleteWorkshopJob(id: string, actor: { id: string; fullName: str
   return backendDelete(`/api/v1/planner/jobs/${id}`, actorHeaders(actor));
 }
 
+/** Мастер-приёмщик дня слесарного цеха (в ответе - только дни с выбранным мастером). */
+export type DayMaster = { day: string; employee_id: string | null };
+
+export function getDayMasters(workshopId: string, dateFrom: string, dateTo: string): Promise<DayMaster[]> {
+  return backendGet<DayMaster[]>(`/api/v1/planner/workshops/${workshopId}/day-masters`, {
+    date_from: dateFrom,
+    date_to: dateTo,
+  });
+}
+
+export function setDayMaster(
+  workshopId: string,
+  payload: DayMaster,
+  actor: { id: string; fullName: string },
+): Promise<DayMaster> {
+  return backendPut<DayMaster>(
+    `/api/v1/planner/workshops/${workshopId}/day-masters`,
+    payload,
+    actorHeaders(actor),
+  );
+}
+
 export type BodyCarStage = {
   id: string;
   stage_name: string;

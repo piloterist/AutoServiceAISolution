@@ -20,12 +20,17 @@ from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.bay import BayIssue, BayOccupancy
 from app.models.body_car import BodyCar
+from app.models.employee import Employee
+from app.models.planner_day_master import PlannerDayMaster
+from app.models.workshop import Workshop
 from app.models.workshop_job import WorkshopJob
 from app.schemas.planner import (
     AutoMatchResult,
     BodyCarOut,
     BodyCarStageOut,
     BodyCarWrite,
+    DayMasterOut,
+    DayMasterWrite,
     WorkOrderSearchResult,
     WorkshopJobOut,
     WorkshopJobWrite,
@@ -226,6 +231,66 @@ def list_jobs(
     video_ids = _video_job_ids(db, [j.id for j in jobs])
     error_ids = _error_job_ids(db, [j.id for j in jobs])
     return [_job_out(db, j, video_ids, error_ids) for j in jobs]
+
+
+def _is_master_receiver(specialty: str) -> bool:
+    return specialty.strip().lower().replace("ё", "е") == "мастер приемщик"
+
+
+@router.get("/workshops/{workshop_id}/day-masters", response_model=list[DayMasterOut])
+def list_day_masters(
+    workshop_id: uuid.UUID, date_from: date, date_to: date, db: Session = Depends(get_db)
+) -> list[DayMasterOut]:
+    """Мастера-приёмщики по дням цеха за период (дни без выбора в ответ не попадают)."""
+    rows = db.scalars(
+        select(PlannerDayMaster).where(
+            PlannerDayMaster.workshop_id == workshop_id,
+            PlannerDayMaster.day >= date_from,
+            PlannerDayMaster.day <= date_to,
+            PlannerDayMaster.employee_id.is_not(None),
+        )
+    )
+    return [DayMasterOut.model_validate(row) for row in rows]
+
+
+@router.put("/workshops/{workshop_id}/day-masters", response_model=DayMasterOut)
+def set_day_master(
+    workshop_id: uuid.UUID,
+    payload: DayMasterWrite,
+    db: Session = Depends(get_db),
+    who: tuple[uuid.UUID | None, str] = Depends(actor),
+) -> DayMasterOut:
+    """Выбрать (или снять, employee_id = null) мастера-приёмщика дня. Выбрать можно только
+    сотрудника с ролью «Мастер приёмщик» этого цеха."""
+    if db.get(Workshop, workshop_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Цех не найден")
+    if payload.employee_id is not None:
+        employee = db.get(Employee, payload.employee_id)
+        if employee is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Сотрудник не найден")
+        if not _is_master_receiver(employee.specialty):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Выбрать можно только сотрудника с ролью «Мастер приёмщик»",
+            )
+        if employee.workshop_id != workshop_id:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Этот мастер-приёмщик закреплён за другим цехом",
+            )
+    row = db.scalars(
+        select(PlannerDayMaster).where(
+            PlannerDayMaster.workshop_id == workshop_id, PlannerDayMaster.day == payload.day
+        )
+    ).first()
+    if row is None:
+        row = PlannerDayMaster(workshop_id=workshop_id, day=payload.day)
+        db.add(row)
+    row.employee_id = payload.employee_id
+    row.updated_by_name = who[1]
+    db.commit()
+    db.refresh(row)
+    return DayMasterOut.model_validate(row)
 
 
 @router.post(
