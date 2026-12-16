@@ -10,6 +10,7 @@ OCR отдаёт не строку, а вероятности символов �
 
 import logging
 import os
+import time
 import warnings
 from pathlib import Path
 
@@ -31,13 +32,22 @@ CROP_PADS = (0.0, 0.05)
 # узлом; нет файла - пробуем скачать библиотекой; не вышло - работаем с одним детектором.
 SECOND_MODEL_FILE = "yolo-v9-s-608-license-plates-end2end.onnx"
 SECOND_MODEL_NAME = "yolo-v9-s-608-license-plate-end2end"
-# Без заданной области (detect_roi пусто или весь кадр) ищем сначала в нижней части кадра (там номер
-# обычной машины: она крупнее для сети), если не нашли - в верхней (машина на подъёмнике), и в самом
-# конце - по всему кадру.
+# Порядок поиска без заданной области (detect_roi пусто или весь кадр): обычный проход по всему кадру
+# (как раньше); если номера нет - глубокий поиск: сначала нижняя часть кадра (номер обычной машины),
+# потом верх (машина на подъёмнике), каждый раз два детектора.
 # Две половины (с нахлёстом): сеть сжимает вход до ~600 px, и на половине кадра номер вдвое крупнее.
 LOWER_VIEWS = ((0.0, 0.4, 0.6, 1.0), (0.4, 0.4, 1.0, 1.0))
+# Машина на подъёмнике: номер у самого верха кадра (иногда обрезан краем). Скользящие окна по верху,
+# каждое примерно квадратное для сети (2026-12-16, Бокс 1: номер на y=30 из 720 не находился).
+TOP_VIEWS = (
+    (0.0, 0.0, 0.6, 0.35),
+    (0.15, 0.0, 0.75, 0.4),
+    (0.3, 0.0, 0.9, 0.4),
+    (0.4, 0.0, 1.0, 0.4),
+)
 UPPER_VIEW = (0.0, 0.0, 1.0, 0.5)
-FULL_VIEW = (0.0, 0.0, 1.0, 1.0)  # последний шанс: как работало раньше
+DEEP_MIN_WIDTH = 60  # px: мельче рамка в глубоком поиске - не номер
+FULL_VIEW = (0.0, 0.0, 1.0, 1.0)  # обычный поиск (как работало раньше), он всегда первый
 
 
 class PlatePipeline:
@@ -68,6 +78,9 @@ class PlatePipeline:
             self.roi = None  # весь кадр = область не задана
         self.detector = create_detector(detector_model, sess_options=options)
         self.layered = layered
+        self.hint = None  # (область, детектор), где номер нашли в прошлый раз
+        self.next_deep = 0.0
+        self.deep_interval = 15.0  # секунд между глубокими поисками, если ничего не найдено
         self.second = self._load_second(create_detector, options) if layered else None
         self.ocr = LicensePlateRecognizer(OCR_MODEL, sess_options=options)
 
@@ -101,24 +114,48 @@ class PlatePipeline:
         out = self.ocr.model.run([self.ocr.plate_output_name], {"input": x})[0]
         return np.asarray(out).reshape(self.ocr.config.max_plate_slots, len(plates.ALPHABET))
 
-    def detect(self, frame) -> Detection | None:
+    def _try(self, frame, region, detector, deep: bool = False) -> Detection | None:
         height, width = frame.shape[:2]
-        regions = (
-            [self.roi]
-            if self.roi
-            else [*LOWER_VIEWS, UPPER_VIEW, FULL_VIEW]
-            if self.layered
-            else [FULL_VIEW]
-        )
-        for region in regions:
-            x0, y0 = int(region[0] * width), int(region[1] * height)
-            view = frame[y0 : int(region[3] * height), x0 : int(region[2] * width)]
+        x0, y0 = int(region[0] * width), int(region[1] * height)
+        view = frame[y0 : int(region[3] * height), x0 : int(region[2] * width)]
+        results = detector.predict(view)
+        if deep:
+            # Глубокий поиск ловит слабые срабатывания: берём только рамки, похожие на номер
+            # (2026-12-16: рамка 31x21 px на шапке механика, 0,35).
+            results = [
+                r
+                for r in results
+                if (r.bounding_box.x2 - r.bounding_box.x1) >= DEEP_MIN_WIDTH
+                and 2.2 <= (r.bounding_box.x2 - r.bounding_box.x1) / max(1, r.bounding_box.y2 - r.bounding_box.y1) <= 6.5
+            ]
+        return self._read(view, results, x0, y0) if results else None
+
+    def detect(self, frame) -> Detection | None:
+        # Обычный путь - как раньше: один детектор по заданной области (или всему кадру). Дорого
+        # (14 запусков детектора, 3-5 с на ноутбуке) искать только там, где он ничего не нашёл, и не чаще раза в
+        # deep_interval секунд; найденное место и детектор запоминаются (следующие кадры - один запуск).
+        if not self.layered:
+            return self._try(frame, self.roi or FULL_VIEW, self.detector)
+        if self.hint is not None:
+            found = self._try(frame, *self.hint)
+            if found is not None:
+                return found
+            self.hint = None
+        found = self._try(frame, self.roi or FULL_VIEW, self.detector)
+        if found is not None or self.roi:
+            return found
+        now = time.monotonic()
+        if now < self.next_deep:
+            return None
+        for region in (*LOWER_VIEWS, *TOP_VIEWS, UPPER_VIEW):
             for detector in (self.detector, self.second):
                 if detector is None:
                     continue
-                results = detector.predict(view)
-                if results:
-                    return self._read(view, results, x0, y0)
+                found = self._try(frame, region, detector, deep=True)
+                if found is not None:
+                    self.hint = (region, detector)
+                    return found
+        self.next_deep = time.monotonic() + self.deep_interval
         return None
 
     def _read(self, view, results, x0: int, y0: int) -> Detection:

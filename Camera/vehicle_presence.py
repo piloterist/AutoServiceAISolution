@@ -94,6 +94,10 @@ def _grid() -> tuple[np.ndarray, np.ndarray]:
     return np.concatenate(grids).astype(np.float32), np.concatenate(strides).astype(np.float32)
 
 
+# Куски кадра (x1, y1, x2, y2 в долях), где ищем машину, если по всему кадру её нет.
+EXTRA_CROPS = ((0.1, 0.0, 0.7, 0.6), (0.3, 0.0, 0.9, 0.6), (0.15, 0.0, 0.75, 0.85))
+
+
 class VehiclePresence:
     """check(кадр) -> Presence; None, если проверить не удалось (тогда узел её не учитывает).
 
@@ -124,9 +128,34 @@ class VehiclePresence:
 
     def check(self, frame) -> Presence | None:
         try:
-            return self._check(frame)
+            found = self._check(frame)
+            if found.present or self.zone:
+                return found
+            return self._check_crops(frame) or found
         except Exception:  # noqa: BLE001 - любой сбой модели не должен ронять наблюдение
             return None
+
+    def _check_crops(self, frame) -> Presence | None:
+        """По всему кадру машины нет. Поднятая на подъёмник машина обрезана верхом кадра, а сеть
+        сжимает кадр до ~640 px, и такая машина теряется (2026-12-16, Бокс 5: уверенность 0,18).
+        Смотрим ещё несколько почти квадратных кусков верха кадра - там машина крупнее для сети."""
+        height, width = frame.shape[:2]
+        for x1, y1, x2, y2 in EXTRA_CROPS:
+            crop = frame[int(y1 * height) : int(y2 * height), int(x1 * width) : int(x2 * width)]
+            found = self._check(crop)
+            if not found.present or found.box is None:
+                continue
+            bx1, by1, bx2, by2 = found.box
+            box = (
+                x1 + bx1 * (x2 - x1),
+                y1 + by1 * (y2 - y1),
+                x1 + bx2 * (x2 - x1),
+                y1 + by2 * (y2 - y1),
+            )
+            return Presence(
+                True, found.score, found.area * (x2 - x1) * (y2 - y1), box=box
+            )
+        return None
 
     def _check(self, frame) -> Presence:
         height, width = frame.shape[:2]
