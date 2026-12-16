@@ -9,7 +9,9 @@ OCR отдаёт не строку, а вероятности символов �
 """
 
 import logging
+import os
 import warnings
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -24,9 +26,28 @@ OCR_MIN_WIDTH = 80  # мельче номер не читаем: OCR на нём
 # широкой; усредняем два варианта.
 CROP_PADS = (0.0, 0.05)
 
+# Второй, более крупный детектор (YOLOv9-s): находит грязные/мелкие номера, которые первый пропускает
+# (2026-12-16, Бокс 1: номер в снегу на решётке, 165 px из 1280). Файл лежит в models/ рядом с
+# узлом; нет файла - пробуем скачать библиотекой; не вышло - работаем с одним детектором.
+SECOND_MODEL_FILE = "yolo-v9-s-608-license-plates-end2end.onnx"
+SECOND_MODEL_NAME = "yolo-v9-s-608-license-plate-end2end"
+# Без заданной области (detect_roi пусто или весь кадр) ищем сначала в нижней части кадра (там номер
+# обычной машины: она крупнее для сети), если не нашли - в верхней (машина на подъёмнике), и в самом
+# конце - по всему кадру.
+# Две половины (с нахлёстом): сеть сжимает вход до ~600 px, и на половине кадра номер вдвое крупнее.
+LOWER_VIEWS = ((0.0, 0.4, 0.6, 1.0), (0.4, 0.4, 1.0, 1.0))
+UPPER_VIEW = (0.0, 0.0, 1.0, 0.5)
+FULL_VIEW = (0.0, 0.0, 1.0, 1.0)  # последний шанс: как работало раньше
+
 
 class PlatePipeline:
-    def __init__(self, roi: list[float] | None = None, detector_model: str = DETECTOR_MODEL):
+    def __init__(
+        self,
+        roi: list[float] | None = None,
+        detector_model: str = DETECTOR_MODEL,
+        layered: bool = False,
+    ):
+        # layered: боксы - нижняя часть кадра, потом верхняя, два детектора. Ворота: как раньше.
         warnings.filterwarnings("ignore")
         logging.disable(logging.WARNING)
         import onnxruntime as ort
@@ -43,8 +64,30 @@ class PlatePipeline:
         options.inter_op_num_threads = 1
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
         self.roi = roi if roi and len(roi) == 4 else None
+        if self.roi is not None and tuple(self.roi) == (0.0, 0.0, 1.0, 1.0):
+            self.roi = None  # весь кадр = область не задана
         self.detector = create_detector(detector_model, sess_options=options)
+        self.layered = layered
+        self.second = self._load_second(create_detector, options) if layered else None
         self.ocr = LicensePlateRecognizer(OCR_MODEL, sess_options=options)
+
+    @staticmethod
+    def _load_second(create_detector, options):
+        local = Path(os.environ.get("ESP_MODELS_DIR") or Path(__file__).resolve().parent / "models") / SECOND_MODEL_FILE
+        attempts = []
+        if local.exists():
+            attempts.append(
+                lambda: create_detector(
+                    str(local), backend="yolo_v9", class_labels=["license_plate"], sess_options=options
+                )
+            )
+        attempts.append(lambda: create_detector(SECOND_MODEL_NAME, sess_options=options))
+        for attempt in attempts:
+            try:
+                return attempt()
+            except Exception:  # noqa: BLE001 - второй детектор необязателен
+                continue
+        return None
 
     def _probs(self, rgb_crop) -> np.ndarray:
         # Внутренние функции библиотеки (версия закреплена в requirements.txt): нужны сырые
@@ -60,14 +103,25 @@ class PlatePipeline:
 
     def detect(self, frame) -> Detection | None:
         height, width = frame.shape[:2]
-        x0 = y0 = 0
-        view = frame
-        if self.roi:
-            x0, y0 = int(self.roi[0] * width), int(self.roi[1] * height)
-            view = frame[y0 : int(self.roi[3] * height), x0 : int(self.roi[2] * width)]
-        results = self.detector.predict(view)
-        if not results:
-            return None
+        regions = (
+            [self.roi]
+            if self.roi
+            else [*LOWER_VIEWS, UPPER_VIEW, FULL_VIEW]
+            if self.layered
+            else [FULL_VIEW]
+        )
+        for region in regions:
+            x0, y0 = int(region[0] * width), int(region[1] * height)
+            view = frame[y0 : int(region[3] * height), x0 : int(region[2] * width)]
+            for detector in (self.detector, self.second):
+                if detector is None:
+                    continue
+                results = detector.predict(view)
+                if results:
+                    return self._read(view, results, x0, y0)
+        return None
+
+    def _read(self, view, results, x0: int, y0: int) -> Detection:
         best = max(results, key=lambda r: (r.bounding_box.x2 - r.bounding_box.x1) * r.confidence)
         box = best.bounding_box
         plate_w, plate_h = box.x2 - box.x1, box.y2 - box.y1

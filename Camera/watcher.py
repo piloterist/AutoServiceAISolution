@@ -344,7 +344,7 @@ class CameraWatcher(threading.Thread):
         # Сигнал «я на связи» - первым делом, до загрузки моделей: пока они грузятся, узел виден.
         threading.Thread(target=self._heartbeat_loop, name="heartbeat", daemon=True).start()
         log(f"{cam['id']}: загружаю модели распознавания номера...")
-        pipeline = PlatePipeline(roi=self.roi)
+        pipeline = PlatePipeline(roi=self.roi, layered=not self.gate)
         if not self.gate:  # ворота: проверка кадром не нужна
             self._start_presence_loader()
         motion = MotionGate(self.motion_threshold, GATE_MOTION_HOLD_SEC) if self.gate else None
@@ -490,6 +490,16 @@ class CameraWatcher(threading.Thread):
                         if found is not None:
                             vehicle = found.present
                             vehicle_dark = found.dark
+                            if (
+                                not vehicle
+                                and not found.dark
+                                and tracker.state != EMPTY
+                                and pipeline.detect(frame) is not None
+                            ):
+                                # Детектор машин не нашёл машину (поднятая на подъёмник, обрезана
+                                # верхом кадра - 2026-12-16, Бокс 5), но номер в кадре читается:
+                                # машина на месте, выезд подтверждать нельзя.
+                                vehicle = True
                             if vehicle != last_vehicle_seen:
                                 last_vehicle_seen = vehicle
                                 log(
