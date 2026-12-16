@@ -42,6 +42,7 @@ from app.models.bay import (
     CameraStatus,
     GateStay,
 )
+from app.models.employee import Employee
 from app.models.work_order import WorkOrder
 from app.models.workshop import Workshop
 from app.services import telephony_settings_service, yandex_disk_client
@@ -111,6 +112,32 @@ def normalize_plate(plate: str | None) -> str | None:
         return None
     cleaned = "".join(plate.split()).upper().translate(_LATIN_TO_CYRILLIC)
     return cleaned or None
+
+
+_EMPLOYEE_PLATE_PREFIX = 6  # регион распознаётся нестабильно (М330ОЕ19 / М330ОЕ197): сверяем основу
+
+
+def employee_for_plate(db: Session, plate: str | None) -> Employee | None:
+    """Сотрудник, у которого этот госномер указан в поле «Гос.номер авто» (через запятую).
+    Сверяем нормализованный номер, а при длине от 6 знаков - его основу без региона."""
+    wanted = normalize_plate(plate)
+    if not wanted:
+        return None
+    key = wanted[:_EMPLOYEE_PLATE_PREFIX]
+    for employee in db.scalars(
+        select(Employee).where(Employee.car_plates.is_not(None)).order_by(Employee.full_name)
+    ):
+        for raw in re.split(r"[,;\n]+", employee.car_plates or ""):
+            own = normalize_plate(raw)
+            if not own:
+                continue
+            if own == wanted or (
+                len(own) >= _EMPLOYEE_PLATE_PREFIX
+                and len(wanted) >= _EMPLOYEE_PLATE_PREFIX
+                and own[:_EMPLOYEE_PLATE_PREFIX] == key
+            ):
+                return employee
+    return None
 
 
 # В заказ-наряде 1С номер стоит после знака «№»: «Шкода Октавиа № А612СМ777 VIN ...».
@@ -384,6 +411,7 @@ def list_bay_cards(db: Session, workshop_id: uuid.UUID | None = None) -> list[di
         ).first()
         work_order = None
         plate_check = False
+        employee_name = None
         if open_interval is None:
             state, plate, since = "free", None, None
             no_plate = False
@@ -395,10 +423,15 @@ def list_bay_cards(db: Session, workshop_id: uuid.UUID | None = None) -> list[di
             if entry is not None and entry.work_order_id is not None:
                 work_order = db.get(WorkOrder, entry.work_order_id)
             elif plate and not no_plate and bay.kind != BAY_KIND_GATE:
-                # Номер распознан, а заказ-наряда по нему нет (ни в базе, ни в 5Systems): скорее
-                # всего, номер прочитан неверно - просим оператора проверить.
-                plate_check = True
-                state = "review"
+                owner = employee_for_plate(db, plate)
+                if owner is not None:
+                    # Личная машина сотрудника: заказ-наряда может не быть - это не ошибка.
+                    employee_name = owner.full_name
+                else:
+                    # Номер распознан, а заказ-наряда по нему нет (ни в базе, ни в 5Systems):
+                    # скорее всего, номер прочитан неверно - просим оператора проверить.
+                    plate_check = True
+                    state = "review"
         cards.append(
             {
                 "id": bay.id,
@@ -419,6 +452,7 @@ def list_bay_cards(db: Session, workshop_id: uuid.UUID | None = None) -> list[di
                 "plate": plate,
                 "no_plate": no_plate,
                 "plate_check": plate_check,
+                "employee_name": employee_name,
                 "occupied_since": since,
                 # Окно присылки кадров узлом (не часы работы цеха), см. VIDEO_FRAMES_FROM.
                 "work_start": _clock(VIDEO_FRAMES_FROM + NODE_FRAME_MARGIN) if workshop else None,

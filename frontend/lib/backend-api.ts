@@ -1079,6 +1079,7 @@ export type Employee = {
   specialty: string;
   phone: string | null;
   birth_date: string | null; // "YYYY-MM-DD"
+  car_plates: string | null; // госномера через запятую
   department_id: string | null;
   department_name: string | null;
   workshop_id: string | null;
@@ -1090,6 +1091,7 @@ export type EmployeeWrite = {
   specialty: string;
   phone: string | null;
   birth_date: string | null; // "YYYY-MM-DD"
+  car_plates: string | null;
   department_id: string | null;
   workshop_id: string | null;
 };
@@ -2481,6 +2483,7 @@ export type BayCard = {
   no_plate?: boolean;
   // Номер распознан, а заказ-наряда по нему нет: возможно, номер прочитан неверно.
   plate_check?: boolean;
+  employee_name?: string | null; // машина сотрудника (справочник сотрудников)
   occupied_since: string | null;
   // Заказ-наряд, привязанный в момент въезда машины, которая сейчас в боксе.
   work_order_id: string | null;

@@ -185,6 +185,7 @@ class EmployeeOut(BaseModel):
     # ._excluded_phones (replaces the old standalone "Исключения" table).
     phone: str | None
     birth_date: date | None
+    car_plates: str | None = None
     department_id: uuid.UUID | None
     department_name: str | None
     workshop_id: uuid.UUID | None
@@ -198,6 +199,7 @@ class EmployeeWrite(BaseModel):
     specialty: str
     phone: str | None = Field(default=None, max_length=30)
     birth_date: date | None = None
+    car_plates: str | None = Field(default=None, max_length=255)
     department_id: uuid.UUID | None = None
     workshop_id: uuid.UUID | None = None
 

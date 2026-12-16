@@ -338,6 +338,7 @@ def create_employee(
     specialty: str,
     phone: str | None = None,
     birth_date: date | None = None,
+    car_plates: str | None = None,
     department_id: uuid.UUID | None,
     workshop_id: uuid.UUID | None,
 ) -> tuple[Employee, str | None, str | None]:
@@ -346,6 +347,7 @@ def create_employee(
         specialty=specialty,
         phone=phone.strip() if phone else None,
         birth_date=birth_date,
+        car_plates=car_plates.strip() if car_plates and car_plates.strip() else None,
         department_id=department_id,
         workshop_id=workshop_id,
     )
@@ -363,6 +365,7 @@ def update_employee(
     specialty: str,
     phone: str | None = None,
     birth_date: date | None = None,
+    car_plates: str | None = None,
     department_id: uuid.UUID | None,
     workshop_id: uuid.UUID | None,
 ) -> tuple[Employee, str | None, str | None] | None:
@@ -373,6 +376,7 @@ def update_employee(
     employee.specialty = specialty
     employee.phone = phone.strip() if phone else None
     employee.birth_date = birth_date
+    employee.car_plates = car_plates.strip() if car_plates and car_plates.strip() else None
     employee.department_id = department_id
     employee.workshop_id = workshop_id
     db.commit()

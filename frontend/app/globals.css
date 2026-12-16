@@ -7588,6 +7588,21 @@ main:has(.cockpit-page) {
   border-color: var(--warn);
   color: var(--warn);
 }
+.bay-alert--employee {
+  border-color: var(--accent, var(--text-muted));
+  color: var(--text);
+  text-align: center;
+}
+.bay-alert--employee strong {
+  display: block;
+  font-size: 20px;
+  line-height: 1.2;
+}
+.bay-alert--employee span {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+}
 
 /* Вкладка «Ошибки»: красная, пока есть неисправленные ошибки видеоконтроля, иначе серая. */
 .nav-link--errors-open {

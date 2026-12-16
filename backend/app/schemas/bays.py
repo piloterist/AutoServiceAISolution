@@ -45,6 +45,8 @@ class BayCardOut(BaseModel):
     no_plate: bool = False  # оператор отметил «машина без номера»
     # Номер распознан, заказ-наряда по нему не нашлось: возможно, номер прочитан неверно.
     plate_check: bool = False
+    # Номер в боксе принадлежит сотруднику (справочник сотрудников, «Гос.номер авто») - ФИО.
+    employee_name: str | None = None
     occupied_since: datetime | None
     # Заказ-наряд, привязанный в момент въезда машины, которая сейчас в боксе.
     work_order_id: uuid.UUID | None

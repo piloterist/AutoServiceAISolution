@@ -321,6 +321,7 @@ def _employee_out(employee, department_name: str | None, workshop_label: str | N
         specialty=employee.specialty,
         phone=employee.phone,
         birth_date=employee.birth_date,
+        car_plates=employee.car_plates,
         department_id=employee.department_id,
         department_name=department_name,
         workshop_id=employee.workshop_id,
@@ -347,6 +348,7 @@ def create_employee(payload: EmployeeWrite, db: Session = Depends(get_db)) -> Em
         specialty=payload.specialty,
         phone=payload.phone,
         birth_date=payload.birth_date,
+        car_plates=payload.car_plates,
         department_id=payload.department_id,
         workshop_id=payload.workshop_id,
     )
@@ -370,6 +372,7 @@ def update_employee(
         specialty=payload.specialty,
         phone=payload.phone,
         birth_date=payload.birth_date,
+        car_plates=payload.car_plates,
         department_id=payload.department_id,
         workshop_id=payload.workshop_id,
     )

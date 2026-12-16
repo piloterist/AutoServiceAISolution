@@ -181,6 +181,12 @@ function BayTile({
           {link.text}. Данные по боксу могут быть неактуальны.
         </div>
       ) : null}
+      {bay.employee_name && (
+        <div className="bay-alert bay-alert--employee" role="status">
+          <strong>Машина сотрудника</strong>
+          <span>{bay.employee_name}</span>
+        </div>
+      )}
       {bay.plate_check && (
         <div className="bay-alert bay-alert--check" role="alert">
           Заказ-наряд по номеру {bay.plate} не найден — проверьте номер, вероятно, он распознан неверно.{" "}

@@ -72,6 +72,9 @@ class Employee(Base):
     # для исключения телефонов сотрудников").
     phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
     birth_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Госномера личных авто сотрудника через запятую («А123ВС77, К456ОР799»). Заезд такой машины
+    # в бокс не считается ошибкой «нет заказ-наряда»: бокс показывает «Машина сотрудника».
+    car_plates: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     department_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("departments.id", ondelete="SET NULL"), nullable=True

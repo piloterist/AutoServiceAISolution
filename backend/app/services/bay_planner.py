@@ -60,6 +60,7 @@ from app.services.bay_service import (
     _confident,
     _is_confident_read,
     clearly_different,
+    employee_for_plate,
     known_plates,
     normalize_plate,
     plate_from_description,
@@ -406,6 +407,8 @@ def _open_issue(db: Session, bay: Bay, event: BayEvent, interval: BayOccupancy) 
     ).first()
     if exists:
         return
+    if event.plate and employee_for_plate(db, event.plate) is not None:
+        return  # машина сотрудника: отсутствие заказ-наряда не ошибка
     if NO_PLATE_NOTE in (event.note or ""):  # оператор отметил: машина без номера
         who = "Машина без номера"
         message = f"{who} стоит в боксе «{bay.name}»: привяжите заказ-наряд в записи планировщика."

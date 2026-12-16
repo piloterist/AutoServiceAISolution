@@ -14,6 +14,7 @@ type FormState = {
   specialty: string;
   phone: string;
   birth_date: string; // "" = не указано, иначе "YYYY-MM-DD"
+  car_plates: string; // госномера через запятую
   department_id: string; // "" = не выбрано
   workshop_id: string;
 };
@@ -24,6 +25,7 @@ function emptyForm(): FormState {
     specialty: SPECIALTIES[0],
     phone: "",
     birth_date: "",
+    car_plates: "",
     department_id: "",
     workshop_id: "",
   };
@@ -35,6 +37,7 @@ function toForm(employee: Employee): FormState {
     specialty: employee.specialty,
     phone: employee.phone ?? "",
     birth_date: employee.birth_date ?? "",
+    car_plates: employee.car_plates ?? "",
     department_id: employee.department_id ?? "",
     workshop_id: employee.workshop_id ?? "",
   };
@@ -89,6 +92,7 @@ export function EmployeesTab({
         specialty: form.specialty,
         phone: form.phone.trim() || null,
         birth_date: form.birth_date || null,
+        car_plates: form.car_plates.trim() || null,
         department_id: form.department_id || null,
         workshop_id: form.workshop_id || null,
       };
@@ -150,6 +154,7 @@ export function EmployeesTab({
             <th>ФИО</th>
             <th>Специальность</th>
             <th>Телефон</th>
+            <th>Гос.номер авто</th>
             <th>Подразделение</th>
             <th>Цех</th>
           </tr>
@@ -164,13 +169,14 @@ export function EmployeesTab({
               <td>{employee.full_name}</td>
               <td>{employee.specialty}</td>
               <td>{employee.phone ?? "—"}</td>
+              <td>{employee.car_plates ?? "—"}</td>
               <td>{employee.department_name ?? "—"}</td>
               <td>{employee.workshop_label ?? "—"}</td>
             </tr>
           ))}
           {employees.length === 0 && (
             <tr>
-              <td colSpan={5} className="admin-empty-row">
+              <td colSpan={6} className="admin-empty-row">
                 Сотрудников пока нет
               </td>
             </tr>
@@ -216,6 +222,17 @@ export function EmployeesTab({
               value={form.phone}
               onChange={(e) => setForm((prev) => ({ ...prev, phone: e.target.value }))}
               placeholder="+7 999 000-00-00"
+            />
+          </div>
+
+          <div className="admin-form-field">
+            <label htmlFor="emp-car-plates">Гос.номер авто</label>
+            <input
+              id="emp-car-plates"
+              value={form.car_plates}
+              onChange={(e) => setForm((prev) => ({ ...prev, car_plates: e.target.value }))}
+              placeholder="А123ВС77, К456ОР799"
+              maxLength={255}
             />
           </div>
 

@@ -90,6 +90,31 @@ def test_a_new_bay_is_free(client: TestClient, auth_headers: dict, workshop: Wor
     )
 
 
+def test_an_employee_car_without_a_work_order_is_not_an_error(
+    client: TestClient, auth_headers: dict, workshop: Workshop, db_session
+) -> None:
+    from app.models.bay import BayIssue
+    from app.models.employee import Employee
+
+    db_session.add(
+        Employee(full_name="Иванов Иван", specialty="Механик", car_plates="К111КК77, а123вс199")
+    )
+    db_session.commit()
+    client.post(f"/api/v1/bays/defaults?workshop_id={workshop.id}", headers=auth_headers)
+    bay_id = _bays(client, auth_headers, workshop.id)[0]["id"]
+
+    # Номер сотрудника (регион в справочнике другой - сверяется основа номера).
+    _event(client, auth_headers, bay_id, "entry_confirmed", "a123bc77")
+
+    [bay] = [b for b in _bays(client, auth_headers, workshop.id) if b["id"] == bay_id]
+    assert (bay["state"], bay["plate_check"], bay["employee_name"]) == (
+        "occupied",
+        False,
+        "Иванов Иван",
+    )
+    assert db_session.query(BayIssue).count() == 0
+
+
 def test_entry_makes_the_bay_occupied_and_exit_frees_it(
     client: TestClient, auth_headers: dict, workshop: Workshop, uploads: dict
 ) -> None:
