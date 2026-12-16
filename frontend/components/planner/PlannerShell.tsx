@@ -11,6 +11,9 @@ import { MissedCallsBadge } from "./MissedCallsBadge";
 import { RequestsBell } from "./RequestsBell";
 import { TaskBoardBadge } from "./TaskBoardBadge";
 
+// «Приемка» и «Офис» - не цеха планировщика: вкладок для них нет.
+const PLANNER_TYPES = ["Кузовной", "Слесарный"];
+
 /** Picks the workshop a department/type switch should land on: prefers the
  * one marked "по умолчанию", otherwise the first match - see product brief
  * part 3 on Цеха.is_default. */
@@ -81,7 +84,7 @@ export function PlannerShell({
 
   const departmentWorkshopTypes = useMemo(() => {
     if (!departmentId) return [];
-    const types = new Set(workshops.filter((w) => w.department_id === departmentId).map((w) => w.workshop_type));
+    const types = new Set(workshops.filter((w) => w.department_id === departmentId && PLANNER_TYPES.includes(w.workshop_type)).map((w) => w.workshop_type));
     return Array.from(types);
   }, [workshops, departmentId]);
 

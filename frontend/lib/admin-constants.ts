@@ -6,7 +6,7 @@
 // but these are real values used in .map() rendering).
 
 // Mirrors backend app/models/workshop.py's WORKSHOP_TYPES.
-export const WORKSHOP_TYPES = ["Кузовной", "Слесарный"] as const;
+export const WORKSHOP_TYPES = ["Кузовной", "Слесарный", "Приемка", "Офис"] as const;
 export type WorkshopType = (typeof WORKSHOP_TYPES)[number];
 
 // Mirrors backend app/models/user.py's ROLES.

@@ -22,7 +22,16 @@ from app.db.base import Base
 
 WORKSHOP_TYPE_BODY = "Кузовной"
 WORKSHOP_TYPE_MECHANICAL = "Слесарный"
-WORKSHOP_TYPES = (WORKSHOP_TYPE_BODY, WORKSHOP_TYPE_MECHANICAL)
+# «Приемка» и «Офис» - не производственные цеха: нужны, чтобы привязать к ним сотрудников,
+# расходы и т.п. Планировщик/боксы работают только с Кузовным и Слесарным.
+WORKSHOP_TYPE_RECEPTION = "Приемка"
+WORKSHOP_TYPE_OFFICE = "Офис"
+WORKSHOP_TYPES = (
+    WORKSHOP_TYPE_BODY,
+    WORKSHOP_TYPE_MECHANICAL,
+    WORKSHOP_TYPE_RECEPTION,
+    WORKSHOP_TYPE_OFFICE,
+)
 
 # Python's date.weekday(): 0=Monday .. 6=Sunday - `working_days` stores a
 # subset of these, chosen from Settings ("любое количество дней от
