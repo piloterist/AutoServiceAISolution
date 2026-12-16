@@ -1348,6 +1348,41 @@ export function setDayMaster(
   );
 }
 
+export type PlateFrame = {
+  id: string;
+  event_id: string; // снимок: /api/bays/events/{event_id}/snapshot
+  bay_name: string;
+  camera_code: string | null;
+  captured_at: string;
+  reason: "hard" | "fixed" | "easy" | string;
+  auto_box: number[] | null; // доли кадра x1, y1, x2, y2 - предложение детектора
+  auto_conf: number | null;
+  label_box: number[] | null;
+  status: "pending" | "labeled" | "no_plate" | "skipped";
+  labeled_by: string | null;
+  labeled_at: string | null;
+};
+
+export type PlateFramesResponse = {
+  frames: PlateFrame[];
+  pending: number;
+  labeled: number;
+  no_plate: number;
+  skipped: number;
+};
+
+export function getPlateFrames(): Promise<PlateFramesResponse> {
+  return backendGet<PlateFramesResponse>("/api/v1/plate-labeling/frames");
+}
+
+export function writePlateFrame(
+  id: string,
+  payload: { status: PlateFrame["status"]; box?: number[] | null },
+  actor: { id: string; fullName: string },
+): Promise<PlateFrame> {
+  return backendPut<PlateFrame>(`/api/v1/plate-labeling/frames/${id}`, payload, actorHeaders(actor));
+}
+
 export type BodyCarStage = {
   id: string;
   stage_name: string;

@@ -15,6 +15,7 @@ from app.api.v1.endpoints import (
     import_work_orders,
     leads,
     planner,
+    plate_labeling,
     receivables,
     repair_requests,
     settings,
@@ -40,3 +41,4 @@ api_router.include_router(bays.router)
 api_router.include_router(cameras.router)
 api_router.include_router(repair_requests.router)
 api_router.include_router(crm_tasks.router)
+api_router.include_router(plate_labeling.router)

@@ -28,6 +28,7 @@ from app.models.import_batch import ImportBatch
 from app.models.leads_settings import LeadsSettings
 from app.models.phone_source import PhoneSource
 from app.models.planner_day_master import PlannerDayMaster
+from app.models.plate_label import PlateLabelFrame
 from app.models.repair_request_attempt import RepairRequestAttempt
 from app.models.role_tab_visibility import RoleTabVisibility
 from app.models.schedule_audit_log import ScheduleAuditLog
@@ -59,6 +60,7 @@ __all__ = [
     "Department",
     "Employee",
     "PlannerDayMaster",
+    "PlateLabelFrame",
     "Workshop",
     "User",
     "SlesarkaStatus",

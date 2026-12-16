@@ -26,6 +26,7 @@ import { CostItemsTab } from "./CostItemsTab";
 import { EmployeesTab } from "./EmployeesTab";
 import { LeadsTab } from "./LeadsTab";
 import { OrgStructureTab } from "./OrgStructureTab";
+import { PlateLabelingTab } from "./PlateLabelingTab";
 import { RoleTabVisibilityCard } from "./RoleTabVisibilityCard";
 import { TelephonyTab } from "./TelephonyTab";
 import { UsersTab } from "./UsersTab";
@@ -39,6 +40,7 @@ type TabKey =
   | "finance"
   | "leads"
   | "cameras"
+  | "plate-labeling"
   | "log";
 
 const TABS: { key: TabKey; label: string }[] = [
@@ -50,6 +52,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "finance", label: "Финансы" },
   { key: "leads", label: "Заявки" },
   { key: "cameras", label: "Камеры" },
+  { key: "plate-labeling", label: "Разметка номеров" },
   { key: "log", label: "Логи" },
 ];
 
@@ -140,6 +143,7 @@ export function SettingsTabs({
       {tab === "finance" && <CostItemsTab />}
       {tab === "leads" && <LeadsTab initialSettings={leadsSettings} />}
       {tab === "cameras" && <CamerasTab initialCameras={cameras} />}
+      {tab === "plate-labeling" && <PlateLabelingTab />}
       {tab === "log" && <AuditLogTab initialEntries={auditLog} />}
     </div>
   );
