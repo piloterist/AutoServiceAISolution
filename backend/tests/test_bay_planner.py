@@ -2198,3 +2198,45 @@ def test_plate_found_without_an_open_stay_is_ignored_not_an_error(
     assert response.status_code == 201
     db_session.expire_all()
     assert db_session.scalars(select(BayOccupancy)).one().plate == "Т157КУ199"
+
+
+def test_fixing_a_plate_splits_the_stay_that_was_merged_around_it(
+    client, auth_headers, db_session, workshop, statuses, bay_id
+) -> None:
+    """2026-12-16, Бокс 5: между двумя заездами А номер другой машины был прочитан неуверенно, и
+    возврат А склеился с её первым заездом; когда оператор исправил номер чужой машины, заезд
+    разделился обратно: А до, чужая, А после."""
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "А612СМ777", 0.95, moment(10)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "exit_confirmed", "А612СМ777", 0.95, moment(10, 40)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "Е777РС77", 0.25, moment(10, 42)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "exit_confirmed", "Е777РС77", 0.25, moment(10, 55)
+    )
+    _event(client, auth_headers, bay_id, "entry_confirmed", None, moment(11, 5))
+    db_session.expire_all()
+    first, other, back = db_session.scalars(
+        select(BayOccupancy).order_by(BayOccupancy.started_at)
+    ).all()
+    assert _patch_plate(client, auth_headers, back.id, plate="А612СМ777").status_code == 200
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert [s.plate for s in stays] == ["А612СМ777", "Е777РС77"]  # склеилось, чужая внутри
+    assert stays[0].ended_at is None
+
+    response = _patch_plate(client, auth_headers, other.id, plate="В838МВ797")
+
+    assert response.status_code == 200, response.text
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert [s.plate for s in stays] == ["А612СМ777", "В838МВ797", "А612СМ777"]
+    assert stays[0].ended_at == moment(10, 40) and stays[1].ended_at == moment(10, 55)
+    assert stays[2].started_at == moment(11, 5) and stays[2].ended_at is None
+    events = {e.id: e for e in db_session.scalars(select(BayEvent))}
+    assert "заезды объединены" not in (events[stays[0].exit_event_id].note or "")
+    assert "не учтён" not in (events[stays[2].entry_event_id].note or "")

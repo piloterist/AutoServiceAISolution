@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models.bay import (
+    EVENT_ENTRY_CONFIRMED,
     EVENT_EXIT_CONFIRMED,
     ISSUE_NO_WORK_ORDER,
     ISSUE_RESOLVED_AUTO,
@@ -944,7 +945,10 @@ def correct_plate(
             issue.resolution_note = "Номер исправлен, заказ-наряд найден"
     if entry.work_order_id is None:  # и у уехавшей машины: работа без заказ-наряда остаётся ошибкой
         _open_issue(db, bay, entry, interval)
-    interval = merge_same_plate_stay(db, interval, who=who) or interval
+    merged = merge_same_plate_stay(db, interval, who=who)
+    if merged is None:
+        split_swallowed_stay(db, interval, who=who)
+    interval = merged or interval
     db.commit()
     db.refresh(interval)
     return interval, bay
@@ -1111,6 +1115,80 @@ def merge_same_plate_stay(db: Session, interval: BayOccupancy, *, who: str) -> B
     db.flush()
     logger.info("bay_stays_merged", keep=str(keep.id), absorbed=str(absorb.id), who=who)
     return keep
+
+
+def split_swallowed_stay(db: Session, stay: BayOccupancy, *, who: str) -> BayOccupancy | None:
+    """Обратное объединению. Заезд другой машины был неуверенным, и пока оператор его не исправил,
+    возврат первой машины склеился с её прежним заездом, а чужой заезд оказался «внутри»
+    (2026-12-16, Бокс 5: В606МО777, между её заездами - В838МВ797 с номером, прочитанным на
+    25%). Когда этот заезд стал настоящим (номер исправлен), общий заезд снова делится на два:
+    до чужой машины и после неё. Возвращает вновь открытый заезд или None, если делить нечего."""
+    if stay.ended_at is None or not stay.plate or not _is_real_stay(db, stay):
+        return None
+    outer = db.scalars(
+        select(BayOccupancy)
+        .where(
+            BayOccupancy.bay_id == stay.bay_id,
+            BayOccupancy.id != stay.id,
+            BayOccupancy.started_at < stay.started_at,
+            BayOccupancy.ended_at.is_(None),
+        )
+        .order_by(BayOccupancy.started_at.desc())
+        .limit(1)
+    ).first()
+    if outer is None or not outer.plate or outer.plate[:6] == stay.plate[:6]:
+        return None
+    prefix = outer.plate[:6]
+    swallowed_mark = f"{IGNORED_MARK}: объединён с заездом"
+    cancelled_mark = f"{CANCELLED_EXIT_MARK}: заезды объединены"
+    entries = db.scalars(
+        select(BayEvent)
+        .where(
+            BayEvent.bay_id == stay.bay_id,
+            BayEvent.event_type == EVENT_ENTRY_CONFIRMED,
+            BayEvent.occurred_at >= stay.ended_at,
+            BayEvent.note.contains(swallowed_mark),
+        )
+        .order_by(BayEvent.occurred_at)
+    )
+    entry = next((e for e in entries if (e.plate or "")[:6] == prefix), None)
+    exits = db.scalars(
+        select(BayEvent)
+        .where(
+            BayEvent.bay_id == stay.bay_id,
+            BayEvent.event_type == EVENT_EXIT_CONFIRMED,
+            BayEvent.occurred_at >= outer.started_at,
+            BayEvent.occurred_at <= stay.started_at,
+            BayEvent.note.contains(cancelled_mark),
+        )
+        .order_by(BayEvent.occurred_at.desc())
+    )
+    exit_event = next((e for e in exits if (e.plate or "")[:6] == prefix), None)
+    if entry is None or exit_event is None:
+        return None
+    if (
+        db.scalar(select(BayOccupancy.id).where(BayOccupancy.entry_event_id == entry.id))
+        is not None
+    ):
+        return None
+    exit_event.note = (
+        (exit_event.note or "").replace(f"; {cancelled_mark}", "").replace(cancelled_mark, "")
+    )
+    entry.note = (entry.note or "").split(f"; {swallowed_mark}")[0]
+    outer.ended_at = exit_event.occurred_at
+    outer.exit_event_id = exit_event.id
+    reopened = BayOccupancy(
+        bay_id=outer.bay_id,
+        plate=outer.plate,
+        started_at=entry.occurred_at,
+        entry_event_id=entry.id,
+        review_status=entry.review_status,
+        workshop_job_id=outer.workshop_job_id,
+    )
+    db.add(reopened)
+    db.flush()
+    logger.info("bay_stay_split", outer=str(outer.id), reopened=str(reopened.id), who=who)
+    return reopened
 
 
 def tick(db: Session, now: datetime | None = None) -> tuple[int, int]:
