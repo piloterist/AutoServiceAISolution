@@ -32,6 +32,11 @@ CROP_PADS = (0.0, 0.05)
 # узлом; нет файла - пробуем скачать библиотекой; не вышло - работаем с одним детектором.
 SECOND_MODEL_FILE = "yolo-v9-s-608-license-plates-end2end.onnx"
 SECOND_MODEL_NAME = "yolo-v9-s-608-license-plate-end2end"
+# Основной детектор для боксов: RF-DETR, дообученный на кадрах Pan Motors (2026-12-17; на непросмотренных
+# при обучении кадрах нашёл номер в 37 из 37, в т.ч. 19 из 19 на поднятых машинах; прежняя схема - 84%).
+# Нет файла или не загрузился - работаем по-старому.
+RFDETR_MODEL_FILE = "rfdetr-plates.onnx"
+RFDETR_THRESHOLD = 0.35
 # Порядок поиска без заданной области (detect_roi пусто или весь кадр): обычный проход по всему кадру
 # (как раньше); если номера нет - глубокий поиск: сначала нижняя часть кадра (номер обычной машины),
 # потом верх (машина на подъёмнике), каждый раз два детектора.
@@ -82,7 +87,20 @@ class PlatePipeline:
         self.next_deep = 0.0
         self.deep_interval = 15.0  # секунд между глубокими поисками, если ничего не найдено
         self.second = self._load_second(create_detector, options) if layered else None
+        self.primary = self._load_rfdetr(options) if layered else None
         self.ocr = LicensePlateRecognizer(OCR_MODEL, sess_options=options)
+
+    @staticmethod
+    def _load_rfdetr(options):
+        local = Path(os.environ.get("ESP_MODELS_DIR") or Path(__file__).resolve().parent / "models") / RFDETR_MODEL_FILE
+        if not local.exists():
+            return None
+        try:
+            from rfdetr_plate import RfDetrPlateDetector
+
+            return RfDetrPlateDetector(str(local), sess_options=options, threshold=RFDETR_THRESHOLD)
+        except Exception:  # noqa: BLE001 - необязателен
+            return None
 
     @staticmethod
     def _load_second(create_detector, options):
@@ -141,6 +159,11 @@ class PlatePipeline:
             if found is not None:
                 return found
             self.hint = None
+        if self.primary is not None:
+            found = self._try(frame, self.roi or FULL_VIEW, self.primary)
+            if found is not None:
+                self.hint = (self.roi or FULL_VIEW, self.primary)
+                return found
         found = self._try(frame, self.roi or FULL_VIEW, self.detector)
         if found is not None or self.roi:
             return found
