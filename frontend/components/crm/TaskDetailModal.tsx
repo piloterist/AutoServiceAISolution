@@ -269,6 +269,26 @@ function TaskDetail({
     }
   };
 
+  // «Есть заявка на ремонт, созданная ... Связать»: заявка старше звонка, автоматика её не взяла.
+  const [linking, setLinking] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const linkRequest = async () => {
+    setLinking(true);
+    setLinkError(null);
+    try {
+      const res = await fetch(`/api/crm-tasks/${task.id}/link-request`, { method: "POST" });
+      const body = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(body.error ?? "Не удалось связать");
+      await loadDetail();
+      onChanged();
+    } catch (err) {
+      setLinkError(err instanceof Error ? err.message : "Не удалось связать");
+    } finally {
+      setLinking(false);
+    }
+  };
+  const candidate = detail?.request_candidate ?? null;
+
   const numberRow = (label: string, number: string | null) =>
     number && (
       <div className="task-detail-row">
@@ -403,11 +423,22 @@ function TaskDetail({
                 </button>
               )}
               {navButton("Запись на осмотр", plannerHref, "Записи в планировщике пока нет")}
-              {navButton(
-                "Заявка на ремонт",
-                detail?.request_id ? `/work-orders/${detail.request_id}?back=${boardBack}` : null,
-                "Заявки на ремонт пока нет",
-              )}
+              <span className="task-detail-offer-wrap">
+                {candidate && (
+                  <span className="task-detail-offer">
+                    Есть заявка на ремонт, созданная {formatMoment(candidate.created_at, true).slice(0, 10)}.{" "}
+                    <button type="button" className="task-detail-offer-link" disabled={linking} onClick={() => void linkRequest()}>
+                      {linking ? "Связываем…" : "Связать"}
+                    </button>
+                    {linkError && <span className="admin-form-error"> {linkError}</span>}
+                  </span>
+                )}
+                {navButton(
+                  "Заявка на ремонт",
+                  detail?.request_id ? `/work-orders/${detail.request_id}?back=${boardBack}` : null,
+                  "Заявки на ремонт пока нет",
+                )}
+              </span>
               {navButton(
                 "Заказ-наряд",
                 detail?.work_order_id ? `/work-orders/${detail.work_order_id}?back=${boardBack}` : null,

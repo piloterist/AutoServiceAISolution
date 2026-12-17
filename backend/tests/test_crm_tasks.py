@@ -1380,3 +1380,38 @@ def test_task_by_phone_finds_any_status_except_control(client, db_session, auth_
     # Другой телефон и слишком короткий номер - ничего.
     assert client.get(url, params={"phone": "9112223344"}, headers=auth_headers).json() is None
     assert client.get(url, params={"phone": "123"}, headers=auth_headers).json() is None
+
+
+# ---- «Связать»: заявка создана раньше звонка (2026-12-17) --------------------------
+
+
+def test_an_older_request_is_offered_and_linked_by_hand(client, db_session, auth_headers) -> None:
+    workshop = _workshop(db_session)
+    task = _task(db_session, _call(db_session, at=_now() - timedelta(hours=3)), workshop.id)
+    request = _document(
+        db_session, doc_type="repair_request", created=_now() - timedelta(hours=26), number="ЭП-7"
+    )
+    _document(  # чужая заявка и заявка старше окна не предлагаются
+        db_session,
+        doc_type="repair_request",
+        created=_now() - timedelta(hours=26),
+        phone="+7 999 111-22-33",
+    )
+    _document(db_session, doc_type="repair_request", created=_now() - timedelta(days=200))
+    url = f"/api/v1/crm-tasks/{task.id}"
+
+    assert client.get(url, headers=auth_headers).json()["request_candidate"] is None  # осмотра нет
+    assert client.post(f"{url}/link-request", headers=auth_headers).status_code == 422
+
+    _body_car(db_session, workshop, created_at=_now() - timedelta(hours=1))
+    assert _status(db_session, task) == "inspection"  # автоматика заявку не берёт
+    candidate = client.get(url, headers=auth_headers).json()["request_candidate"]
+    assert (candidate["id"], candidate["number"]) == (str(request.id), "ЭП-7")
+
+    response = client.post(f"{url}/link-request", headers=auth_headers)
+
+    assert response.status_code == 200, response.text
+    assert (response.json()["status"], response.json()["request_number"]) == ("thinking", "ЭП-7")
+    detail = client.get(url, headers=auth_headers).json()
+    assert detail["request_candidate"] is None and detail["request_id"] == str(request.id)
+    assert client.post(f"{url}/link-request", headers=auth_headers).status_code == 422

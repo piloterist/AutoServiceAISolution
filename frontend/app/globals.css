@@ -8602,6 +8602,40 @@ a.task-detail-navbtn:hover {
   cursor: not-allowed;
 }
 
+.task-detail-offer-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Свободное место слева от кнопки «Заявка на ремонт». */
+.task-detail-offer {
+  position: absolute;
+  right: calc(100% + 0.7rem);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16rem;
+  text-align: right;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.task-detail-offer-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.task-detail-offer-link:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .task-detail-select {
   flex: 1 1 auto;
   width: 100%;

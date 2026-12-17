@@ -2817,6 +2817,8 @@ export type CrmTaskDetail = {
   task: CrmTask;
   request_id: string | null;
   work_order_id: string | null;
+  /** «Записан на осмотр»: заявка на ремонт, созданная раньше звонка (предложение «Связать»). */
+  request_candidate: { id: string; number: string; created_at: string } | null;
   comments: CrmTaskComment[];
   /** The website lead the task was taken from (form fields, photos, site), else null. */
   lead: CrmTaskLead | null;
@@ -2891,6 +2893,10 @@ export function moveCrmTask(
   actor: Actor,
 ): Promise<CrmTask> {
   return backendPost<CrmTask>(`/api/v1/crm-tasks/${id}/move`, payload, actorHeaders(actor));
+}
+
+export function linkCrmTaskRequest(id: string, actor: Actor): Promise<CrmTask> {
+  return backendPost<CrmTask>(`/api/v1/crm-tasks/${id}/link-request`, {}, actorHeaders(actor));
 }
 
 export function assignCrmTask(

@@ -1032,6 +1032,72 @@ def comment_counts(db: Session, task_ids: list[uuid.UUID]) -> dict[uuid.UUID, in
     return {task_id: count for task_id, count in rows}
 
 
+REQUEST_CANDIDATE_DAYS = (
+    90  # заявка старше звонка не больше чем на столько дней предлагается связать
+)
+
+
+def request_candidate(db: Session, task: CrmTask) -> WorkOrder | None:
+    """Заявка на ремонт, которую автоматика не взяла, потому что создана РАНЬШЕ звонка (клиент
+    оставил её сам или приёмщик завёл до того, как звонок взяли на контроль; 2026-12-17: ЭП00000558
+    и ЭП00000559). Только для «Записан на осмотр», как и автоматика; последняя по времени. Человек
+    решает, связывать ли (link_request)."""
+    if task.status != TASK_STATUS_INSPECTION or task.request_number or not task.phone:
+        return None
+    call_at = _aware(task.call_at)
+    created = func.coalesce(WorkOrder.created_date, WorkOrder.document_date)
+    digits = func.regexp_replace(WorkOrder.phone, "[^0-9]", "", "g")
+    docs = db.scalars(
+        select(WorkOrder)
+        .where(
+            WorkOrder.doc_type == DOC_TYPE_REPAIR_REQUEST,
+            WorkOrder.phone.is_not(None),
+            digits.like(f"%{task.phone[-10:]}"),
+            created <= call_at,
+            created > call_at - timedelta(days=REQUEST_CANDIDATE_DAYS),
+        )
+        .order_by(created.desc()),
+        execution_options={"include_repair_requests": True},
+    )
+    for doc in docs:
+        if (doc.status or "").strip().lower() == REFUSED_ORDER_STATUS:
+            continue
+        if task.phone in set(phone_numbers(doc.phone)):
+            return doc
+    return None
+
+
+def link_request(
+    db: Session, task_id: uuid.UUID, *, actor_id: uuid.UUID | None, actor_name: str
+) -> CrmTask:
+    """«Связать»: карточка «Записан на осмотр» получает предложенную заявку, уходит в «Думает»."""
+    task = db.get(CrmTask, task_id)
+    if task is None:
+        raise CrmTaskNotFound("Задача не найдена")
+    request = request_candidate(db, task)
+    if request is None:
+        raise CrmTaskInvalid("Подходящей заявки на ремонт нет")
+    before = task.status
+    task.status = TASK_STATUS_THINKING
+    task.status_changed_at = datetime.now(UTC)
+    task.moved_by_name = actor_name
+    task.request_number = request.external_number
+    task.client_name = task.client_name or request.customer_name
+    _log(
+        db,
+        task,
+        {
+            "status": {"old": STATUS_TITLES[before], "new": STATUS_TITLES[task.status]},
+            "request_number": {"old": None, "new": task.request_number},
+        },
+        actor_id=actor_id,
+        actor_name=actor_name,
+    )
+    db.commit()
+    db.refresh(task)
+    return task
+
+
 def linked_document_ids(db: Session, task: CrmTask) -> tuple[uuid.UUID | None, uuid.UUID | None]:
     """(id заявки на ремонт, id заказ-наряда) по номерам на карточке - для ссылок."""
 

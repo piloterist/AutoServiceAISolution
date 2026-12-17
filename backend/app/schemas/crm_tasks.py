@@ -153,12 +153,22 @@ class CrmTaskLeadOut(BaseModel):
     created_at: datetime
 
 
+class RequestCandidateOut(BaseModel):
+    """Заявка на ремонт, созданная раньше звонка: автоматика её не взяла, человек может связать."""
+
+    id: uuid.UUID
+    number: str
+    created_at: datetime
+
+
 class CrmTaskDetailOut(BaseModel):
     """Окно лида: карточка, ссылки на заявку / заказ-наряд (если найдены) и комментарии."""
 
     task: CrmTaskOut
     request_id: uuid.UUID | None
     work_order_id: uuid.UUID | None
+    # «Записан на осмотр»: есть заявка на ремонт, созданная раньше звонка (предложение «Связать»).
+    request_candidate: RequestCandidateOut | None = None
     # Новые сверху.
     comments: list[CrmTaskCommentOut]
     # Заявка с сайта (если задача взята с неё), с полями формы и фото.

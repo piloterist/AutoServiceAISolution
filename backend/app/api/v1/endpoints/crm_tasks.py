@@ -33,6 +33,7 @@ from app.schemas.crm_tasks import (
     CrmTaskMoveIn,
     CrmTaskOut,
     CrmTaskOverdueCountOut,
+    RequestCandidateOut,
 )
 from app.services import admin_service, leads_service
 from app.services import crm_task_service as service
@@ -304,6 +305,29 @@ def move_task(
     )
 
 
+@router.post("/{task_id}/link-request", response_model=CrmTaskOut)
+def link_request(
+    task_id: uuid.UUID,
+    who: tuple[uuid.UUID | None, str] = Depends(actor),
+    db: Session = Depends(get_db),
+) -> CrmTaskOut:
+    """«Связать»: предложенная заявка на ремонт (создана раньше звонка) -> карточка в «Думает»."""
+    try:
+        task = service.link_request(db, task_id, actor_id=who[0], actor_name=who[1])
+    except service.CrmTaskError as exc:
+        raise _http_error(exc) from exc
+    settings = get_app_settings(db)
+    return _out(
+        task,
+        _workshop_labels(db),
+        settings.crm_task_warn_days,
+        settings.crm_task_overdue_days,
+        datetime.now(UTC),
+        service.comment_counts(db, [task.id]).get(task.id, 0),
+        _employee_names(db),
+    )
+
+
 def _comment_out(comment) -> CrmTaskCommentOut:
     return CrmTaskCommentOut(
         id=comment.id,
@@ -323,6 +347,7 @@ def read_task(task_id: uuid.UUID, db: Session = Depends(get_db)) -> CrmTaskDetai
     settings = get_app_settings(db)
     comments = service.list_comments(db, task.id)
     request_id, work_order_id = service.linked_document_ids(db, task)
+    candidate = service.request_candidate(db, task)
     return CrmTaskDetailOut(
         task=_out(
             task,
@@ -335,6 +360,15 @@ def read_task(task_id: uuid.UUID, db: Session = Depends(get_db)) -> CrmTaskDetai
         ),
         request_id=request_id,
         work_order_id=work_order_id,
+        request_candidate=(
+            RequestCandidateOut(
+                id=candidate.id,
+                number=candidate.external_number,
+                created_at=candidate.created_date or candidate.document_date,
+            )
+            if candidate is not None
+            else None
+        ),
         comments=[_comment_out(comment) for comment in comments],
         lead=(
             CrmTaskLeadOut(
