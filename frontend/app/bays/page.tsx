@@ -1,13 +1,13 @@
 import { BaysView } from "@/components/bays/BaysView";
 import { getWorkshops } from "@/lib/backend-api";
 import { ROLE_ADMIN } from "@/lib/auth";
-import { getCurrentUser } from "@/lib/session";
+import { getCurrentUserFresh } from "@/lib/session";
 
 // Never statically prerendered - the page depends on the logged-in user.
 export const dynamic = "force-dynamic";
 
 export default async function BaysPage() {
-  const user = await getCurrentUser();
+  const user = await getCurrentUserFresh();
   let workshops: Awaited<ReturnType<typeof getWorkshops>> = [];
   let error: string | null = null;
 

@@ -6,7 +6,7 @@ import {
   getSlesarkaStatuses,
   getWorkshops,
 } from "@/lib/backend-api";
-import { getCurrentUser } from "@/lib/session";
+import { getCurrentUserFresh } from "@/lib/session";
 
 // Must never be statically prerendered - same reasoning as every other
 // data-backed page here (see app/work-orders/page.tsx).
@@ -70,7 +70,7 @@ export default async function PlannerPage({
     // Already defaults to [] above.
   }
 
-  const user = await getCurrentUser();
+  const user = await getCurrentUserFresh();
 
   return (
     <div className="full-width-page">
