@@ -602,13 +602,14 @@ def _event_with_confidence(client, headers, bay, kind, plate, confidence, at):
     return response.json()
 
 
-def test_a_low_confidence_entry_does_not_create_a_planner_record(
+def test_a_low_confidence_entry_still_creates_a_planner_record(
     client, auth_headers, bay_id, workshop, statuses, db_session
 ) -> None:
     _event_with_confidence(
         client, auth_headers, bay_id, "entry_confirmed", "Е479АР77", 0.25, moment(15, 46)
     )
-    assert db_session.scalars(select(WorkshopJob)).all() == []
+    [unsure] = db_session.scalars(select(WorkshopJob)).all()  # запись есть, номер как прочитан
+    assert unsure.plate == "Е479АР77"
 
     _event_with_confidence(
         client, auth_headers, bay_id, "exit_confirmed", "Е479АР77", 0.25, moment(16, 30)
@@ -616,8 +617,8 @@ def test_a_low_confidence_entry_does_not_create_a_planner_record(
     _event_with_confidence(
         client, auth_headers, bay_id, "entry_confirmed", "Е747АО997", 0.93, moment(17, 0)
     )
-    jobs = db_session.scalars(select(WorkshopJob)).all()
-    assert len(jobs) == 1 and jobs[0].plate == "Е747АО997"
+    jobs = db_session.scalars(select(WorkshopJob).order_by(WorkshopJob.created_at)).all()
+    assert [j.plate for j in jobs] == ["Е479АР77", "Е747АО997"]
 
 
 def test_a_car_without_a_plate_still_gets_a_planner_record_that_shows_the_error(
@@ -1438,14 +1439,14 @@ def test_a_work_order_linked_by_hand_to_another_car_is_kept_when_the_plate_is_fi
     assert db_session.get(WorkshopJob, job.id).work_order_id == mine.id  # привязан не по номеру
 
 
-def test_correcting_an_unsure_stay_creates_the_plan_record_to_attach_the_order_to(
+def test_correcting_an_unsure_stay_updates_the_plan_record_to_attach_the_order_to(
     client, auth_headers, db_session, workshop, statuses, bay_id
 ) -> None:
     _event_with_confidence(
         client, auth_headers, bay_id, "entry_confirmed", "В960НО098", 0.5, moment(11, 18)
     )
     interval = db_session.scalars(select(BayOccupancy)).one()
-    assert interval.workshop_job_id is None  # неуверенный номер: записи в плане нет
+    assert interval.workshop_job_id is not None  # запись плана есть и при неуверенном номере
 
     response = _patch_plate(client, auth_headers, interval.id, no_plate=True)
 
@@ -1735,8 +1736,8 @@ def test_fixing_a_plate_to_that_of_an_earlier_stay_merges_the_two_stays(
     kept = stays[0]
     assert kept.started_at == moment(10) and kept.ended_at == moment(12, 30)
     assert kept.workshop_job_id == first_job
-    # Запись плана второго заезда (её завела камера) отменена, у первой конец - время выезда.
-    assert db_session.get(WorkshopJob, second_job).status_id == statuses["Отмена"].id
+    # Запись плана второго заезда (её завела камера) удалена, у первой конец - время выезда.
+    assert db_session.get(WorkshopJob, second_job) is None
     assert db_session.get(WorkshopJob, first_job).end_time == time(12, 30)
     # Ошибка «нет заказ-наряда» осталась одна, у общего заезда.
     open_issues = db_session.scalars(select(BayIssue).where(BayIssue.resolved_at.is_(None))).all()
@@ -2240,3 +2241,31 @@ def test_fixing_a_plate_splits_the_stay_that_was_merged_around_it(
     events = {e.id: e for e in db_session.scalars(select(BayEvent))}
     assert "заезды объединены" not in (events[stays[0].exit_event_id].note or "")
     assert "не учтён" not in (events[stays[2].entry_event_id].note or "")
+
+
+def test_an_unsure_return_gets_a_plan_record_deleted_when_the_plate_matches_earlier_stay(
+    client, auth_headers, db_session, workshop, statuses, bay_id
+) -> None:
+    """2026-12-17, Бокс 1: машина «уехала» и вернулась, номер прочитан на 29%. Запись плана
+    создаётся сразу; исправили номер на прежний - заезды склеились, лишняя запись удалена."""
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "У392СЕ43", 0.95, moment(10)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "exit_confirmed", "У922ЕЕ33", 0.33, moment(12, 0)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "М399ТР99", 0.29, moment(12, 5)
+    )
+    db_session.expire_all()
+    assert len(db_session.scalars(select(WorkshopJob)).all()) == 2
+    second = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()[-1]
+    assert second.workshop_job_id is not None
+
+    response = _patch_plate(client, auth_headers, second.id, plate="У392СЕ43")
+
+    assert response.status_code == 200, response.text
+    db_session.expire_all()
+    (stay,) = db_session.scalars(select(BayOccupancy)).all()
+    (job,) = db_session.scalars(select(WorkshopJob)).all()
+    assert stay.ended_at is None and stay.workshop_job_id == job.id

@@ -86,7 +86,7 @@ SLOT_MINUTES = 30
 LEGACY_AUTO_WORK_DESCRIPTION = "Создано автоматически: машина заехала в бокс"
 # Запись в плане автоматически не создаётся, если номер распознан с меньшей уверенностью.
 MIN_CONFIDENCE_FOR_NEW_JOB = Decimal("0.70")
-LOW_CONFIDENCE_NOTE = "запись в планировщике не создана: номер распознан с уверенностью ниже 70 %"
+LOW_CONFIDENCE_NOTE = "номер распознан с уверенностью ниже 70 %: заказ-наряд по нему не ищем"
 
 
 class IssueNotFound(Exception):
@@ -462,18 +462,19 @@ def on_entry(db: Session, event: BayEvent) -> None:
             job = _create_job(db, workshop, bay.sort_order, moment, event, like=job)
         elif job is not None:
             _start_job(db, job, event, move_to_post=_post_to_move_to(db, workshop, bay))
-        elif (
-            event.plate
-            and event.ocr_confidence is not None
-            and event.ocr_confidence < MIN_CONFIDENCE_FOR_NEW_JOB
-        ):
-            # Номер, скорее всего, прочитан неверно: записи на несуществующую машину не плодим.
-            # Заезд БЕЗ номера (уверенность 0 - читать нечего) сюда не относится: машина в боксе
-            # настоящая, запись без госномера создаётся (2026-12-12, Бокс 4).
-            event.note = (
-                f"{event.note}; {LOW_CONFIDENCE_NOTE}" if event.note else LOW_CONFIDENCE_NOTE
-            )
         else:
+            if (
+                event.plate
+                and event.ocr_confidence is not None
+                and event.ocr_confidence < MIN_CONFIDENCE_FOR_NEW_JOB
+            ):
+                # Номер, скорее всего, прочитан неверно, но машина в боксе настоящая: запись плана
+                # создаётся всегда (2026-12-17, Бокс 1: номер на 29%, записи не было). Если номер
+                # поправят и он окажется номером прежнего заезда, заезды склеятся, а лишняя
+                # запись удалится. Пометка нужна, чтобы не искать заказ-наряд по мусорному номеру.
+                event.note = (
+                    f"{event.note}; {LOW_CONFIDENCE_NOTE}" if event.note else LOW_CONFIDENCE_NOTE
+                )
             job = _create_job(db, workshop, bay.sort_order, moment, event)
         if job is not None:
             interval.workshop_job_id = job.id
@@ -1007,15 +1008,22 @@ def _add_note(event: BayEvent | None, text: str) -> None:
 
 
 def _cancel_camera_job(db: Session, job: WorkshopJob | None, who: str, by_camera) -> None:
-    """Запись плана, которую завела камера и которая стала лишней, - «Отмена» (запись, созданную
-    людьми, не трогаем)."""
+    """Запись плана, которую завела камера и которая стала лишней, удаляется (след остаётся в
+    журнале планировщика); запись, созданную людьми, не трогаем."""
     if job is None or not by_camera(job):
         return
-    cancelled = _status(db, STATUS_CANCELLED)
-    if cancelled is not None and job.status_id != cancelled.id:
-        before = _snapshot(job)
-        job.status_id = cancelled.id
-        _log(db, job, before, actor=who)
+    audit_log_service.record_change(
+        db,
+        entity_type=ENTITY_WORKSHOP_JOB,
+        entity_id=job.id,
+        action="delete",
+        changes={f: {"old": _jsonable(getattr(job, f)), "new": None} for f in _JOB_LOGGED_FIELDS},
+        actor_user_id=None,
+        actor_name=who,
+        work_order_id=job.work_order_id,
+        car_description=job.car_description,
+    )
+    db.delete(job)
 
 
 def merge_same_plate_stay(db: Session, interval: BayOccupancy, *, who: str) -> BayOccupancy | None:
