@@ -917,6 +917,35 @@ table.admin-data-table td {
   width: min(1080px, 92vw);
 }
 
+/* Окно записи слесарного планировщика (WorkshopJobDialog): на 30 % шире обычного (520 -> 676 px),
+   поля не вылезают из своих колонок, кнопки внизу не переносят текст. */
+.admin-modal--job {
+  width: min(676px, 94vw);
+}
+
+.admin-modal--job .admin-form-grid > .admin-form-field,
+.admin-modal--job .admin-form-field {
+  min-width: 0;
+}
+
+.admin-modal--job .admin-form-field input,
+.admin-modal--job .admin-form-field select,
+.admin-modal--job .admin-form-field textarea,
+.admin-modal--job .admin-form-field .date-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.admin-modal--job .admin-form-actions {
+  flex-wrap: wrap;
+}
+
+.admin-modal--job .admin-form-actions .admin-btn {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
 .admin-modal::backdrop {
   background: rgba(10, 15, 25, 0.45);
 }

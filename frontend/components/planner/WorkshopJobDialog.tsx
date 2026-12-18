@@ -202,6 +202,7 @@ export function WorkshopJobDialog({
       <AdminModal
         open={open}
         title={form.jobId ? "Запись на пост" : "Новая запись"}
+        className="admin-modal--job"
         onClose={onClose}
         headerActions={
           form.workOrderId && (

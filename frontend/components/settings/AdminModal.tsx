@@ -13,6 +13,7 @@ export function AdminModal({
   wide,
   headerActions,
   closeOnBackdropClick,
+  className,
 }: {
   open: boolean;
   title: React.ReactNode;
@@ -31,6 +32,8 @@ export function AdminModal({
    * stray click; a read-only panel (e.g. Planner's missed-calls list)
    * wants this. */
   closeOnBackdropClick?: boolean;
+  /** Дополнительный класс окна (например, admin-modal--job: окно записи слесарного планировщика). */
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
 
@@ -44,7 +47,7 @@ export function AdminModal({
   return (
     <dialog
       ref={ref}
-      className={wide ? "admin-modal admin-modal--wide" : "admin-modal"}
+      className={[wide ? "admin-modal admin-modal--wide" : "admin-modal", className].filter(Boolean).join(" ")}
       onClose={onClose}
       onClick={
         closeOnBackdropClick
