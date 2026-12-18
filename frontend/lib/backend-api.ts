@@ -2339,11 +2339,11 @@ export function getCashBook(
 // "В Excel": the cash book of one desk over a period as an .xlsx file (the raw bytes
 // and the backend's own Content-Disposition, which carries the file name).
 export async function getCashExcel(
-  params: { workshopId: string; dateFrom: string; dateTo: string },
+  params: { workshopId?: string | null; dateFrom: string; dateTo: string },
   actor: CashActor,
 ): Promise<{ body: ArrayBuffer; contentType: string; contentDisposition: string | null }> {
   const url = new URL("/api/v1/cash/export", API_URL);
-  url.searchParams.set("workshop_id", params.workshopId);
+  if (params.workshopId) url.searchParams.set("workshop_id", params.workshopId); // без цеха - все доступные
   url.searchParams.set("date_from", params.dateFrom);
   url.searchParams.set("date_to", params.dateTo);
   const res = await fetch(url, {

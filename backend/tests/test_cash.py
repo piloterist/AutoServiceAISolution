@@ -838,7 +838,7 @@ def test_excel_rows_have_two_balance_rows_for_every_day_and_carry_the_balance(
         DAY + timedelta(days=2),
     )
 
-    assert [(d.day, op, wo, comment, str(a)) for d, op, wo, comment, a in rows] == [
+    assert [(d.day, op, wo, comment, str(a)) for d, op, wo, comment, a, _w in rows] == [
         (10, "Остаток на начало", None, None, "1000.00"),
         (10, "Приход НАЛ", "ПС00000001", None, "500.00"),  # one row per entry
         (10, "Приход НАЛ", None, "сдача", "200.00"),
@@ -886,6 +886,7 @@ def test_excel_file_is_a_filtered_table_with_the_requested_columns(
         "Год",
         "Месяц",
         "День",
+        "Цех",
         "Операция",
         "Заказ-наряд",
         "Комментарий",
@@ -893,12 +894,37 @@ def test_excel_file_is_a_filtered_table_with_the_requested_columns(
     ]
     assert [c.value for c in sheet[2]][:2] == [2026, "Октябрь"]
     assert sheet[2][2].value.date() == DAY and sheet[2][2].number_format == "DD.MM.YYYY"
-    assert [c.value for c in sheet[3]][3:] == ["Приход НАЛ", "ПС00000001", "аванс", 500]
-    assert [c.value for c in sheet[4]][3:] == ["Расход НАЛ", None, None, -120]
+    assert sheet[2][3].value == sheet[3][3].value and "—" in sheet[2][3].value  # «Цех»
+    assert [c.value for c in sheet[3]][4:] == ["Приход НАЛ", "ПС00000001", "аванс", 500]
+    assert [c.value for c in sheet[4]][4:] == ["Расход НАЛ", None, None, -120]
     table = next(iter(sheet.tables.values()))
-    assert table.ref == "A1:G7" and table.autoFilter is not None  # filter on every column
+    assert table.ref == "A1:H7" and table.autoFilter is not None  # filter on every column
     # header + opening, 2 entries, closing + the empty day's 2 rows
     assert sheet.max_row == 7
+
+
+def test_excel_export_without_a_workshop_covers_every_desk_the_caller_may_see(
+    client, db_session: Session, world: dict, auth_headers: dict
+) -> None:
+    """«Цех: Все»: столы по очереди, у каждой строки свой цех; пустой стол пропускается."""
+    import io
+
+    from openpyxl import load_workbook
+
+    _add(db_session, world, KIND_CASH_IN, "500", DAY)
+    headers = {**auth_headers, "X-Actor-User-Id": str(world["cashier"].id)}
+
+    response = client.get(
+        "/api/v1/cash/export",
+        params={"date_from": "2026-10-10", "date_to": "2026-10-10"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200, response.text
+    sheet = load_workbook(io.BytesIO(response.content)).active
+    desks = {row[3].value for row in sheet.iter_rows(min_row=2)}
+    assert len(desks) == 1  # доступен один стол, второй - чужой - в файл не попадает
+    assert sheet.max_row == 4  # остаток на начало, операция, остаток на конец
 
 
 def test_excel_export_of_a_foreign_desk_is_forbidden(

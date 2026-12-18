@@ -98,20 +98,25 @@ XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.s
 
 @router.get("/export")
 def export_excel(
-    workshop_id: uuid.UUID,
     date_from: date,
     date_to: date,
+    workshop_id: uuid.UUID | None = None,
     who: tuple[uuid.UUID | None, str] = Depends(actor),
     db: Session = Depends(get_db),
 ) -> Response:
-    """Every operation of one cash desk over [date_from, date_to] as an Excel table
-    (Год / Месяц / День / Операция / Сумма, two balance rows for every day)."""
+    """Every operation of one cash desk (without `workshop_id` - of every desk the caller may
+    see) over [date_from, date_to] as an Excel table (Год / Месяц / День / Цех / Операция /
+    Сумма, two balance rows for every day)."""
     access = cash_service.get_access(db, who[0])
     try:
         rows = cash_export_service.export_rows(db, access, workshop_id, date_from, date_to)
     except CashError as exc:
         raise _http_error(exc) from exc
-    label = cash_service._workshop_label(db, workshop_id).replace("/", "-")
+    label = (
+        cash_service._workshop_label(db, workshop_id).replace("/", "-")
+        if workshop_id is not None
+        else "все цеха"
+    )
     filename = f"Касса {label} {date_from:%d.%m.%Y}-{date_to:%d.%m.%Y}.xlsx"
     return Response(
         content=cash_export_service.build_workbook(rows),

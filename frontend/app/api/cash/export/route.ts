@@ -1,4 +1,4 @@
-// Касса -> "В Excel": the cash book of one desk over a period as an .xlsx download.
+// Касса -> "В Excel": the cash book of one desk (or of all the user's desks) over a period as an .xlsx download.
 // The backend decides from the caller's id which desks they may read (403 otherwise).
 import { NextRequest, NextResponse } from "next/server";
 
@@ -11,14 +11,11 @@ export async function GET(request: NextRequest) {
   if (!user) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
 
   const params = request.nextUrl.searchParams;
-  const workshopId = params.get("workshop_id");
+  const workshopId = params.get("workshop_id"); // пусто - «Все» цеха, которые доступны пользователю
   const dateFrom = params.get("date_from");
   const dateTo = params.get("date_to");
-  if (!workshopId || !dateFrom || !dateTo) {
-    return NextResponse.json(
-      { error: "workshop_id, date_from and date_to are required" },
-      { status: 400 },
-    );
+  if (!dateFrom || !dateTo) {
+    return NextResponse.json({ error: "date_from and date_to are required" }, { status: 400 });
   }
 
   try {

@@ -52,6 +52,9 @@ export function CashView({ context }: { context: CashContext }) {
   // card, whatever the filter says.
   const [scope, setScope] = useState<CashScope>("all");
   const [cardHolderId, setCardHolderId] = useState("");
+  // Поле «Цех» под «Кассой» (product ask, 2026-12-18): "" = «Все». Влияет на «Показать» (книга
+  // этого цеха, а не всех) и на выгрузку в Excel (в файле колонка «Цех»).
+  const [deskFilter, setDeskFilter] = useState("");
   const cardHolder = context.card_holders.find((h) => h.id === cardHolderId) ?? null;
   const [lock, setLock] = useState({ from: context.lock_from, to: context.lock_to });
   // Search by work-order number: every hit of the desk, earliest first. The chosen period stays;
@@ -191,10 +194,14 @@ export function CashView({ context }: { context: CashContext }) {
     setTo(draftTo);
   };
   const showAllDesks = () => {
-    if (!allDesks) {
-      setHits([]);
-      setSearchActive(false);
-      setSearchNote(null);
+    setHits([]);
+    setSearchActive(false);
+    setSearchNote(null);
+    if (deskFilter) {
+      // Выбран цех: «Показать» открывает книгу именно этого цеха.
+      setWorkshopId(deskFilter);
+      setAllDesks(false);
+    } else if (!allDesks) {
       setAllDesks(true);
     }
     applyPeriod();
@@ -295,6 +302,24 @@ export function CashView({ context }: { context: CashContext }) {
         </div>
 
         <div className="cash-filter">
+          <label htmlFor="cash-desk">Цех</label>
+          <select
+            id="cash-desk"
+            className="cash-filter-select"
+            value={deskFilter}
+            onChange={(event) => setDeskFilter(event.target.value)}
+            title="Цех для кнопок «Показать» и «В Excel»"
+          >
+            <option value="">Все</option>
+            {context.workshops.map((w) => (
+              <option key={w.id} value={w.id}>
+                {workshopLabels.get(w.id)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="cash-filter">
           <label htmlFor="cash-card-holder">Личная карта</label>
           <select
             id="cash-card-holder"
@@ -335,8 +360,8 @@ export function CashView({ context }: { context: CashContext }) {
             type="button"
             className="admin-btn admin-btn-primary cash-period-apply"
             onClick={showAllDesks}
-            disabled={!periodChanged && allDesks}
-            title="Показать книгу по полю «Касса» - по всем подразделениям"
+            disabled={!periodChanged && (deskFilter ? !allDesks && workshopId === deskFilter : allDesks)}
+            title="Показать книгу по полям «Касса» и «Цех» (цех «Все» - по всем подразделениям)"
           >
             Показать
           </button>
@@ -345,11 +370,11 @@ export function CashView({ context }: { context: CashContext }) {
             Сбросить
           </button>
           {/* A plain link: the file is built by the server and just opens/downloads - nothing is saved by us. */}
-          {workshopId && draftFrom && draftTo && draftFrom <= draftTo ? (
+          {draftFrom && draftTo && draftFrom <= draftTo ? (
             <a
               className="admin-btn cash-period-apply cash-period-excel"
-              href={`/api/cash/export?workshop_id=${workshopId}&date_from=${draftFrom}&date_to=${draftTo}`}
-              title="Все операции кассы за указанный период — файл Excel"
+              href={`/api/cash/export?${deskFilter ? `workshop_id=${deskFilter}&` : ""}date_from=${draftFrom}&date_to=${draftTo}`}
+              title="Все операции кассы за указанный период по выбранному цеху (или по всем) — файл Excel, есть колонка «Цех»"
             >
               В Excel
             </a>

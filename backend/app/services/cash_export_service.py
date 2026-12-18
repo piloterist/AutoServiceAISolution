@@ -1,6 +1,6 @@
 """Касса -> "В Excel" (product ask, 2026-10-27): every operation of one cash desk
-over a period as an Excel table - Год / Месяц / День / Операция / Заказ-наряд /
-Комментарий / Сумма.
+over a period as an Excel table - Год / Месяц / День / Цех / Операция /
+Заказ-наряд / Комментарий / Сумма.
 
 Every day of the period has at least two rows, "Остаток на начало" and
 "Остаток на конец" (the cash balance, card payments never touch it), with the
@@ -55,27 +55,41 @@ MONTHS = (
     "Декабрь",
 )
 
-# (day, operation, work order number, comment, amount)
-Row = tuple[date, str, str | None, str | None, Decimal]
+# (day, operation, work order number, comment, amount, workshop "Подразделение — Цех")
+Row = tuple[date, str, str | None, str | None, Decimal, str]
 
 
 def export_rows(
     db: Session,
     access: CashAccess,
-    workshop_id: uuid.UUID,
+    workshop_id: uuid.UUID | None,
     date_from: date,
     date_to: date,
 ) -> list[Row]:
     """One row per cash entry plus the two balance rows of every day of
     [date_from, date_to], oldest first: the opening balance, the day's entries
     (by kind, then entry time; an expense is negative), the closing balance
-    (= the next day's opening)."""
-    cash_service._require(access, workshop_id)
+    (= the next day's opening). Without `workshop_id` - every desk the caller may see, one
+    after another (a desk without any entry in the period and with a zero balance is skipped);
+    every row carries its workshop."""
     if date_to < date_from:
         raise CashInvalid("Дата «по» не может быть раньше даты «с»")
     if (date_to - date_from).days + 1 > MAX_DAYS:
         raise CashInvalid("Слишком длинный период для выгрузки")
+    if workshop_id is not None:
+        cash_service._require(access, workshop_id)
+        return _desk_rows(db, workshop_id, date_from, date_to, skip_empty=False)
+    labelled = sorted((cash_service._workshop_label(db, wid), wid) for wid in access.workshop_ids)
+    rows: list[Row] = []
+    for _label, wid in labelled:
+        rows.extend(_desk_rows(db, wid, date_from, date_to, skip_empty=True))
+    return rows
 
+
+def _desk_rows(
+    db: Session, workshop_id: uuid.UUID, date_from: date, date_to: date, *, skip_empty: bool
+) -> list[Row]:
+    label = cash_service._workshop_label(db, workshop_id)
     before = CashEntry.entry_date < date_from
     balance = cash_service._sum(db, {workshop_id}, KIND_CASH_IN, before) - cash_service._sum(
         db, {workshop_id}, KIND_CASH_OUT, before
@@ -93,12 +107,14 @@ def export_rows(
     ):
         by_day.setdefault(entry.entry_date, []).append(entry)
 
+    if skip_empty and not by_day and balance == 0:
+        return []
     rows: list[Row] = []
     day = date_from
     while day <= date_to:
         # stable sort: the entry time order is kept inside a kind
         entries = sorted(by_day.get(day, []), key=lambda e: OPERATION_ORDER.index(e.kind))
-        rows.append((day, OPENING, None, None, cash_service._money(balance)))
+        rows.append((day, OPENING, None, None, cash_service._money(balance), label))
         for entry in entries:
             sign = -1 if entry.kind == KIND_CASH_OUT else 1
             rows.append(
@@ -108,13 +124,14 @@ def export_rows(
                     entry.work_order_number,
                     entry.comment,
                     cash_service._money(sign * entry.amount),
+                    label,
                 )
             )
             if entry.kind == KIND_CASH_IN:
                 balance += entry.amount
             elif entry.kind == KIND_CASH_OUT:
                 balance -= entry.amount
-        rows.append((day, CLOSING, None, None, cash_service._money(balance)))
+        rows.append((day, CLOSING, None, None, cash_service._money(balance), label))
         day += timedelta(days=1)
     return rows
 
@@ -125,11 +142,20 @@ def build_workbook(rows: list[Row]) -> bytes:
     ws = wb.active
     ws.title = "Касса"
 
-    headers = ["Год", "Месяц", "День", "Операция", "Заказ-наряд", "Комментарий", "Сумма"]
+    headers = ["Год", "Месяц", "День", "Цех", "Операция", "Заказ-наряд", "Комментарий", "Сумма"]
     ws.append(headers)
-    for day, operation, work_order, comment, amount in rows:
+    for day, operation, work_order, comment, amount, workshop in rows:
         ws.append(
-            [day.year, MONTHS[day.month - 1], day, operation, work_order, comment, float(amount)]
+            [
+                day.year,
+                MONTHS[day.month - 1],
+                day,
+                workshop,
+                operation,
+                work_order,
+                comment,
+                float(amount),
+            ]
         )
 
     last_row = len(rows) + 1
@@ -137,15 +163,15 @@ def build_workbook(rows: list[Row]) -> bytes:
         ws.cell(row=row, column=1).number_format = "0"
         ws.cell(row=row, column=3).number_format = "DD.MM.YYYY"
         ws.cell(row=row, column=3).alignment = Alignment(horizontal="left")
-        ws.cell(row=row, column=7).number_format = "#,##0.00"
+        ws.cell(row=row, column=8).number_format = "#,##0.00"
 
-    table = Table(displayName="KassaOperacii", ref=f"A1:G{last_row}")
+    table = Table(displayName="KassaOperacii", ref=f"A1:H{last_row}")
     table.tableStyleInfo = TableStyleInfo(
         name="TableStyleMedium2", showRowStripes=True, showColumnStripes=False
     )
     ws.add_table(table)  # a table carries the filter buttons on every header
 
-    for col, width in zip(range(1, 8), (8, 14, 14, 20, 16, 40, 16), strict=True):
+    for col, width in zip(range(1, 9), (8, 14, 14, 26, 20, 16, 40, 16), strict=True):
         ws.column_dimensions[get_column_letter(col)].width = width
     for cell in ws[1]:
         cell.font = Font(bold=True)
