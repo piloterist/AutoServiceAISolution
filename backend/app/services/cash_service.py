@@ -460,16 +460,36 @@ def _workshop_label(db: Session, workshop_id: uuid.UUID) -> str:
 
 
 def _resolve_work_order(
-    db: Session, work_order_id: uuid.UUID | None, typed_number: str | None
+    db: Session,
+    work_order_id: uuid.UUID | None,
+    typed_number: str | None,
+    keep_number: str | None = None,
 ) -> tuple[uuid.UUID | None, str | None]:
-    """A picked work order wins (its number is copied); otherwise whatever was
-    typed by hand is kept as plain text."""
+    """A picked work order wins (its number is copied). Typed text must be the number of an
+    EXISTING work order (product ask, 2026-12-18: no free text in «Заказ-наряд»); it is linked to
+    that order. The only exception is an old entry saved earlier with a free text: the same text
+    (`keep_number`) stays as it is."""
     if work_order_id is not None:
         work_order = db.get(WorkOrder, work_order_id)
         if work_order is None:
             raise CashInvalid("Заказ-наряд не найден")
         return work_order.id, work_order.external_number
-    return None, _clean(typed_number)
+    number = _clean(typed_number)
+    if number is None:
+        return None, None
+    found = db.scalars(
+        select(WorkOrder)
+        .where(func.lower(WorkOrder.external_number) == number.lower())
+        .order_by(WorkOrder.document_date.desc())
+        .limit(1)
+    ).first()
+    if found is not None:
+        return found.id, found.external_number
+    if keep_number is not None and number == keep_number:
+        return None, number
+    raise CashInvalid(
+        f"Заказ-наряд «{number}» не найден: выберите существующий заказ-наряд из списка"
+    )
 
 
 def _validate_kind(kind: str) -> None:
@@ -670,7 +690,12 @@ def update_entry(
         return None
 
     before = _audit_values(entry)
-    resolved_id, resolved_number = _resolve_work_order(db, work_order_id, work_order_number)
+    resolved_id, resolved_number = _resolve_work_order(
+        db,
+        work_order_id,
+        work_order_number,
+        keep_number=entry.work_order_number if entry.work_order_id is None else None,
+    )
     is_card, holder_id, holder_name = _resolve_card_holder(
         db,
         access,

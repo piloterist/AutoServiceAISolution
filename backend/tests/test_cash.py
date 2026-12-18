@@ -83,6 +83,24 @@ def _access(db: Session, user: User) -> CashAccess:
     return cash_service.get_access(db, user.id)
 
 
+def _ensure_order(db: Session, number: str | None) -> None:
+    """В «Заказ-наряд» можно указать только существующий заказ-наряд: создаём его для теста."""
+    number = (number or "").strip()
+    if (
+        number
+        and db.scalars(select(WorkOrder).where(WorkOrder.external_number == number)).first() is None
+    ):
+        db.add(
+            WorkOrder(
+                external_number=number,
+                source_system="alpha-auto",
+                document_date=datetime(2026, 10, 9, tzinfo=UTC),
+                amount=Decimal("1"),
+            )
+        )
+        db.flush()
+
+
 def _add(
     db: Session,
     world: dict,
@@ -94,6 +112,7 @@ def _add(
     comment: str | None = None,
     work_order_number: str | None = None,
 ):
+    _ensure_order(db, work_order_number)
     return cash_service.create_entry(
         db,
         _access(db, world["cashier"]),
@@ -326,6 +345,7 @@ def test_update_changes_any_field_and_logs_only_the_diff(db_session: Session, wo
     editor = _user(db_session, full_name="Другой Кассир", workshop_id=world["body"].id)
     db_session.commit()
 
+    _ensure_order(db_session, "ПС1")
     updated = cash_service.update_entry(
         db_session,
         access,
@@ -1333,3 +1353,62 @@ def test_excel_shows_parts_salary_and_employee_of_an_expense(
     sheet = load_workbook(io.BytesIO(response.content)).active
     assert [c.value for c in sheet[3]][6:9] == ["Нет", "Да", "Петров Пётр"]
     assert [c.value for c in sheet[4]][6:9] == ["Да", "Нет", None]
+
+
+def test_the_work_order_field_takes_only_an_existing_order(
+    db_session: Session, world: dict
+) -> None:
+    """2026-12-18: «Заказ-наряд» - не свободный текст. Номер существующего ЗН привязывается к
+    записи, несуществующий отклоняется; старая запись с текстом сохраняется с тем же текстом."""
+    order = WorkOrder(
+        external_number="ПС00012345",
+        source_system="alpha-auto",
+        document_date=datetime(2026, 10, 9, tzinfo=UTC),
+        amount=Decimal("1"),
+    )
+    db_session.add(order)
+    db_session.commit()
+
+    entry = _add(db_session, world, KIND_CASH_OUT, "5", work_order_number=" пс00012345 ")
+    assert (entry.work_order_id, entry.work_order_number) == (order.id, "ПС00012345")
+
+    with pytest.raises(CashInvalid, match="не найден"):
+        cash_service.create_entry(
+            db_session,
+            _access(db_session, world["cashier"]),
+            workshop_id=world["body"].id,
+            entry_date=DAY,
+            kind=KIND_CASH_OUT,
+            amount=Decimal("5"),
+            comment=None,
+            work_order_id=None,
+            work_order_number="Запчасти",
+            actor_user_id=world["cashier"].id,
+            actor_name="Кассир Кассиров",
+        )
+
+    # Старая запись со свободным текстом (создана до запрета): тот же текст при правке остаётся.
+    legacy = CashEntry(
+        workshop_id=world["body"].id,
+        entry_date=DAY,
+        kind=KIND_CASH_OUT,
+        amount=Decimal("7"),
+        work_order_number="Запчасти",
+        created_by_name="x",
+    )
+    db_session.add(legacy)
+    db_session.commit()
+    kept = cash_service.update_entry(
+        db_session,
+        _access(db_session, world["cashier"]),
+        legacy.id,
+        entry_date=DAY,
+        kind=KIND_CASH_OUT,
+        amount=Decimal("8"),
+        comment=None,
+        work_order_id=None,
+        work_order_number="Запчасти",
+        actor_user_id=world["cashier"].id,
+        actor_name="Кассир Кассиров",
+    )
+    assert kept is not None and kept.work_order_number == "Запчасти"

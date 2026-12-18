@@ -83,7 +83,7 @@ function WorkOrderPicker({
           setOpen(true);
         }}
         onClick={() => setOpen(true)}
-        placeholder="Выберите из списка, начните вводить или впишите номер вручную"
+        placeholder="Выберите заказ-наряд из списка или введите его номер"
         autoComplete="off"
       />
       {open && results.length > 0 && (
