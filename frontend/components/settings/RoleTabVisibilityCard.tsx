@@ -18,6 +18,7 @@ type FormState = {
   manualPayments: boolean;
   taskBoardEmployeeFilter: boolean;
   videoJobsManage: boolean;
+  cashView: boolean;
 };
 
 function emptyForm(takenRoles: string[]): FormState {
@@ -29,6 +30,7 @@ function emptyForm(takenRoles: string[]): FormState {
     manualPayments: false,
     taskBoardEmployeeFilter: false,
     videoJobsManage: false,
+    cashView: true,
   };
 }
 
@@ -42,6 +44,7 @@ function toForm(row: RoleTabVisibility): FormState {
     manualPayments: row.manual_payments,
     taskBoardEmployeeFilter: row.task_board_employee_filter,
     videoJobsManage: row.video_jobs_manage,
+    cashView: row.cash_view,
   };
 }
 
@@ -105,6 +108,7 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
         manual_payments: form.manualPayments,
         task_board_employee_filter: form.taskBoardEmployeeFilter,
         video_jobs_manage: form.videoJobsManage,
+        cash_view: form.cashView,
       };
       if (editing === "new") {
         const created = await roleTabVisibilityApi.create(payload);
@@ -169,6 +173,7 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
             <th>Ручная оплата ЗН</th>
             <th>Сотрудник на доске задач</th>
             <th>Записи видеоконтроля</th>
+            <th>Видеть кассу</th>
           </tr>
         </thead>
         <tbody>
@@ -186,11 +191,12 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
               <td>{row.manual_payments ? "Да" : "Нет"}</td>
               <td>{row.task_board_employee_filter ? "Да" : "Нет"}</td>
               <td>{row.video_jobs_manage ? "Да" : "Нет"}</td>
+              <td>{row.cash_view ? "Да" : "Нет"}</td>
             </tr>
           ))}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={8} className="admin-empty-row">
+              <td colSpan={9} className="admin-empty-row">
                 Для всех ролей действует видимость по умолчанию (все закладки)
               </td>
             </tr>
@@ -323,6 +329,19 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
             Пользователи этой роли могут удалять записи планировщика, созданные видеоконтролем, и менять в них
             пост, дату и время. Без галки такие записи можно только редактировать (клиент, ЗН, работы, статус и
             т. п.), но не удалять и не переносить.
+          </p>
+
+          <label className="settings-checkbox">
+            <input
+              type="checkbox"
+              checked={form.cashView}
+              onChange={(e) => setForm((prev) => ({ ...prev, cashView: e.target.checked }))}
+            />
+            Видеть кассу
+          </label>
+          <p className="settings-description">
+            Без галки пользователи этой роли не видят закладку «Касса» (после следующего входа) и данные кассы.
+            Закладку «Касса» в списке закладок выше тоже нужно оставить, если галка включена.
           </p>
         </div>
 

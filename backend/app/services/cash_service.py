@@ -87,6 +87,8 @@ class CashAccess:
     workshop_ids: set[uuid.UUID]
     can_correct: bool = False
     user_id: uuid.UUID | None = None
+    # У роли снята галка «Видеть кассу»: столов нет, страница это объясняет.
+    cash_hidden: bool = False
 
     def allows(self, workshop_id: uuid.UUID) -> bool:
         return workshop_id in self.workshop_ids
@@ -110,6 +112,8 @@ def get_access(db: Session, user_id: uuid.UUID | None) -> CashAccess:
         return CashAccess(False, set(), user_id=None)
 
     role_row = db.scalar(select(RoleTabVisibility).where(RoleTabVisibility.role == user.role))
+    if role_row is not None and not role_row.cash_view:
+        return CashAccess(False, set(), False, user.id, cash_hidden=True)
     can_correct = role_row is not None and role_row.cash_correction
     if role_row is not None and role_row.all_departments:
         return CashAccess(True, set(db.scalars(select(Workshop.id))), can_correct, user.id)
@@ -210,6 +214,7 @@ def get_context(db: Session, user_id: uuid.UUID | None) -> dict:
         "all_departments": access.all_departments,
         "can_correct": access.can_correct,
         "own_entries_only": access.own_only,
+        "cash_hidden": access.cash_hidden,
         "today": today_msk(),
         "lock_from": lock_from,
         "lock_to": lock_to,

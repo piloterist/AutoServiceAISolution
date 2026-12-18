@@ -1481,3 +1481,27 @@ def test_without_the_correction_right_only_own_entries_are_visible(
         ("Приход НАЛ", "7.00"),
         ("Остаток на конец", "117.00"),
     ]
+
+
+def test_a_role_without_the_view_flag_sees_no_cash_at_all(db_session: Session, world: dict) -> None:
+    """2026-12-18: галка «Видеть кассу» снята - ни столов, ни закладки «Касса»."""
+    from app.services import admin_service
+
+    db_session.add(
+        RoleTabVisibility(
+            role="Мастер приёмщик", visible_tabs=["/cash", "/planner"], cash_view=False
+        )
+    )
+    master = _user(db_session, role="Мастер приёмщик", workshop_id=world["body"].id)
+    db_session.commit()
+
+    access = _access(db_session, master)
+    assert (access.cash_hidden, access.workshop_ids) == (True, set())
+    context = cash_service.get_context(db_session, master.id)
+    assert (context["cash_hidden"], context["workshops"]) == (True, [])
+    assert admin_service.get_visible_tabs_for_role(db_session, "Мастер приёмщик") == ["/planner"]
+    with pytest.raises(CashForbidden):
+        cash_service.get_book(db_session, access, world["body"].id, DAY, DAY)
+
+    # роль без строки или с включённой галкой видит кассу, как раньше
+    assert _access(db_session, world["cashier"]).cash_hidden is False

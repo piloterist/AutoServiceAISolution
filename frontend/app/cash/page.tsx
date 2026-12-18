@@ -28,7 +28,14 @@ export default async function CashPage() {
         </div>
       )}
 
-      {context && context.workshops.length === 0 && (
+      {context && context.cash_hidden && (
+        <div className="card">
+          <h1 className="planner-title">Касса</h1>
+          <p>Просмотр кассы отключён для вашей роли. Обратитесь к администратору.</p>
+        </div>
+      )}
+
+      {context && !context.cash_hidden && context.workshops.length === 0 && (
         <div className="card">
           <h1 className="planner-title">Касса</h1>
           <p>
@@ -38,7 +45,7 @@ export default async function CashPage() {
         </div>
       )}
 
-      {context && context.workshops.length > 0 && <CashView context={context} />}
+      {context && !context.cash_hidden && context.workshops.length > 0 && <CashView context={context} />}
     </div>
   );
 }

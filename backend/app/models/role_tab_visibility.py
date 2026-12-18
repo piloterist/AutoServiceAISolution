@@ -78,6 +78,11 @@ class RoleTabVisibility(Base):
     video_jobs_manage: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # "Видеть кассу" (product ask, 2026-12-18): без галки роль не видит закладку «Касса» и данных
+    # кассы. По умолчанию включена (роль без строки видит кассу, как все закладки).
+    cash_view: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
