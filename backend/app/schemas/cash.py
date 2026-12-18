@@ -54,6 +54,11 @@ class CashEntryOut(BaseModel):
     personal_card: bool
     card_holder_id: uuid.UUID | None
     card_holder_name: str | None
+    # Расход НАЛ: «Запчасти», «Зарплата» (с сотрудником, которому выплачено).
+    is_parts: bool
+    is_salary: bool
+    salary_employee_id: uuid.UUID | None
+    salary_employee_name: str | None
     created_by_name: str
     created_at: datetime
     updated_by_name: str | None
@@ -114,6 +119,10 @@ class CashEntryWrite(BaseModel):
     # entry; picking someone else needs "Корректировка кассы".
     personal_card: bool = False
     card_holder_id: uuid.UUID | None = None
+    # Only for Расход НАЛ: «Запчасти»; «Зарплата» needs salary_employee_id.
+    is_parts: bool = False
+    is_salary: bool = False
+    salary_employee_id: uuid.UUID | None = None
 
 
 class CashWorkOrderOut(BaseModel):

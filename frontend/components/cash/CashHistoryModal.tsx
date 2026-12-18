@@ -17,6 +17,10 @@ const FIELD_LABELS: Record<string, string> = {
   amount: "Сумма",
   comment: "Комментарий",
   work_order_number: "Заказ-наряд",
+  card_holder: "Личная карта (сотрудник)",
+  parts: "Запчасти",
+  salary: "Зарплата",
+  salary_employee: "Зарплата: сотрудник",
 };
 
 function showValue(field: string, value: unknown): string {

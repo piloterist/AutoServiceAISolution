@@ -838,7 +838,7 @@ def test_excel_rows_have_two_balance_rows_for_every_day_and_carry_the_balance(
         DAY + timedelta(days=2),
     )
 
-    assert [(d.day, op, wo, comment, str(a)) for d, op, wo, comment, a, _w in rows] == [
+    assert [(d.day, op, wo, comment, str(a)) for d, op, wo, comment, a, *_rest in rows] == [
         (10, "Остаток на начало", None, None, "1000.00"),
         (10, "Приход НАЛ", "ПС00000001", None, "500.00"),  # one row per entry
         (10, "Приход НАЛ", None, "сдача", "200.00"),
@@ -889,16 +889,35 @@ def test_excel_file_is_a_filtered_table_with_the_requested_columns(
         "Цех",
         "Операция",
         "Заказ-наряд",
+        "Запчасти",
+        "Зарплата",
+        "Сотрудник",
         "Комментарий",
         "Сумма",
     ]
     assert [c.value for c in sheet[2]][:2] == [2026, "Октябрь"]
     assert sheet[2][2].value.date() == DAY and sheet[2][2].number_format == "DD.MM.YYYY"
     assert sheet[2][3].value == sheet[3][3].value and "—" in sheet[2][3].value  # «Цех»
-    assert [c.value for c in sheet[3]][4:] == ["Приход НАЛ", "ПС00000001", "аванс", 500]
-    assert [c.value for c in sheet[4]][4:] == ["Расход НАЛ", None, None, -120]
+    assert [c.value for c in sheet[3]][4:] == [
+        "Приход НАЛ",
+        "ПС00000001",
+        None,
+        None,
+        None,
+        "аванс",
+        500,
+    ]
+    assert [c.value for c in sheet[4]][4:] == [
+        "Расход НАЛ",
+        None,
+        "Нет",
+        "Нет",
+        None,
+        None,
+        -120,
+    ]
     table = next(iter(sheet.tables.values()))
-    assert table.ref == "A1:H7" and table.autoFilter is not None  # filter on every column
+    assert table.ref == "A1:K7" and table.autoFilter is not None  # filter on every column
     # header + opening, 2 entries, closing + the empty day's 2 rows
     assert sheet.max_row == 7
 
@@ -1239,3 +1258,78 @@ def test_book_and_search_without_a_desk_cover_every_visible_desk(
     own = cash_service.get_book(db_session, _access(db_session, world["cashier"]), None, DAY, DAY)
     assert own["totals"]["cash_in"] == Decimal("10")
     assert own["totals"]["cash_out"] == Decimal("0")
+
+
+# ---- «Запчасти» / «Зарплата» в Расходе НАЛ (2026-12-18) ---------------------------
+
+
+def _out(db, world, **extra):
+    return cash_service.create_entry(
+        db,
+        _access(db, world["cashier"]),
+        workshop_id=world["body"].id,
+        entry_date=DAY,
+        kind=KIND_CASH_OUT,
+        amount=Decimal("100"),
+        comment=None,
+        work_order_id=None,
+        work_order_number=None,
+        actor_user_id=world["cashier"].id,
+        actor_name="Кассир Кассиров",
+        **extra,
+    )
+
+
+def test_parts_and_salary_belong_to_cash_out_and_salary_needs_an_employee(
+    db_session: Session, world: dict
+) -> None:
+    employee = Employee(full_name="Иванов Иван", specialty="Слесарь")
+    db_session.add(employee)
+    db_session.commit()
+
+    parts = _out(db_session, world, is_parts=True)
+    assert (parts.is_parts, parts.is_salary, parts.salary_employee_id) == (True, False, None)
+
+    salary = _out(db_session, world, is_salary=True, salary_employee_id=employee.id)
+    assert (salary.is_salary, salary.salary_employee_name) == (True, "Иванов Иван")
+
+    with pytest.raises(CashInvalid):  # «Зарплата» без сотрудника
+        _out(db_session, world, is_salary=True)
+
+    # сотрудник без галки «Зарплата» отбрасывается
+    ignored = _out(db_session, world, salary_employee_id=employee.id)
+    assert (ignored.is_salary, ignored.salary_employee_id) == (False, None)
+
+    # у прихода этих полей нет вовсе
+    cash_in = _add(db_session, world, KIND_CASH_IN, "10")
+    assert (cash_in.is_parts, cash_in.is_salary) == (False, False)
+
+
+def test_excel_shows_parts_salary_and_employee_of_an_expense(
+    client, db_session: Session, world: dict, auth_headers: dict
+) -> None:
+    import io
+
+    from openpyxl import load_workbook
+
+    employee = Employee(full_name="Петров Пётр", specialty="Слесарь")
+    db_session.add(employee)
+    db_session.commit()
+    _out(db_session, world, is_salary=True, salary_employee_id=employee.id)
+    _out(db_session, world, is_parts=True)
+    headers = {**auth_headers, "X-Actor-User-Id": str(world["cashier"].id)}
+
+    response = client.get(
+        "/api/v1/cash/export",
+        params={
+            "workshop_id": str(world["body"].id),
+            "date_from": "2026-10-10",
+            "date_to": "2026-10-10",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 200, response.text
+    sheet = load_workbook(io.BytesIO(response.content)).active
+    assert [c.value for c in sheet[3]][6:9] == ["Нет", "Да", "Петров Пётр"]
+    assert [c.value for c in sheet[4]][6:9] == ["Да", "Нет", None]

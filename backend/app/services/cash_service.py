@@ -340,6 +340,10 @@ _ENTRY_FIELDS = (
     "personal_card",
     "card_holder_id",
     "card_holder_name",
+    "is_parts",
+    "is_salary",
+    "salary_employee_id",
+    "salary_employee_name",
     "created_by_name",
     "created_at",
     "updated_by_name",
@@ -437,6 +441,9 @@ def _audit_values(entry: CashEntry, workshop_label: str | None = None) -> dict:
         "comment": entry.comment,
         "work_order_number": entry.work_order_number,
         "card_holder": entry.card_holder_name if entry.personal_card else None,
+        "parts": "Да" if entry.is_parts else "Нет",
+        "salary": "Да" if entry.is_salary else "Нет",
+        "salary_employee": entry.salary_employee_name,
     }
     if workshop_label is not None:
         values["workshop"] = workshop_label
@@ -501,6 +508,28 @@ def _resolve_card_holder(
     return True, holder.id, holder.full_name
 
 
+def _resolve_extras(
+    db: Session,
+    *,
+    kind: str,
+    is_parts: bool,
+    is_salary: bool,
+    salary_employee_id: uuid.UUID | None,
+) -> tuple[bool, bool, uuid.UUID | None, str | None]:
+    """«Запчасти» и «Зарплата» есть только у Расхода НАЛ. Зарплата без сотрудника - ошибка;
+    сотрудник без галки «Зарплата» отбрасывается."""
+    if kind != KIND_CASH_OUT:
+        return False, False, None, None
+    if not is_salary:
+        return is_parts, False, None, None
+    if salary_employee_id is None:
+        raise CashInvalid("Выберите сотрудника для зарплаты")
+    employee = db.get(Employee, salary_employee_id)
+    if employee is None:
+        raise CashInvalid("Сотрудник не найден")
+    return is_parts, True, employee.id, employee.full_name
+
+
 def create_entry(
     db: Session,
     access: CashAccess,
@@ -516,6 +545,9 @@ def create_entry(
     actor_name: str,
     personal_card: bool = False,
     card_holder_id: uuid.UUID | None = None,
+    is_parts: bool = False,
+    is_salary: bool = False,
+    salary_employee_id: uuid.UUID | None = None,
 ) -> CashEntry:
     _require(access, workshop_id)
     _ensure_may_edit(access, entry_date)
@@ -534,6 +566,9 @@ def create_entry(
         existing_id=None,
         actor_user_id=actor_user_id,
     )
+    parts, salary, salary_id, salary_name = _resolve_extras(
+        db, kind=kind, is_parts=is_parts, is_salary=is_salary, salary_employee_id=salary_employee_id
+    )
 
     entry = CashEntry(
         workshop_id=workshop_id,
@@ -546,6 +581,10 @@ def create_entry(
         personal_card=is_card,
         card_holder_id=holder_id,
         card_holder_name=holder_name,
+        is_parts=parts,
+        is_salary=salary,
+        salary_employee_id=salary_id,
+        salary_employee_name=salary_name,
         created_by_id=actor_user_id,
         created_by_name=actor_name,
     )
@@ -612,6 +651,9 @@ def update_entry(
     actor_name: str,
     personal_card: bool = False,
     card_holder_id: uuid.UUID | None = None,
+    is_parts: bool = False,
+    is_salary: bool = False,
+    salary_employee_id: uuid.UUID | None = None,
 ) -> CashEntry | None:
     """Changes any field of an entry. A zero amount deletes it (returns None).
     Both the old and the new date must be outside the locked period."""
@@ -638,6 +680,9 @@ def update_entry(
         existing_id=entry.card_holder_id if entry.personal_card else None,
         actor_user_id=actor_user_id,
     )
+    parts, salary, salary_id, salary_name = _resolve_extras(
+        db, kind=kind, is_parts=is_parts, is_salary=is_salary, salary_employee_id=salary_employee_id
+    )
     entry.entry_date = entry_date
     entry.kind = kind
     entry.amount = amount
@@ -647,6 +692,10 @@ def update_entry(
     entry.personal_card = is_card
     entry.card_holder_id = holder_id
     entry.card_holder_name = holder_name
+    entry.is_parts = parts
+    entry.is_salary = salary
+    entry.salary_employee_id = salary_id
+    entry.salary_employee_name = salary_name
     after = _audit_values(entry)
 
     changes = {

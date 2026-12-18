@@ -88,6 +88,19 @@ class CashEntry(Base):
     )
     work_order_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
+    # "Запчасти" / "Зарплата" (product ask, 2026-12-18): only on Расход НАЛ. A salary expense
+    # names the employee it was paid to (required; name snapshot, as for the card holder).
+    is_parts: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    is_salary: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    salary_employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
+    salary_employee_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
     # SET NULL + a name snapshot, same as schedule_audit_log: deleting a user
     # must not erase who made a cash entry.
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(

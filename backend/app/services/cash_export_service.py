@@ -55,8 +55,10 @@ MONTHS = (
     "Декабрь",
 )
 
-# (day, operation, work order number, comment, amount, workshop "Подразделение — Цех")
-Row = tuple[date, str, str | None, str | None, Decimal, str]
+# (day, operation, work order number, comment, amount, workshop "Подразделение — Цех",
+#  parts "Да"/"Нет"/None, salary "Да"/"Нет"/None, salary employee) - the last three are empty on the
+#  balance rows
+Row = tuple[date, str, str | None, str | None, Decimal, str, str | None, str | None, str | None]
 
 
 def export_rows(
@@ -114,7 +116,9 @@ def _desk_rows(
     while day <= date_to:
         # stable sort: the entry time order is kept inside a kind
         entries = sorted(by_day.get(day, []), key=lambda e: OPERATION_ORDER.index(e.kind))
-        rows.append((day, OPENING, None, None, cash_service._money(balance), label))
+        rows.append(
+            (day, OPENING, None, None, cash_service._money(balance), label, None, None, None)
+        )
         for entry in entries:
             sign = -1 if entry.kind == KIND_CASH_OUT else 1
             rows.append(
@@ -125,13 +129,18 @@ def _desk_rows(
                     entry.comment,
                     cash_service._money(sign * entry.amount),
                     label,
+                    ("Да" if entry.is_parts else "Нет") if entry.kind == KIND_CASH_OUT else None,
+                    ("Да" if entry.is_salary else "Нет") if entry.kind == KIND_CASH_OUT else None,
+                    entry.salary_employee_name,
                 )
             )
             if entry.kind == KIND_CASH_IN:
                 balance += entry.amount
             elif entry.kind == KIND_CASH_OUT:
                 balance -= entry.amount
-        rows.append((day, CLOSING, None, None, cash_service._money(balance), label))
+        rows.append(
+            (day, CLOSING, None, None, cash_service._money(balance), label, None, None, None)
+        )
         day += timedelta(days=1)
     return rows
 
@@ -142,9 +151,21 @@ def build_workbook(rows: list[Row]) -> bytes:
     ws = wb.active
     ws.title = "Касса"
 
-    headers = ["Год", "Месяц", "День", "Цех", "Операция", "Заказ-наряд", "Комментарий", "Сумма"]
+    headers = [
+        "Год",
+        "Месяц",
+        "День",
+        "Цех",
+        "Операция",
+        "Заказ-наряд",
+        "Запчасти",
+        "Зарплата",
+        "Сотрудник",
+        "Комментарий",
+        "Сумма",
+    ]
     ws.append(headers)
-    for day, operation, work_order, comment, amount, workshop in rows:
+    for day, operation, work_order, comment, amount, workshop, parts, salary, employee in rows:
         ws.append(
             [
                 day.year,
@@ -153,6 +174,9 @@ def build_workbook(rows: list[Row]) -> bytes:
                 workshop,
                 operation,
                 work_order,
+                parts,
+                salary,
+                employee,
                 comment,
                 float(amount),
             ]
@@ -163,15 +187,15 @@ def build_workbook(rows: list[Row]) -> bytes:
         ws.cell(row=row, column=1).number_format = "0"
         ws.cell(row=row, column=3).number_format = "DD.MM.YYYY"
         ws.cell(row=row, column=3).alignment = Alignment(horizontal="left")
-        ws.cell(row=row, column=8).number_format = "#,##0.00"
+        ws.cell(row=row, column=11).number_format = "#,##0.00"
 
-    table = Table(displayName="KassaOperacii", ref=f"A1:H{last_row}")
+    table = Table(displayName="KassaOperacii", ref=f"A1:K{last_row}")
     table.tableStyleInfo = TableStyleInfo(
         name="TableStyleMedium2", showRowStripes=True, showColumnStripes=False
     )
     ws.add_table(table)  # a table carries the filter buttons on every header
 
-    for col, width in zip(range(1, 9), (8, 14, 14, 26, 20, 16, 40, 16), strict=True):
+    for col, width in zip(range(1, 12), (8, 14, 14, 26, 20, 16, 11, 11, 24, 40, 16), strict=True):
         ws.column_dimensions[get_column_letter(col)].width = width
     for cell in ws[1]:
         cell.font = Font(bold=True)

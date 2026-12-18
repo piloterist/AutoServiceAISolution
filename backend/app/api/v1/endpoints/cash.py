@@ -180,6 +180,9 @@ def create_entry(
             actor_name=who[1],
             personal_card=payload.personal_card,
             card_holder_id=payload.card_holder_id,
+            is_parts=payload.is_parts,
+            is_salary=payload.is_salary,
+            salary_employee_id=payload.salary_employee_id,
         )
     except CashError as exc:
         raise _http_error(exc) from exc
@@ -210,6 +213,9 @@ def update_entry(
             actor_name=who[1],
             personal_card=payload.personal_card,
             card_holder_id=payload.card_holder_id,
+            is_parts=payload.is_parts,
+            is_salary=payload.is_salary,
+            salary_employee_id=payload.salary_employee_id,
         )
     except CashError as exc:
         raise _http_error(exc) from exc

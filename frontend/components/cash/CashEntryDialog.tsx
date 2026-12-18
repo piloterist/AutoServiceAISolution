@@ -164,6 +164,11 @@ export function CashEntryDialog({
     entry?.card_holder_id ??
       (currentEmployeeId && cardHolders.some((h) => h.id === currentEmployeeId) ? currentEmployeeId : ""),
   );
+  // «Запчасти» / «Зарплата» - только для Расхода НАЛ; зарплата требует сотрудника.
+  const extrasAllowed = kind === "cash_out";
+  const [isParts, setIsParts] = useState(entry?.is_parts ?? false);
+  const [isSalary, setIsSalary] = useState(entry?.is_salary ?? false);
+  const [salaryEmployeeId, setSalaryEmployeeId] = useState(entry?.salary_employee_id ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [history, setHistory] = useState<AuditLogEntry[] | null>(null);
@@ -182,6 +187,10 @@ export function CashEntryDialog({
       return;
     }
     if (entry && amount === 0 && !window.confirm("Сумма 0 — запись будет удалена. Продолжить?")) return;
+    if (extrasAllowed && isSalary && !salaryEmployeeId) {
+      setError("Выберите сотрудника для зарплаты");
+      return;
+    }
 
     const payload = {
       workshop_id: workshopId,
@@ -193,6 +202,9 @@ export function CashEntryDialog({
       work_order_number: workOrderText.trim() || null,
       personal_card: cardAllowed && personalCard,
       card_holder_id: cardAllowed && personalCard ? holderId || null : null,
+      is_parts: extrasAllowed && isParts,
+      is_salary: extrasAllowed && isSalary,
+      salary_employee_id: extrasAllowed && isSalary ? salaryEmployeeId || null : null,
     };
     setSaving(true);
     try {
@@ -243,6 +255,53 @@ export function CashEntryDialog({
               setWorkOrderId(picked?.id ?? null);
             }}
           />
+
+          {extrasAllowed && (
+            <div className="admin-form-field">
+              <label className="settings-checkbox cash-card-check">
+                <input
+                  type="checkbox"
+                  checked={isParts}
+                  disabled={readOnly}
+                  onChange={(event) => setIsParts(event.target.checked)}
+                />
+                Запчасти
+              </label>
+              <div className="cash-card-row">
+                <label className="settings-checkbox cash-card-check">
+                  <input
+                    type="checkbox"
+                    checked={isSalary}
+                    disabled={readOnly}
+                    onChange={(event) => setIsSalary(event.target.checked)}
+                  />
+                  Зарплата
+                </label>
+                <label htmlFor="cash-salary-employee" className="cash-card-label">
+                  Сотрудник
+                </label>
+                <select
+                  id="cash-salary-employee"
+                  className="cash-card-select"
+                  value={salaryEmployeeId}
+                  disabled={readOnly || !isSalary}
+                  required={isSalary}
+                  aria-required={isSalary}
+                  onChange={(event) => setSalaryEmployeeId(event.target.value)}
+                >
+                  <option value="">—</option>
+                  {cardHolders.map((holder) => (
+                    <option key={holder.id} value={holder.id}>
+                      {holder.name}
+                    </option>
+                  ))}
+                  {entry?.salary_employee_id && !cardHolders.some((h) => h.id === entry.salary_employee_id) && (
+                    <option value={entry.salary_employee_id}>{entry.salary_employee_name}</option>
+                  )}
+                </select>
+              </div>
+            </div>
+          )}
 
           <div className="admin-form-field">
             <label htmlFor="cash-comment">Комментарий</label>

@@ -2258,6 +2258,11 @@ export type CashEntry = {
   personal_card: boolean;
   card_holder_id: string | null;
   card_holder_name: string | null;
+  // Расход НАЛ: «Запчасти», «Зарплата» (с сотрудником, которому выплачено).
+  is_parts: boolean;
+  is_salary: boolean;
+  salary_employee_id: string | null;
+  salary_employee_name: string | null;
   created_by_name: string;
   created_at: string;
   updated_by_name: string | null;
@@ -2296,6 +2301,10 @@ export type CashEntryWrite = {
   // the acting user, another one needs "Корректировка кассы".
   personal_card: boolean;
   card_holder_id: string | null;
+  // Только Расход НАЛ; «Зарплата» требует сотрудника.
+  is_parts: boolean;
+  is_salary: boolean;
+  salary_employee_id: string | null;
 };
 
 export type CashWorkOrder = {
