@@ -537,5 +537,39 @@ class BayTrackerTest(unittest.TestCase):
         self.assertEqual(run.events, [])
 
 
+    def test_a_different_car_on_the_same_spot_is_an_exit_and_an_entry(self):
+        """2026-12-17, Бокс 5: уехал Maybach, на то же место (тот же размер номера) встал Nissan, а
+        заезд Maybach остался открытым."""
+        run = Run(tracker())
+        parked(run)
+        self.assertEqual([e.kind for e in run.events], ["entry_confirmed"])
+        run.events.clear()
+        run.feed(60, width=330, text="T123YX199", sure=0.9)
+        self.assertEqual([e.kind for e in run.events], ["exit_confirmed", "entry_confirmed"])
+        exit_event, entry = run.events
+        self.assertEqual(exit_event.result.plate, "Е560КС977")
+        self.assertEqual(entry.result.plate[:6], "Т123УХ")
+        self.assertIn("смена машины", exit_event.extra)
+        self.assertEqual(run.tracker.state, PARKED)
+        run.events.clear()
+        run.feed(40, width=330, text="T123YX199", sure=0.9)
+        self.assertEqual(run.events, [])  # дальше та же новая машина
+
+    def test_a_misread_of_the_same_plate_is_not_a_swap(self):
+        run = Run(tracker())
+        parked(run)
+        run.events.clear()
+        run.feed(60, width=330, text="E560KC977".replace("5", "6"), sure=0.9)  # один знак иначе
+        self.assertEqual(run.events, [])
+
+    def test_a_short_glimpse_of_another_plate_is_not_a_swap(self):
+        run = Run(tracker())
+        parked(run)
+        run.events.clear()
+        run.feed(10, width=330, text="T123YX199", sure=0.9)  # меньше двух окон подряд
+        run.feed(40, width=330)
+        self.assertEqual(run.events, [])
+
+
 if __name__ == "__main__":
     unittest.main()

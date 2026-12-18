@@ -114,6 +114,14 @@ class TrackerConfig:
     # Если номер за park_still_sec не стал надёжным, ждём ещё столько секунд (больше кадров),
     # и только потом подтверждаем въезд с пометкой «нужна проверка».
     extra_read_sec: float = 8.0
+    # Смена машины без выезда (2026-12-17, Бокс 5: Maybach уехал, на то же место встал Nissan, а
+    # заезд Maybach остался открытым: номер на том же месте и того же размера - «не уезжает»).
+    # Пока машина PARKED, крупные номера в кадре копятся окнами по swap_window_sec секунд; окно с
+    # уверенным и ЯВНО другим номером (совпадает не больше 3 из 6 первых знаков), swap_votes окон
+    # подряд - машина сменилась: выезд прежней и въезд новой. Грязный номер той же машины, прочитанный
+    # с ошибкой в одном-двух знаках, сюда не попадает.
+    swap_window_sec: float = 15.0
+    swap_votes: int = 2
 
 
 @dataclass
@@ -144,6 +152,7 @@ class BayTracker:
         self.plate_absent_since: float | None = None  # PARKED: с какого момента номера не видно
         self.next_presence_check = 0.0
         self.next_empty_check = 0.0  # EMPTY: когда следующая проверка кадра детектором машин
+        self._reset_swap()
         self.noplate_since: float | None = None  # EMPTY: с какой проверки подряд видна машина
         self.last_exit_t: float | None = None  # когда трекер последний раз записал выезд
         self._reset_retry(0.0)
@@ -153,6 +162,70 @@ class BayTracker:
             self.startup_unverified = True
 
     # ---- служебное -------------------------------------------------------------
+
+    def _reset_swap(self) -> None:
+        self.swap_reads = plates.SlotReads()
+        self.swap_start: float | None = None
+        self.swap_votes_now = 0
+        self.swap_frame, self.swap_score = None, 0.0
+
+    def _watch_swap(self, t: float, det: Detection, frame) -> list[Event]:
+        """PARKED: в кадре крупный уверенно читаемый номер, явно не тот, что у стоящей машины, -
+        машина сменилась без выезда (см. swap_window_sec)."""
+        if (
+            self.parked is None
+            or not self.parked.plate
+            or det.probs is None
+            or det.width < self.cfg.park_min_width
+        ):
+            return []
+        if self.swap_start is None:
+            self.swap_start = t
+        self.swap_reads.add(det.probs, det.width / 100.0 * det.conf)
+        score = det.width * det.conf
+        if frame is not None and score > self.swap_score:
+            self.swap_score, self.swap_frame = score, frame
+        if t - self.swap_start < self.cfg.swap_window_sec:
+            return []
+        result = (
+            plates.resolve_plate(self.swap_reads, self._known_index())
+            if self.swap_reads.count >= self.cfg.min_reads
+            else None
+        )
+        different = (
+            result is not None
+            and result.reliable
+            and sum(a == b for a, b in zip(result.plate[:6], self.parked.plate[:6])) <= 3
+            and len(result.plate) >= 6
+        )
+        best_frame = self.swap_frame
+        window_start = self.swap_start
+        self.swap_reads, self.swap_start = plates.SlotReads(), None
+        self.swap_frame, self.swap_score = None, 0.0
+        if not different:
+            self.swap_votes_now = 0
+            return []
+        self.swap_votes_now += 1
+        if self.swap_votes_now < self.cfg.swap_votes:
+            return []
+        old = self.parked
+        self._reset_swap()
+        self.history.clear()
+        self.reads.clear()
+        self.still_since, self.prev = None, None
+        self.history.append((t, det.cx, det.width))  # по ней _entry задаст эталон места
+        self.best_frame, self.best_score = best_frame, det.width * det.conf
+        self.parked = None
+        exit_event = Event(
+            "exit_confirmed",
+            window_start,
+            old,
+            self.best_frame,
+            extra=f"в боксе другая машина ({result.plate}), прежняя уехала: смена машины без выезда",
+        )
+        entry = self._entry(t, result)
+        entry.frame = best_frame
+        return [exit_event, entry]
 
     def _known_index(self) -> plates.KnownPlates | None:
         if self.known is None or isinstance(self.known, plates.KnownPlates):
@@ -252,6 +325,7 @@ class BayTracker:
         self.state = PARKED
         self.parked = result
         self._set_reference(t)
+        self._reset_swap()
         frame = self.best_frame
         self.leave_votes, self.leave_t, self.leave_frame = 0, None, None
         self.after_exit_gap = False
@@ -410,6 +484,9 @@ class BayTracker:
             return self._check_presence_without_plate(t, frame, vehicle)
         self.plate_absent_since = None
         self.empty_checks = 0
+        swapped = self._watch_swap(t, det, frame)
+        if swapped:
+            return swapped
         if self.ref is None:  # после перезапуска узла: первое наблюдение - эталон
             if det.width >= self.cfg.approach_min_width:
                 self.ref = (det.cx, det.width)
