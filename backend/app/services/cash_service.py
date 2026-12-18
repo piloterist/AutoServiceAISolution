@@ -87,17 +87,18 @@ class CashAccess:
     workshop_ids: set[uuid.UUID]
     can_correct: bool = False
     user_id: uuid.UUID | None = None
-    # У роли снята галка «Видеть кассу»: столов нет, страница это объясняет.
-    cash_hidden: bool = False
+    # Галка роли «Видеть кассу»: без неё видны только свои записи (доступ к кассе не меняется).
+    cash_view: bool = True
 
     def allows(self, workshop_id: uuid.UUID) -> bool:
         return workshop_id in self.workshop_ids
 
     @property
     def own_only(self) -> bool:
-        """Без «Корректировки кассы» видны только записи, сделанные самим пользователем
-        (product ask, 2026-12-18): в списке, суммах, остатках, поиске и выгрузке."""
-        return not self.can_correct
+        """Без галки «Видеть кассу» видны только записи, сделанные самим пользователем
+        (product ask, 2026-12-18): в списке, суммах колонок, поиске и выгрузке. Касса при этом
+        доступна как обычно: вносить и менять свои записи можно."""
+        return not self.cash_view
 
 
 def _own(access: CashAccess) -> list:
@@ -112,13 +113,14 @@ def get_access(db: Session, user_id: uuid.UUID | None) -> CashAccess:
         return CashAccess(False, set(), user_id=None)
 
     role_row = db.scalar(select(RoleTabVisibility).where(RoleTabVisibility.role == user.role))
-    if role_row is not None and not role_row.cash_view:
-        return CashAccess(False, set(), False, user.id, cash_hidden=True)
     can_correct = role_row is not None and role_row.cash_correction
+    cash_view = role_row is None or role_row.cash_view  # роль без строки видит всё
     if role_row is not None and role_row.all_departments:
-        return CashAccess(True, set(db.scalars(select(Workshop.id))), can_correct, user.id)
+        return CashAccess(
+            True, set(db.scalars(select(Workshop.id))), can_correct, user.id, cash_view
+        )
     if user.workshop_id is not None:
-        return CashAccess(False, {user.workshop_id}, can_correct, user.id)
+        return CashAccess(False, {user.workshop_id}, can_correct, user.id, cash_view)
     if user.department_id is not None:
         return CashAccess(
             False,
@@ -127,8 +129,9 @@ def get_access(db: Session, user_id: uuid.UUID | None) -> CashAccess:
             ),
             can_correct,
             user.id,
+            cash_view,
         )
-    return CashAccess(False, set(), can_correct, user.id)
+    return CashAccess(False, set(), can_correct, user.id, cash_view)
 
 
 def _require(access: CashAccess, workshop_id: uuid.UUID) -> None:
@@ -214,7 +217,6 @@ def get_context(db: Session, user_id: uuid.UUID | None) -> dict:
         "all_departments": access.all_departments,
         "can_correct": access.can_correct,
         "own_entries_only": access.own_only,
-        "cash_hidden": access.cash_hidden,
         "today": today_msk(),
         "lock_from": lock_from,
         "lock_to": lock_to,

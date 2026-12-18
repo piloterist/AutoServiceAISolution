@@ -31,10 +31,8 @@ class CashContextResponse(BaseModel):
     all_departments: bool
     # The role has "Корректировка кассы": may edit any day, not only today.
     can_correct: bool
-    # Без «Корректировки кассы» видны только записи, сделанные самим пользователем.
+    # Без галки «Видеть кассу» видны только записи, сделанные самим пользователем.
     own_entries_only: bool = False
-    # У роли снята галка «Видеть кассу».
-    cash_hidden: bool = False
     # Today on the Moscow clock - the only day editable without that right.
     today: date
     lock_from: date | None

@@ -477,10 +477,7 @@ def get_visible_tabs_for_role(db: Session, role: str) -> list[str]:
     is fail-open (sees every tab), not fail-closed - a missing/not-yet-
     configured row must never silently lock staff out."""
     row = db.scalar(select(RoleTabVisibility).where(RoleTabVisibility.role == role))
-    tabs = list(row.visible_tabs) if row is not None else list(NAV_TAB_KEYS)
-    if row is not None and not row.cash_view:
-        tabs = [tab for tab in tabs if tab != "/cash"]  # «Видеть кассу» снята
-    return tabs
+    return list(row.visible_tabs) if row is not None else list(NAV_TAB_KEYS)
 
 
 # ---- Статусы слесарки ------------------------------------------------

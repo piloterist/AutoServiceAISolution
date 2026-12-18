@@ -395,7 +395,7 @@ export function CashView({ context }: { context: CashContext }) {
       {error && <p className="admin-form-error">{error}</p>}
       {context.own_entries_only && (
         <p className="settings-description">
-          Показаны только записи, которые сделали вы (у вашей роли нет права «Корректировка кассы»).
+          Показаны только записи, которые сделали вы (у вашей роли выключена галка «Видеть кассу»).
         </p>
       )}
 

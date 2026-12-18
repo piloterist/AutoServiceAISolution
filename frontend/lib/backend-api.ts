@@ -1129,7 +1129,7 @@ export type RoleTabVisibility = {
   task_board_employee_filter: boolean;
   // "Записи видеоконтроля": may delete them and change post / date / time in them.
   video_jobs_manage: boolean;
-  // "Видеть кассу": без галки роль не видит закладку «Касса» и данных кассы.
+  // "Видеть кассу": без галки роль видит в кассе только записи, сделанные самим пользователем.
   cash_view: boolean;
 };
 
@@ -2231,10 +2231,8 @@ export type CashContext = {
   default_workshop_id: string | null;
   all_departments: boolean;
   can_correct: boolean;
-  // Без «Корректировки кассы» видны только записи, сделанные самим пользователем.
+  // Без галки роли «Видеть кассу» видны только записи, сделанные самим пользователем.
   own_entries_only?: boolean;
-  // У роли снята галка «Видеть кассу».
-  cash_hidden?: boolean;
   // Today on the Moscow clock - the only editable day without can_correct.
   today: string;
   lock_from: string | null;

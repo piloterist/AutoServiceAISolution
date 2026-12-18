@@ -242,7 +242,7 @@ class RoleTabVisibilityWrite(BaseModel):
     task_board_employee_filter: bool = False
     # "Записи видеоконтроля": may delete them and change post / date / time in them.
     video_jobs_manage: bool = False
-    # "Видеть кассу": without it the role sees neither the Касса tab nor any cash data.
+    # "Видеть кассу": without it the role sees only the cash entries it made itself.
     cash_view: bool = True
 
     def validate_choices(self) -> None:

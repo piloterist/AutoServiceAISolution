@@ -1423,10 +1423,12 @@ def test_the_work_order_field_takes_only_an_existing_order(
 # ---- без «Корректировки кассы» видны только свои записи (2026-12-18) -------------------
 
 
-def test_without_the_correction_right_only_own_entries_are_visible(
+def test_without_the_view_flag_only_own_entries_are_visible(
     db_session: Session, world: dict
 ) -> None:
-    other = _plain_cashier(db_session, world)  # тот же цех, без «Корректировки кассы»
+    db_session.add(RoleTabVisibility(role="Сотрудник", visible_tabs=["/cash"], cash_view=False))
+    db_session.commit()
+    other = _plain_cashier(db_session, world)  # тот же цех, без галки «Видеть кассу»
     mine = _add(db_session, world, KIND_CASH_IN, "100", DAY - timedelta(days=1), comment="моя")
     _add(db_session, world, KIND_CASH_IN, "10", DAY, comment="моя")
     foreign = CashEntry(
@@ -1462,12 +1464,12 @@ def test_without_the_correction_right_only_own_entries_are_visible(
             actor_name="Другой",
         )
 
-    # у кассира с «Корректировкой кассы» - всё, как раньше
-    db_session.add(RoleTabVisibility(role="Старший", visible_tabs=["/cash"], cash_correction=True))
+    # у роли с галкой «Видеть кассу» - всё, как раньше
+    db_session.add(RoleTabVisibility(role="Старший", visible_tabs=["/cash"], cash_view=True))
     boss = _user(db_session, role="Старший", workshop_id=world["body"].id)
     db_session.commit()
     boss_access = _access(db_session, boss)
-    assert boss_access.can_correct is True
+    assert boss_access.own_only is False
     full = cash_service.get_book(db_session, boss_access, world["body"].id, DAY, DAY)
     assert sorted(e["comment"] for e in full["entries"]) == ["моя", "чужая"]
     assert (full["opening"], full["closing"]) == (Decimal("100"), Decimal("117"))
@@ -1483,10 +1485,10 @@ def test_without_the_correction_right_only_own_entries_are_visible(
     ]
 
 
-def test_a_role_without_the_view_flag_sees_no_cash_at_all(db_session: Session, world: dict) -> None:
-    """2026-12-18: галка «Видеть кассу» снята - ни столов, ни закладки «Касса»."""
-    from app.services import admin_service
-
+def test_a_role_without_the_view_flag_still_works_with_the_cash_but_sees_only_its_own_entries(
+    db_session: Session, world: dict
+) -> None:
+    """2026-12-18: галка «Видеть кассу» - про видимость чужих записей, а не про доступ к кассе."""
     db_session.add(
         RoleTabVisibility(
             role="Мастер приёмщик", visible_tabs=["/cash", "/planner"], cash_view=False
@@ -1494,14 +1496,36 @@ def test_a_role_without_the_view_flag_sees_no_cash_at_all(db_session: Session, w
     )
     master = _user(db_session, role="Мастер приёмщик", workshop_id=world["body"].id)
     db_session.commit()
-
     access = _access(db_session, master)
-    assert (access.cash_hidden, access.workshop_ids) == (True, set())
-    context = cash_service.get_context(db_session, master.id)
-    assert (context["cash_hidden"], context["workshops"]) == (True, [])
-    assert admin_service.get_visible_tabs_for_role(db_session, "Мастер приёмщик") == ["/planner"]
-    with pytest.raises(CashForbidden):
-        cash_service.get_book(db_session, access, world["body"].id, DAY, DAY)
+    assert access.workshop_ids == {world["body"].id}  # доступ к кассе есть
+    assert cash_service.get_context(db_session, master.id)["own_entries_only"] is True
 
-    # роль без строки или с включённой галкой видит кассу, как раньше
-    assert _access(db_session, world["cashier"]).cash_hidden is False
+    _add(db_session, world, KIND_CASH_IN, "50", DAY, comment="чужая")  # запись кассира
+    today = cash_service.today_msk()
+    cash_service.create_entry(
+        db_session,
+        access,
+        workshop_id=world["body"].id,
+        entry_date=today,
+        kind=KIND_CASH_IN,
+        amount=Decimal("5"),
+        comment="моя",
+        work_order_id=None,
+        work_order_number=None,
+        actor_user_id=master.id,
+        actor_name="Мастер",
+    )
+    book = cash_service.get_book(db_session, access, world["body"].id, today, today)
+    assert [e["comment"] for e in book["entries"]] == ["моя"]
+
+    # включили галку - видна вся касса
+    row = db_session.scalars(
+        select(RoleTabVisibility).where(RoleTabVisibility.role == "Мастер приёмщик")
+    ).one()
+    row.cash_view = True
+    db_session.commit()
+    full = _access(db_session, master)
+    assert cash_service.get_context(db_session, master.id)["own_entries_only"] is False
+    assert (
+        len(cash_service.get_book(db_session, full, world["body"].id, DAY, today)["entries"]) == 2
+    )
