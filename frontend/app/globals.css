@@ -6628,6 +6628,26 @@ main:has(.cockpit-page) {
   white-space: nowrap;
 }
 
+/* Картинки слева от галок в карточке кассы (двигатель, доллары, карта). */
+.cash-icon {
+  flex: none;
+  width: 1.7rem;
+  height: 1.7rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.cash-icon--engine {
+  color: #d97706;
+}
+
+.cash-icon--money {
+  color: #16a34a;
+}
+
 .cash-card-label {
   flex: none;
 }

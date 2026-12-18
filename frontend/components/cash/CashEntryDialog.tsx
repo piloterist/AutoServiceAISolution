@@ -29,6 +29,49 @@ export const KIND_LABELS: Record<CashKind, string> = {
  * last 100 days that narrows as you type (number, car, VIN, customer), or - if
  * the order is not there - a number typed by hand. Picking one remembers the
  * real work order; typing again after a pick turns it back into plain text. */
+/** Картинки слева от галок: двигатель как лампа «Check Engine» (запчасти), пачка долларов (зарплата).
+ * Простая встроенная графика, цвет задаёт CSS (.cash-icon--engine / --money). */
+function EngineIcon() {
+  return (
+    <svg
+      className="cash-icon cash-icon--engine"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 5h5M11.5 5v3M6 8h9l3 3h2v7h-2l-2 2H8l-2-2v-2H3v-4h3z" />
+      <path d="M10 13h5" />
+    </svg>
+  );
+}
+
+function DollarsIcon() {
+  return (
+    <svg
+      className="cash-icon cash-icon--money"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6 4.5h12M4.5 6.8h15" />
+      <rect x="2.5" y="9" width="19" height="11" rx="1.6" />
+      <circle cx="12" cy="14.5" r="3" />
+      <path d="M5.5 12v5M18.5 12v5" />
+      <text x="12" y="16.4" fontSize="5" textAnchor="middle" fill="currentColor" stroke="none">
+        $
+      </text>
+    </svg>
+  );
+}
+
 function WorkOrderPicker({
   workshopId,
   text,
@@ -259,6 +302,7 @@ export function CashEntryDialog({
           {extrasAllowed && (
             <div className="admin-form-field">
               <label className="settings-checkbox cash-card-check">
+                <EngineIcon />
                 <input
                   type="checkbox"
                   checked={isParts}
@@ -269,6 +313,7 @@ export function CashEntryDialog({
               </label>
               <div className="cash-card-row">
                 <label className="settings-checkbox cash-card-check">
+                  <DollarsIcon />
                   <input
                     type="checkbox"
                     checked={isSalary}
@@ -318,6 +363,9 @@ export function CashEntryDialog({
             <div className="admin-form-field">
               <div className="cash-card-row">
                 <label className="settings-checkbox cash-card-check">
+                  <span className="cash-icon cash-icon--card" aria-hidden="true">
+                    💳
+                  </span>
                   <input
                     type="checkbox"
                     checked={personalCard}
