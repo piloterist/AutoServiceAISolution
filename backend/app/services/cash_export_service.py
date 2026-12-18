@@ -20,7 +20,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.table import Table, TableStyleInfo
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.cash_entry import (
@@ -100,9 +100,25 @@ def _desk_rows(
     label = cash_service._workshop_label(db, workshop_id)
     own = cash_service._own(access)
     before = CashEntry.entry_date < date_from
-    balance = cash_service._sum(db, {workshop_id}, KIND_CASH_IN, before, *own) - cash_service._sum(
-        db, {workshop_id}, KIND_CASH_OUT, before, *own
+    # Остаток на начало и на конец дня - по ВСЕМ записям кассы (у всех ролей одинаковый); строки
+    # операций - только те, что роли видны.
+    balance = cash_service._sum(db, {workshop_id}, KIND_CASH_IN, before) - cash_service._sum(
+        db, {workshop_id}, KIND_CASH_OUT, before
     )
+    day_net: dict[date, Decimal] = {}
+    for kind, entry_day, total in db.execute(
+        select(CashEntry.kind, CashEntry.entry_date, func.sum(CashEntry.amount))
+        .where(
+            CashEntry.workshop_id == workshop_id,
+            CashEntry.entry_date >= date_from,
+            CashEntry.entry_date <= date_to,
+            CashEntry.kind.in_((KIND_CASH_IN, KIND_CASH_OUT)),
+        )
+        .group_by(CashEntry.kind, CashEntry.entry_date)
+    ):
+        day_net[entry_day] = day_net.get(entry_day, Decimal(0)) + (
+            total if kind == KIND_CASH_IN else -total
+        )
 
     by_day: dict[date, list[CashEntry]] = {}
     for entry in db.scalars(
@@ -142,10 +158,7 @@ def _desk_rows(
                     entry.salary_employee_name,
                 )
             )
-            if entry.kind == KIND_CASH_IN:
-                balance += entry.amount
-            elif entry.kind == KIND_CASH_OUT:
-                balance -= entry.amount
+        balance += day_net.get(day, Decimal(0))
         rows.append(
             (day, CLOSING, None, None, cash_service._money(balance), label, None, None, None)
         )

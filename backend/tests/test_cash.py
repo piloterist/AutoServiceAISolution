@@ -1447,7 +1447,9 @@ def test_without_the_correction_right_only_own_entries_are_visible(
     assert other_access.can_correct is False
     book = cash_service.get_book(db_session, other_access, world["body"].id, DAY, DAY)
     assert [e["comment"] for e in book["entries"]] == ["чужая"]
-    assert (book["opening"], book["totals"]["cash_in"]) == (Decimal("0"), Decimal("7"))
+    assert book["totals"]["cash_in"] == Decimal("7")
+    # остатки на начало и на конец - по ВСЕМ записям кассы, у всех ролей одинаковые
+    assert (book["opening"], book["closing"]) == (Decimal("100"), Decimal("117"))
     assert [
         e.comment for e in cash_service.search_entries(db_session, other_access, None, "моя")
     ] == []
@@ -1468,4 +1470,14 @@ def test_without_the_correction_right_only_own_entries_are_visible(
     assert boss_access.can_correct is True
     full = cash_service.get_book(db_session, boss_access, world["body"].id, DAY, DAY)
     assert sorted(e["comment"] for e in full["entries"]) == ["моя", "чужая"]
-    assert full["opening"] == Decimal("100")
+    assert (full["opening"], full["closing"]) == (Decimal("100"), Decimal("117"))
+
+    # то же в выгрузке Excel: строки операций свои, остатки по всей кассе
+    from app.services import cash_export_service
+
+    rows = cash_export_service.export_rows(db_session, other_access, world["body"].id, DAY, DAY)
+    assert [(r[1], str(r[4])) for r in rows] == [
+        ("Остаток на начало", "100.00"),
+        ("Приход НАЛ", "7.00"),
+        ("Остаток на конец", "117.00"),
+    ]

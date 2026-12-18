@@ -289,11 +289,20 @@ def get_book(
         raise CashInvalid("Дата «по» не может быть раньше даты «с»")
     if scope not in SCOPES:
         raise CashInvalid(f"Неизвестный режим кассы: {scope}")
-    scope_conditions = [*_scope_conditions(scope, card_holder_id), *_own(access)]
+    balance_conditions = _scope_conditions(scope, card_holder_id)
+    scope_conditions = [*balance_conditions, *_own(access)]
 
+    # Остатки на начало и на конец - по ВСЕМ записям кассы (product ask, 2026-12-18): у всех
+    # ролей они одинаковые, даже если список и суммы колонок ограничены своими записями.
     before = CashEntry.entry_date < date_from
-    opening = _sum(db, workshop_ids, KIND_CASH_IN, before, *scope_conditions) - _sum(
-        db, workshop_ids, KIND_CASH_OUT, before, *scope_conditions
+    in_period = (CashEntry.entry_date >= date_from, CashEntry.entry_date <= date_to)
+    opening = _sum(db, workshop_ids, KIND_CASH_IN, before, *balance_conditions) - _sum(
+        db, workshop_ids, KIND_CASH_OUT, before, *balance_conditions
+    )
+    closing = (
+        opening
+        + _sum(db, workshop_ids, KIND_CASH_IN, *in_period, *balance_conditions)
+        - _sum(db, workshop_ids, KIND_CASH_OUT, *in_period, *balance_conditions)
     )
 
     entries = list(
@@ -318,7 +327,7 @@ def get_book(
         "date_from": date_from,
         "date_to": date_to,
         "opening": _money(opening),
-        "closing": _money(opening + totals[KIND_CASH_IN] - totals[KIND_CASH_OUT]),
+        "closing": _money(closing),
         "totals": {
             "cash_in": _money(totals[KIND_CASH_IN]),
             "card_in": _money(totals[KIND_CARD_IN]),
