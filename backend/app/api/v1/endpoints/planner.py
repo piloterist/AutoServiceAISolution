@@ -150,25 +150,31 @@ def _video_job_ids(db: Session, job_ids: list[uuid.UUID]) -> set[uuid.UUID]:
     )
 
 
-def _error_job_ids(db: Session, job_ids: list[uuid.UUID]) -> set[uuid.UUID]:
-    """Записи, чей заезд видеоконтроля «выпал в ошибку»: на листе «Ошибки» по нему есть
-    неисправленная строка."""
+def _error_issues(db: Session, job_ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[uuid.UUID, bool]]:
+    """Строки листа «Ошибки» по записям: id записи -> (id строки, открыта ли она). Открытая строка
+    важнее исправленной; из исправленных - последняя."""
     if not job_ids:
-        return set()
-    return set(
-        db.scalars(
-            select(BayOccupancy.workshop_job_id)
-            .join(BayIssue, BayIssue.occupancy_id == BayOccupancy.id)
-            .where(BayOccupancy.workshop_job_id.in_(job_ids), BayIssue.resolved_at.is_(None))
-        )
+        return {}
+    rows = db.execute(
+        select(BayOccupancy.workshop_job_id, BayIssue.id, BayIssue.resolved_at, BayIssue.created_at)
+        .join(BayIssue, BayIssue.occupancy_id == BayOccupancy.id)
+        .where(BayOccupancy.workshop_job_id.in_(job_ids))
+        .order_by(BayIssue.created_at)
     )
+    found: dict[uuid.UUID, tuple[uuid.UUID, bool]] = {}
+    for job_id, issue_id, resolved_at, _created in rows:
+        is_open = resolved_at is None
+        previous = found.get(job_id)
+        if previous is None or is_open or not previous[1]:
+            found[job_id] = (issue_id, is_open)
+    return found
 
 
 def _job_out(
     db: Session,
     job: WorkshopJob,
     video_job_ids: set[uuid.UUID] | None = None,
-    error_job_ids: set[uuid.UUID] | None = None,
+    error_issues: dict[uuid.UUID, tuple[uuid.UUID, bool]] | None = None,
 ) -> WorkshopJobOut:
     work_order = planner_service.work_order_lookup(
         db, {job.work_order_id} if job.work_order_id else set()
@@ -191,6 +197,8 @@ def _job_out(
             else None
         )
     )
+    issues = error_issues if error_issues is not None else _error_issues(db, [job.id])
+    issue = issues.get(job.id)
     return WorkshopJobOut(
         id=job.id,
         workshop_id=job.workshop_id,
@@ -219,8 +227,9 @@ def _job_out(
         auto_created=created_by_name == VIDEO_CONTROL_ACTOR,
         has_video=job.id
         in (video_job_ids if video_job_ids is not None else _video_job_ids(db, [job.id])),
-        has_error=job.id
-        in (error_job_ids if error_job_ids is not None else _error_job_ids(db, [job.id])),
+        has_error=issue is not None and issue[1],
+        error_fixed=issue is not None and not issue[1],
+        error_issue_id=issue[0] if issue else None,
     )
 
 
@@ -230,8 +239,8 @@ def list_jobs(
 ) -> list[WorkshopJobOut]:
     jobs = planner_service.list_workshop_jobs(db, workshop_id, date_from=date_from, date_to=date_to)
     video_ids = _video_job_ids(db, [j.id for j in jobs])
-    error_ids = _error_job_ids(db, [j.id for j in jobs])
-    return [_job_out(db, j, video_ids, error_ids) for j in jobs]
+    error_issues = _error_issues(db, [j.id for j in jobs])
+    return [_job_out(db, j, video_ids, error_issues) for j in jobs]
 
 
 def _is_master_receiver(specialty: str) -> bool:

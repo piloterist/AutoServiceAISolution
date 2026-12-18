@@ -262,7 +262,14 @@ function FixDialog({
  * у ворот кузовного - с записью в плане (2026-11-19: «нет в плане», «выезд без въезда»).
  * Нет заказ-наряда - здесь появляется ошибка; управляющий оформляет заказ-наряд (ошибка
  * закроется сама) или нажимает «Исправить»: выбирает заказ-наряд цеха и/или пишет комментарий. Исправленные уходят вниз серыми. */
-export function ErrorsView({ initialIssues }: { initialIssues: BayIssue[] }) {
+export function ErrorsView({
+  initialIssues,
+  focusIssueId = null,
+}: {
+  initialIssues: BayIssue[];
+  /** Строка, на которую перешли из записи планировщика: прокрутка и рамка. */
+  focusIssueId?: string | null;
+}) {
   const [issues, setIssues] = useState(initialIssues);
   const [error, setError] = useState<string | null>(null);
   // Просроченные звонки по заявкам на ремонт (все цеха): не хранятся, а вычисляются, поэтому
@@ -309,6 +316,14 @@ export function ErrorsView({ initialIssues }: { initialIssues: BayIssue[] }) {
   }, [reload]);
 
   const [fixing, setFixing] = useState<BayIssue | null>(null);
+
+  // Переход «К ошибке» из записи планировщика: строка находится на листе, прокручивается в центр.
+  useEffect(() => {
+    if (!focusIssueId) return;
+    document.getElementById(`issue-${focusIssueId}`)?.scrollIntoView({ block: "center" });
+  }, [focusIssueId]);
+  const itemClass = (base: string, issue: BayIssue) =>
+    issue.id === focusIssueId ? `${base} errors-item--target` : base;
 
   const open = issues.filter((i) => !i.resolved_at && i.kind !== "import_stale");
   // Ошибка выгрузки из 1С - не про видеоконтроль: свой раздел, виден только пока ошибка открыта.
@@ -368,7 +383,7 @@ export function ErrorsView({ initialIssues }: { initialIssues: BayIssue[] }) {
           <h2 className="errors-subtitle">Импорт из 1С</h2>
           <ul className="errors-list">
             {importOpen.map((issue) => (
-              <li key={issue.id} className="errors-item errors-item--open">
+              <li key={issue.id} id={`issue-${issue.id}`} className={itemClass("errors-item errors-item--open", issue)}>
                 <div className="errors-body">
                   <IssueHead issue={issue} />
                   <div>{issue.message}</div>
@@ -388,7 +403,7 @@ export function ErrorsView({ initialIssues }: { initialIssues: BayIssue[] }) {
       ) : (
         <ul className="errors-list">
           {open.map((issue) => (
-            <li key={issue.id} className="errors-item errors-item--open">
+            <li key={issue.id} id={`issue-${issue.id}`} className={itemClass("errors-item errors-item--open", issue)}>
               {issue.entry_event_id && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img className="errors-photo" src={eventSnapshotUrl(issue.entry_event_id)} alt="Кадр въезда" loading="lazy" />
@@ -413,7 +428,7 @@ export function ErrorsView({ initialIssues }: { initialIssues: BayIssue[] }) {
           <h2 className="errors-subtitle">Исправленные</h2>
           <ul className="errors-list">
             {resolved.map((issue) => (
-              <li key={issue.id} className="errors-item errors-item--resolved">
+              <li key={issue.id} id={`issue-${issue.id}`} className={itemClass("errors-item errors-item--resolved", issue)}>
                 <div className="errors-body">
                   <IssueHead issue={issue} />
                   <div className="errors-sub">

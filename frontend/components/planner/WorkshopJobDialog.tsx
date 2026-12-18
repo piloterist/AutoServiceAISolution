@@ -40,6 +40,9 @@ export type JobDraft = {
   // С записью связан заезд видеоконтроля (создан им или привязан): кнопка «Фото» ведёт в историю.
   hasVideo: boolean;
   hasError: boolean;
+  // Ошибка по записи была и исправлена; id строки листа «Ошибки» (открытой или исправленной).
+  errorFixed: boolean;
+  errorIssueId: string | null;
   // Запись создана видеоконтролем: без права роли удалить и перенести её (пост, дата, время) нельзя.
   autoCreated: boolean;
 };
@@ -211,8 +214,13 @@ export function WorkshopJobDialog({
         {form.hasError && (
           <p className="planner-job-error">
             ОШИБКА! Заезд этой записи в видеоконтроле выпал в ошибку.{" "}
-            <Link href="/errors">Открыть лист «Ошибки»</Link>
+            <Link href={form.errorIssueId ? `/errors?issue=${form.errorIssueId}` : "/errors"}>
+              Открыть лист «Ошибки»
+            </Link>
           </p>
+        )}
+        {!form.hasError && form.errorFixed && (
+          <p className="planner-job-error planner-job-error--fixed">Ошибка (испр.)</p>
         )}
         <WorkOrderAutocomplete
           value={form.workOrderNumber}
@@ -369,6 +377,15 @@ export function WorkshopJobDialog({
               Удалить
             </button>
           )}
+          {form.jobId && form.errorIssueId && (
+            <Link
+              className="admin-btn"
+              href={`/errors?issue=${form.errorIssueId}`}
+              title="Лист «Ошибки», позиция по ошибке этой записи"
+            >
+              К ошибке
+            </Link>
+          )}
           {form.jobId && form.hasVideo && (
             <a
               className="admin-btn"
@@ -448,6 +465,8 @@ export function jobToDraft(job: WorkshopJob): JobDraft {
     createdByName: job.created_by_name,
     hasVideo: job.has_video ?? false,
     hasError: job.has_error ?? false,
+    errorFixed: job.error_fixed ?? false,
+    errorIssueId: job.error_issue_id ?? null,
     autoCreated: job.auto_created ?? false,
   };
 }
@@ -484,6 +503,8 @@ export function emptyJobDraft(
     createdByName: null,
     hasVideo: false,
     hasError: false,
+    errorFixed: false,
+    errorIssueId: null,
     autoCreated: false,
   };
 }

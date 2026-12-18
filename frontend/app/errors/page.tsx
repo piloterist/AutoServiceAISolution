@@ -4,12 +4,17 @@ import { getBayIssues } from "@/lib/backend-api";
 // Never statically prerendered - the list changes every time a car enters a bay.
 export const dynamic = "force-dynamic";
 
-export default async function ErrorsPage() {
+export default async function ErrorsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ issue?: string }>;
+}) {
+  const { issue } = await searchParams;
   try {
     const { issues } = await getBayIssues("all");
     return (
       <div className="wide-page">
-        <ErrorsView initialIssues={issues} />
+        <ErrorsView initialIssues={issues} focusIssueId={issue ?? null} />
       </div>
     );
   } catch (err) {

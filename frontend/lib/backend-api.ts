@@ -1283,6 +1283,9 @@ export type WorkshopJob = {
   // С записью связан заезд видеоконтроля: в карточке записи есть кнопка «Фото».
   has_video?: boolean;
   has_error?: boolean;
+  // Ошибка по записи была, но исправлена («Ошибка (испр.)»); id строки листа «Ошибки» для перехода.
+  error_fixed?: boolean;
+  error_issue_id?: string | null;
 };
 
 export type WorkshopJobWrite = {

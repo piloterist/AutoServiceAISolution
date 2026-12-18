@@ -3660,6 +3660,23 @@ table.admin-data-table td.audit-changes-cell {
   font-weight: 500;
 }
 
+/* Ошибка была, но исправлена: запись остаётся, красного нет. */
+.job-error--fixed {
+  color: #4b5563;
+  font-weight: 600;
+}
+
+.planner-job-error--fixed {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+/* Строка листа «Ошибки», на которую перешли из записи планировщика. */
+.errors-item--target {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .job-title {
   font-weight: 700;
   /* Fixed dark color, not var(--text) - the card's background is now a
