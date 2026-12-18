@@ -1415,3 +1415,22 @@ def test_an_older_request_is_offered_and_linked_by_hand(client, db_session, auth
     detail = client.get(url, headers=auth_headers).json()
     assert detail["request_candidate"] is None and detail["request_id"] == str(request.id)
     assert client.post(f"{url}/link-request", headers=auth_headers).status_code == 422
+
+
+def test_client_and_car_follow_the_planner_record(db_session) -> None:
+    """2026-12-18: клиента и автомобиль поправили в записи планировщика - на карточке то же."""
+    workshop = _workshop(db_session)
+    task = _task(db_session, _call(db_session, at=_now() - timedelta(hours=3)))
+    car = _body_car(db_session, workshop, created_at=_now() - timedelta(hours=1))
+    assert _status(db_session, task) == "inspection"
+    assert (task.client_name, task.car_description) == ("Иванов", "Opel Astra")
+
+    car.client_name, car.car_description = "Петров Пётр", "Kia Rio"
+    db_session.commit()
+    assert _status(db_session, task) == "inspection"
+    assert (task.client_name, task.car_description) == ("Петров Пётр", "Kia Rio")
+
+    car.client_name = None  # пустое значение карточку не стирает
+    db_session.commit()
+    _status(db_session, task)
+    assert task.client_name == "Петров Пётр"

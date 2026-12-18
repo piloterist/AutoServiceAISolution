@@ -552,6 +552,30 @@ def sync_tasks(db: Session) -> None:
             )
             changed = True
 
+    # Клиент и автомобиль на карточке следуют за связанной записью планировщика (кузовного или
+    # слесарного): исправили их в записи - исправляются и на доске (2026-12-18). Пустое значение в
+    # записи карточку не стирает.
+    for task in tasks:
+        record = None
+        if task.body_car_id is not None:
+            record = db.get(BodyCar, task.body_car_id)
+        elif task.workshop_job_id is not None:
+            record = db.get(WorkshopJob, task.workshop_job_id)
+        if record is None:
+            continue
+        car = (record.car_description or "").strip() or (record.plate or "").strip() or None
+        client = (record.client_name or "").strip() or None
+        moved: dict = {}
+        if car and car != task.car_description:
+            moved["car_description"] = {"old": task.car_description, "new": car}
+            task.car_description = car
+        if client and client != task.client_name:
+            moved["client_name"] = {"old": task.client_name, "new": client}
+            task.client_name = client
+        if moved:
+            _log(db, task, moved, actor_id=None, actor_name=SYSTEM_ACTOR)
+            changed = True
+
     for task in tasks:
         if task.status == before[task.id]:
             continue
