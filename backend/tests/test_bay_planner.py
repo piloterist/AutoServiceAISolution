@@ -2269,3 +2269,97 @@ def test_an_unsure_return_gets_a_plan_record_deleted_when_the_plate_matches_earl
     (stay,) = db_session.scalars(select(BayOccupancy)).all()
     (job,) = db_session.scalars(select(WorkshopJob)).all()
     assert stay.ended_at is None and stay.workshop_job_id == job.id
+
+
+# ---- записи видеоконтроля: удалять и менять пост/время - только по галке роли (2026-12-18) ----
+
+
+def _actor_headers(auth_headers, db_session, role: str) -> dict[str, str]:
+    from urllib.parse import quote
+
+    from app.models.user import User
+
+    user = User(full_name=f"Тест {role}", login=f"u-{role}", password_hash="x", role=role)
+    db_session.add(user)
+    db_session.commit()
+    return {
+        **auth_headers,
+        "X-Actor-User-Id": str(user.id),
+        "X-Actor-Name": quote(user.full_name),
+    }
+
+
+def _camera_job(client, auth_headers, db_session, bay_id, workshop) -> dict:
+    _order(db_session)
+    _event(client, auth_headers, bay_id, "entry_confirmed", "А612СМ777", moment(10, 12))
+    [job] = client.get(
+        f"{PLAN_URL}/workshops/{workshop.id}/jobs"
+        f"?date_from={moment(10, 12).date()}&date_to={moment(10, 12).date()}",
+        headers=auth_headers,
+    ).json()
+    assert job["auto_created"] is True
+    return job
+
+
+def _put_body(job: dict, **changes) -> dict:
+    keys = (
+        "work_order_id car_description vin plate client_name phone employee_id work_description "
+        "job_date post_number start_time end_time norm_hours status_id"
+    ).split()
+    return {**{k: job.get(k) for k in keys}, **changes}
+
+
+def test_a_master_may_edit_a_video_job_but_not_delete_it_or_move_it(
+    client, auth_headers, db_session, workshop, statuses, bay_id
+) -> None:
+    job = _camera_job(client, auth_headers, db_session, bay_id, workshop)
+    master = _actor_headers(auth_headers, db_session, "Мастер приёмщик")
+    url = f"{PLAN_URL}/jobs/{job['id']}"
+
+    edited = client.put(url, headers=master, json=_put_body(job, work_description="Замена масла"))
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["work_description"] == "Замена масла"
+
+    for change in ({"post_number": 3}, {"start_time": "09:00:00"}, {"end_time": "23:00:00"}):
+        denied = client.put(url, headers=master, json=_put_body(job, **change))
+        assert denied.status_code == 403, change
+    assert client.delete(url, headers=master).status_code == 403
+    assert client.delete(url, headers=auth_headers).status_code == 403  # без пользователя - тоже
+
+
+def test_admin_and_manager_manage_video_jobs_and_the_flag_decides(
+    client, auth_headers, db_session, workshop, statuses, bay_id
+) -> None:
+    from app.models.role_tab_visibility import RoleTabVisibility
+
+    job = _camera_job(client, auth_headers, db_session, bay_id, workshop)
+    url = f"{PLAN_URL}/jobs/{job['id']}"
+    manager = _actor_headers(auth_headers, db_session, "Управляющий")
+    moved = client.put(url, headers=manager, json=_put_body(job, post_number=2))
+    assert moved.status_code == 200, moved.text  # роль без строки: право у Админа и Управляющего
+
+    db_session.add(
+        RoleTabVisibility(role="Мастер приёмщик", visible_tabs=[], video_jobs_manage=True)
+    )
+    db_session.commit()
+    master = _actor_headers(auth_headers, db_session, "Мастер приёмщик")
+    assert client.delete(url, headers=master).status_code == 204  # галка включена
+
+
+def test_a_job_made_by_a_person_is_not_restricted(
+    client, auth_headers, db_session, workshop, statuses
+) -> None:
+    master = _actor_headers(auth_headers, db_session, "Мастер приёмщик")
+    body = {
+        "job_date": str(moment(10, 12).date()),
+        "post_number": 1,
+        "start_time": "10:00:00",
+        "end_time": "11:00:00",
+        "plate": "К555ММ77",
+    }
+    created = client.post(f"{PLAN_URL}/workshops/{workshop.id}/jobs", headers=master, json=body)
+    assert created.status_code == 201, created.text
+    url = f"{PLAN_URL}/jobs/{created.json()['id']}"
+    moved = client.put(url, headers=master, json={**body, "post_number": 2})
+    assert moved.status_code == 200, moved.text
+    assert client.delete(url, headers=master).status_code == 204

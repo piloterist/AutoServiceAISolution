@@ -73,6 +73,11 @@ class RoleTabVisibility(Base):
     task_board_employee_filter: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # "Записи видеоконтроля" (product ask, 2026-12-18): удалять запись планировщика, созданную
+    # видеоконтролем, и менять в ней пост, дату и время могут только роли с этой галкой.
+    video_jobs_manage: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

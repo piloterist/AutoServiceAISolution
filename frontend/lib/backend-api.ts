@@ -1127,6 +1127,8 @@ export type RoleTabVisibility = {
   manual_payments: boolean;
   // "Выбор сотрудника на доске задач": may change the board's employee filter (others: «Все»).
   task_board_employee_filter: boolean;
+  // "Записи видеоконтроля": may delete them and change post / date / time in them.
+  video_jobs_manage: boolean;
 };
 
 export type RoleTabVisibilityWrite = {
@@ -1137,13 +1139,14 @@ export type RoleTabVisibilityWrite = {
   request_disqualify_unchecked: boolean;
   manual_payments: boolean;
   task_board_employee_filter: boolean;
+  video_jobs_manage: boolean;
 };
 
 /** Право роли из «Права доступа» (галка действует и для Админа). Роль без строки - право по
  * умолчанию только у Админа и Управляющего; сбой чтения - нет. */
 export async function roleHasFlag(
   role: string,
-  flag: "manual_payments" | "task_board_employee_filter",
+  flag: "manual_payments" | "task_board_employee_filter" | "video_jobs_manage",
 ): Promise<boolean> {
   try {
     const row = (await getRoleTabVisibility()).find((r) => r.role === role);

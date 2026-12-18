@@ -31,6 +31,7 @@ export function PlannerShell({
   defaultWorkshopId,
   defaultRepairType,
   fivesystemsApiEnabled,
+  canManageVideoJobs,
   refreshSec,
   dialogIdleSec,
   linkWorkshopId,
@@ -52,6 +53,8 @@ export function PlannerShell({
   /** Настройки → Интеграции → "Включить API" - gates the Planner's
    * "Получить ЗН" button in both dialogs below (see SettingsForm.tsx). */
   fivesystemsApiEnabled: boolean;
+  /** Галка роли «Записи видеоконтроля»: без неё записи, созданные камерой, нельзя удалять и переносить. */
+  canManageVideoJobs: boolean;
   /** Настройки → «Автообновление планировщика», секунд (0 - выключено). */
   refreshSec: number;
   /** Настройки → «Закрывать открытую запись при бездействии», секунд (0 - не закрывать). */
@@ -167,6 +170,7 @@ export function PlannerShell({
           statuses={statuses}
           employees={employees}
           fivesystemsApiEnabled={fivesystemsApiEnabled}
+          canManageVideoJobs={canManageVideoJobs}
           refreshSec={refreshSec}
           dialogIdleSec={dialogIdleSec}
           initialSearch={selectedWorkshop.id === linkedWorkshop?.id ? linkSearch ?? undefined : undefined}

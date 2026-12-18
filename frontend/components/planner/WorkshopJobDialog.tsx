@@ -40,6 +40,8 @@ export type JobDraft = {
   // С записью связан заезд видеоконтроля (создан им или привязан): кнопка «Фото» ведёт в историю.
   hasVideo: boolean;
   hasError: boolean;
+  // Запись создана видеоконтролем: без права роли удалить и перенести её (пост, дата, время) нельзя.
+  autoCreated: boolean;
 };
 
 function formatDateTime(iso: string): string {
@@ -80,6 +82,7 @@ export function WorkshopJobDialog({
   workshopStartTime,
   workshopEndTime,
   fivesystemsApiEnabled,
+  canManageVideoJobs = true,
   idleSec = 0,
   onClose,
   onSave,
@@ -98,6 +101,8 @@ export function WorkshopJobDialog({
   /** Настройки → Интеграции → "Включить API" - "Получить ЗН" stays
    * disabled regardless of the Гос.номер field when this is off. */
   fivesystemsApiEnabled: boolean;
+  /** Галка роли «Записи видеоконтроля» (по умолчанию - можно). */
+  canManageVideoJobs?: boolean;
   /** Через сколько секунд бездействия запись сама сохраняется и закрывается (0 или не задано - не закрывать). */
   idleSec?: number;
   onClose: () => void;
@@ -113,6 +118,7 @@ export function WorkshopJobDialog({
   if (!form) return null;
 
   const times = timeOptions(workshopStartTime, workshopEndTime);
+  const slotLocked = Boolean(form.jobId) && form.autoCreated && !canManageVideoJobs;
   const workshopEmployees = employees.filter((e) => e.workshop_id === workshopId);
 
   const applyWorkOrder = (wo: PlannerWorkOrder) => {
@@ -274,12 +280,13 @@ export function WorkshopJobDialog({
         <div className="admin-form-grid">
           <div className="admin-form-field">
             <label htmlFor="wj-date">Дата</label>
-            <DateInput id="wj-date" value={form.jobDate} onChange={(iso) => setForm({ ...form, jobDate: iso })} />
+            <DateInput id="wj-date" value={form.jobDate} disabled={slotLocked} onChange={(iso) => setForm({ ...form, jobDate: iso })} />
           </div>
           <div className="admin-form-field">
             <label htmlFor="wj-post">Пост</label>
             <select
               id="wj-post"
+              disabled={slotLocked}
               value={form.postNumber}
               onChange={(e) => setForm({ ...form, postNumber: Number(e.target.value) })}
             >
@@ -297,7 +304,7 @@ export function WorkshopJobDialog({
                 value, so once the field had a time in it the dropdown
                 only ever showed that one entry back - useless for
                 browsing the other slots. */}
-            <select id="wj-start" value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })}>
+            <select id="wj-start" disabled={slotLocked} value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })}>
               {(times.includes(form.startTime) ? times : [form.startTime, ...times]).map((t) => (
                 <option key={t} value={t}>
                   {t}
@@ -307,7 +314,7 @@ export function WorkshopJobDialog({
           </div>
           <div className="admin-form-field">
             <label htmlFor="wj-end">Окончание</label>
-            <select id="wj-end" value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })}>
+            <select id="wj-end" disabled={slotLocked} value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })}>
               {(times.includes(form.endTime) ? times : [form.endTime, ...times]).map((t) => (
                 <option key={t} value={t}>
                   {t}
@@ -357,7 +364,7 @@ export function WorkshopJobDialog({
 
         {error && <p className="admin-form-error">{error}</p>}
         <div className="admin-form-actions">
-          {form.jobId && (
+          {form.jobId && !slotLocked && (
             <button type="button" className="admin-btn admin-btn-danger" onClick={() => setConfirmingDelete(true)}>
               Удалить
             </button>
@@ -441,6 +448,7 @@ export function jobToDraft(job: WorkshopJob): JobDraft {
     createdByName: job.created_by_name,
     hasVideo: job.has_video ?? false,
     hasError: job.has_error ?? false,
+    autoCreated: job.auto_created ?? false,
   };
 }
 
@@ -476,5 +484,6 @@ export function emptyJobDraft(
     createdByName: null,
     hasVideo: false,
     hasError: false,
+    autoCreated: false,
   };
 }

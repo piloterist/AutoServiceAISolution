@@ -6,6 +6,7 @@ import {
   getSlesarkaStatuses,
   getWorkshops,
 } from "@/lib/backend-api";
+import { roleHasFlag } from "@/lib/backend-api";
 import { getCurrentUserFresh } from "@/lib/session";
 
 // Must never be statically prerendered - same reasoning as every other
@@ -71,6 +72,8 @@ export default async function PlannerPage({
   }
 
   const user = await getCurrentUserFresh();
+  // Галка роли «Записи видеоконтроля»: удалять такие записи и менять в них пост/время.
+  const canManageVideoJobs = user ? await roleHasFlag(user.role, "video_jobs_manage") : false;
 
   return (
     <div className="full-width-page">
@@ -96,6 +99,7 @@ export default async function PlannerPage({
           defaultWorkshopId={user?.workshopId ?? null}
           defaultRepairType={user?.defaultRepairType ?? "Все"}
           fivesystemsApiEnabled={fivesystemsApiEnabled}
+          canManageVideoJobs={canManageVideoJobs}
           refreshSec={refreshSec}
           dialogIdleSec={dialogIdleSec}
           linkWorkshopId={params.workshop ?? null}

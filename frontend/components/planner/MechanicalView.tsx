@@ -121,6 +121,7 @@ export function MechanicalView(props: {
   statuses: SlesarkaStatus[];
   employees: Employee[];
   fivesystemsApiEnabled: boolean;
+  canManageVideoJobs: boolean;
   /** Автообновление записей, секунд (0 - выключено): Настройки → «Автообновление планировщика». */
   refreshSec: number;
   dialogIdleSec: number;
@@ -172,6 +173,7 @@ function MechanicalViewInner({
   statuses,
   employees,
   fivesystemsApiEnabled,
+  canManageVideoJobs,
   refreshSec,
   dialogIdleSec,
   initialSearch,
@@ -186,6 +188,7 @@ function MechanicalViewInner({
   statuses: SlesarkaStatus[];
   employees: Employee[];
   fivesystemsApiEnabled: boolean;
+  canManageVideoJobs: boolean;
   refreshSec: number;
   dialogIdleSec: number;
   initialSearch?: string;
@@ -413,6 +416,11 @@ function MechanicalViewInner({
 
   const startDrag = (e: React.PointerEvent<HTMLDivElement>, job: WorkshopJob, kind: DragKind) => {
     if (e.button !== 0) return;
+    // Запись видеоконтроля: без права роли пост и время менять нельзя (перетаскивание и растяжка).
+    if (job.auto_created && !canManageVideoJobs) {
+      if (kind !== "move") e.stopPropagation();
+      return;
+    }
     if (kind !== "move") e.stopPropagation(); // don't also trigger the card's own "move" pointerdown
     e.currentTarget.setPointerCapture(e.pointerId);
     const rect = e.currentTarget.getBoundingClientRect();
@@ -878,6 +886,7 @@ function MechanicalViewInner({
         workshopStartTime={workshop.start_time}
         workshopEndTime={workshop.end_time}
         fivesystemsApiEnabled={fivesystemsApiEnabled}
+        canManageVideoJobs={canManageVideoJobs}
         idleSec={dialogIdleSec}
         onClose={closeDialog}
         onSave={save}

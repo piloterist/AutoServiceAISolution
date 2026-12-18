@@ -17,6 +17,7 @@ type FormState = {
   requestDisqualifyUnchecked: boolean;
   manualPayments: boolean;
   taskBoardEmployeeFilter: boolean;
+  videoJobsManage: boolean;
 };
 
 function emptyForm(takenRoles: string[]): FormState {
@@ -27,6 +28,7 @@ function emptyForm(takenRoles: string[]): FormState {
     requestDisqualifyUnchecked: false,
     manualPayments: false,
     taskBoardEmployeeFilter: false,
+    videoJobsManage: false,
   };
 }
 
@@ -39,6 +41,7 @@ function toForm(row: RoleTabVisibility): FormState {
     requestDisqualifyUnchecked: row.request_disqualify_unchecked,
     manualPayments: row.manual_payments,
     taskBoardEmployeeFilter: row.task_board_employee_filter,
+    videoJobsManage: row.video_jobs_manage,
   };
 }
 
@@ -101,6 +104,7 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
         request_disqualify_unchecked: form.requestDisqualifyUnchecked,
         manual_payments: form.manualPayments,
         task_board_employee_filter: form.taskBoardEmployeeFilter,
+        video_jobs_manage: form.videoJobsManage,
       };
       if (editing === "new") {
         const created = await roleTabVisibilityApi.create(payload);
@@ -164,6 +168,7 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
             <th>Дисквалификация заявок без попыток</th>
             <th>Ручная оплата ЗН</th>
             <th>Сотрудник на доске задач</th>
+            <th>Записи видеоконтроля</th>
           </tr>
         </thead>
         <tbody>
@@ -180,11 +185,12 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
               <td>{row.request_disqualify_unchecked ? "Да" : "Нет"}</td>
               <td>{row.manual_payments ? "Да" : "Нет"}</td>
               <td>{row.task_board_employee_filter ? "Да" : "Нет"}</td>
+              <td>{row.video_jobs_manage ? "Да" : "Нет"}</td>
             </tr>
           ))}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={7} className="admin-empty-row">
+              <td colSpan={8} className="admin-empty-row">
                 Для всех ролей действует видимость по умолчанию (все закладки)
               </td>
             </tr>
@@ -303,6 +309,20 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
           <p className="settings-description">
             Пользователи этой роли могут выбирать сотрудника в фильтре доски задач CRM. Без галки в фильтре
             всегда «Все», менять его нельзя.
+          </p>
+
+          <label className="settings-checkbox">
+            <input
+              type="checkbox"
+              checked={form.videoJobsManage}
+              onChange={(e) => setForm((prev) => ({ ...prev, videoJobsManage: e.target.checked }))}
+            />
+            Записи видеоконтроля
+          </label>
+          <p className="settings-description">
+            Пользователи этой роли могут удалять записи планировщика, созданные видеоконтролем, и менять в них
+            пост, дату и время. Без галки такие записи можно только редактировать (клиент, ЗН, работы, статус и
+            т. п.), но не удалять и не переносить.
           </p>
         </div>
 

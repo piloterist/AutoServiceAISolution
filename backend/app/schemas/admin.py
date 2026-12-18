@@ -220,6 +220,7 @@ class RoleTabVisibilityOut(BaseModel):
     request_disqualify_unchecked: bool
     manual_payments: bool
     task_board_employee_filter: bool
+    video_jobs_manage: bool
 
     model_config = {"from_attributes": True}
 
@@ -238,6 +239,8 @@ class RoleTabVisibilityWrite(BaseModel):
     manual_payments: bool = False
     # "Выбор сотрудника на доске задач": may change the board's employee filter (others: «Все»).
     task_board_employee_filter: bool = False
+    # "Записи видеоконтроля": may delete them and change post / date / time in them.
+    video_jobs_manage: bool = False
 
     def validate_choices(self) -> None:
         if self.role not in ROLES:

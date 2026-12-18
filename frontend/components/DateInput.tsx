@@ -29,6 +29,7 @@ export function DateInput({
   onChange,
   ariaLabel,
   className,
+  disabled,
 }: {
   id?: string;
   name?: string;
@@ -36,11 +37,12 @@ export function DateInput({
   onChange: (iso: string) => void;
   ariaLabel?: string;
   className?: string;
+  disabled?: boolean;
 }) {
   const ref = useRef<HTMLInputElement>(null);
 
   return (
-    <span className={["date-input", className].filter(Boolean).join(" ")} onClick={() => ref.current?.showPicker?.()}>
+    <span className={["date-input", className].filter(Boolean).join(" ")} onClick={() => !disabled && ref.current?.showPicker?.()}>
       <span className="date-input-display" aria-hidden="true">
         {isoToDisplay(value) || "дд.мм.гггг"}
       </span>
@@ -52,6 +54,7 @@ export function DateInput({
         className="date-input-native"
         value={value}
         aria-label={ariaLabel}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
       />
     </span>

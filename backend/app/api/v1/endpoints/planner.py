@@ -38,6 +38,7 @@ from app.schemas.planner import (
 from app.services import planner_service
 from app.services.fivesystems_client import FiveSystemsError, lookup_work_order_by_plate
 from app.services.planner_service import VIDEO_CONTROL_ACTOR, NotFoundError, SchedulingError
+from app.services.role_permissions import FLAG_VIDEO_JOBS_MANAGE, user_has_flag
 from app.services.settings_service import get_app_settings
 
 router = APIRouter(prefix="/planner", tags=["planner"], dependencies=[Depends(verify_api_token)])
@@ -317,6 +318,12 @@ def create_job(
     return _job_out(db, job)
 
 
+def _is_video_job(db: Session, job_id: uuid.UUID) -> bool:
+    """Запись создала камера (видеоконтроль), а не человек."""
+    creator = planner_service.audit_creator_name(db, planner_service.ENTITY_WORKSHOP_JOB, job_id)
+    return creator == VIDEO_CONTROL_ACTOR
+
+
 @router.put("/jobs/{job_id}", response_model=WorkshopJobOut)
 def update_job(
     job_id: uuid.UUID,
@@ -324,6 +331,20 @@ def update_job(
     db: Session = Depends(get_db),
     who: tuple[uuid.UUID | None, str] = Depends(actor),
 ) -> WorkshopJobOut:
+    existing = db.get(WorkshopJob, job_id)
+    if (
+        existing is not None
+        and (
+            (existing.job_date, existing.post_number, existing.start_time, existing.end_time)
+            != (payload.job_date, payload.post_number, payload.start_time, payload.end_time)
+        )
+        and _is_video_job(db, job_id)
+        and not user_has_flag(db, who[0], FLAG_VIDEO_JOBS_MANAGE)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Запись создана видеоконтролем: пост, дату и время в ней менять нельзя",
+        )
     try:
         job = planner_service.update_workshop_job(
             db, job_id, payload, actor_user_id=who[0], actor_name=who[1]
@@ -343,6 +364,11 @@ def delete_job(
     db: Session = Depends(get_db),
     who: tuple[uuid.UUID | None, str] = Depends(actor),
 ) -> None:
+    if _is_video_job(db, job_id) and not user_has_flag(db, who[0], FLAG_VIDEO_JOBS_MANAGE):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Запись создана видеоконтролем: удалять её могут только Админ и Управляющий",
+        )
     try:
         planner_service.delete_workshop_job(db, job_id, actor_user_id=who[0], actor_name=who[1])
     except NotFoundError as exc:
