@@ -80,21 +80,28 @@ def export_rows(
         raise CashInvalid("Слишком длинный период для выгрузки")
     if workshop_id is not None:
         cash_service._require(access, workshop_id)
-        return _desk_rows(db, workshop_id, date_from, date_to, skip_empty=False)
+        return _desk_rows(db, access, workshop_id, date_from, date_to, skip_empty=False)
     labelled = sorted((cash_service._workshop_label(db, wid), wid) for wid in access.workshop_ids)
     rows: list[Row] = []
     for _label, wid in labelled:
-        rows.extend(_desk_rows(db, wid, date_from, date_to, skip_empty=True))
+        rows.extend(_desk_rows(db, access, wid, date_from, date_to, skip_empty=True))
     return rows
 
 
 def _desk_rows(
-    db: Session, workshop_id: uuid.UUID, date_from: date, date_to: date, *, skip_empty: bool
+    db: Session,
+    access: CashAccess,
+    workshop_id: uuid.UUID,
+    date_from: date,
+    date_to: date,
+    *,
+    skip_empty: bool,
 ) -> list[Row]:
     label = cash_service._workshop_label(db, workshop_id)
+    own = cash_service._own(access)
     before = CashEntry.entry_date < date_from
-    balance = cash_service._sum(db, {workshop_id}, KIND_CASH_IN, before) - cash_service._sum(
-        db, {workshop_id}, KIND_CASH_OUT, before
+    balance = cash_service._sum(db, {workshop_id}, KIND_CASH_IN, before, *own) - cash_service._sum(
+        db, {workshop_id}, KIND_CASH_OUT, before, *own
     )
 
     by_day: dict[date, list[CashEntry]] = {}
@@ -104,6 +111,7 @@ def _desk_rows(
             CashEntry.workshop_id == workshop_id,
             CashEntry.entry_date >= date_from,
             CashEntry.entry_date <= date_to,
+            *own,
         )
         .order_by(CashEntry.entry_date, CashEntry.created_at)
     ):

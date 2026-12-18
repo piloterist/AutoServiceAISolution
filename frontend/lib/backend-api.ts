@@ -2228,6 +2228,8 @@ export type CashContext = {
   default_workshop_id: string | null;
   all_departments: boolean;
   can_correct: boolean;
+  // Без «Корректировки кассы» видны только записи, сделанные самим пользователем.
+  own_entries_only?: boolean;
   // Today on the Moscow clock - the only editable day without can_correct.
   today: string;
   lock_from: string | null;

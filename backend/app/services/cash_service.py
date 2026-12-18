@@ -86,23 +86,35 @@ class CashAccess:
     all_departments: bool
     workshop_ids: set[uuid.UUID]
     can_correct: bool = False
+    user_id: uuid.UUID | None = None
 
     def allows(self, workshop_id: uuid.UUID) -> bool:
         return workshop_id in self.workshop_ids
+
+    @property
+    def own_only(self) -> bool:
+        """Без «Корректировки кассы» видны только записи, сделанные самим пользователем
+        (product ask, 2026-12-18): в списке, суммах, остатках, поиске и выгрузке."""
+        return not self.can_correct
+
+
+def _own(access: CashAccess) -> list:
+    """Условие «только свои записи» для запросов (пусто - видно всё)."""
+    return [CashEntry.created_by_id == access.user_id] if access.own_only else []
 
 
 def get_access(db: Session, user_id: uuid.UUID | None) -> CashAccess:
     """Which cash desks this user may see (see module docstring)."""
     user = db.get(User, user_id) if user_id else None
     if user is None:
-        return CashAccess(False, set())
+        return CashAccess(False, set(), user_id=None)
 
     role_row = db.scalar(select(RoleTabVisibility).where(RoleTabVisibility.role == user.role))
     can_correct = role_row is not None and role_row.cash_correction
     if role_row is not None and role_row.all_departments:
-        return CashAccess(True, set(db.scalars(select(Workshop.id))), can_correct)
+        return CashAccess(True, set(db.scalars(select(Workshop.id))), can_correct, user.id)
     if user.workshop_id is not None:
-        return CashAccess(False, {user.workshop_id}, can_correct)
+        return CashAccess(False, {user.workshop_id}, can_correct, user.id)
     if user.department_id is not None:
         return CashAccess(
             False,
@@ -110,8 +122,9 @@ def get_access(db: Session, user_id: uuid.UUID | None) -> CashAccess:
                 db.scalars(select(Workshop.id).where(Workshop.department_id == user.department_id))
             ),
             can_correct,
+            user.id,
         )
-    return CashAccess(False, set(), can_correct)
+    return CashAccess(False, set(), can_correct, user.id)
 
 
 def _require(access: CashAccess, workshop_id: uuid.UUID) -> None:
@@ -196,6 +209,7 @@ def get_context(db: Session, user_id: uuid.UUID | None) -> dict:
         "default_workshop_id": default_id,
         "all_departments": access.all_departments,
         "can_correct": access.can_correct,
+        "own_entries_only": access.own_only,
         "today": today_msk(),
         "lock_from": lock_from,
         "lock_to": lock_to,
@@ -234,6 +248,7 @@ def card_balance_today(db: Session, access: CashAccess, holder_id: uuid.UUID) ->
             CashEntry.personal_card.is_(True),
             CashEntry.card_holder_id == holder_id,
             CashEntry.entry_date <= today_msk(),
+            *_own(access),
         )
         .group_by(CashEntry.kind)
     ).all()
@@ -274,7 +289,7 @@ def get_book(
         raise CashInvalid("Дата «по» не может быть раньше даты «с»")
     if scope not in SCOPES:
         raise CashInvalid(f"Неизвестный режим кассы: {scope}")
-    scope_conditions = _scope_conditions(scope, card_holder_id)
+    scope_conditions = [*_scope_conditions(scope, card_holder_id), *_own(access)]
 
     before = CashEntry.entry_date < date_from
     opening = _sum(db, workshop_ids, KIND_CASH_IN, before, *scope_conditions) - _sum(
@@ -375,6 +390,7 @@ def search_entries(
                     CashEntry.work_order_number.ilike(f"%{text}%"),
                     CashEntry.comment.ilike(f"%{text}%"),
                 ),
+                *_own(access),
             )
             .order_by(CashEntry.entry_date, CashEntry.created_at)
             .limit(200)
@@ -633,6 +649,8 @@ def _load(db: Session, access: CashAccess, entry_id: uuid.UUID) -> CashEntry:
     if entry is None:
         raise CashNotFound("Запись кассы не найдена")
     _require(access, entry.workshop_id)
+    if access.own_only and entry.created_by_id != access.user_id:
+        raise CashNotFound("Запись кассы не найдена")  # чужие записи без «Корректировки» не видны
     return entry
 
 

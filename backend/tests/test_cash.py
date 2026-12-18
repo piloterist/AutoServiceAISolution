@@ -768,6 +768,8 @@ def test_without_the_right_only_today_can_be_written(db_session: Session, world:
             **{k: v for k, v in kwargs.items() if k != "workshop_id"},
         )
     old = _add(db_session, world, KIND_CASH_IN, "5", today - timedelta(days=3))
+    old.created_by_id = user.id  # своя старая запись: удаление отклоняется из-за даты
+    db_session.commit()
     with pytest.raises(CashForbidden):
         cash_service.delete_entry(
             db_session, access, old.id, actor_user_id=user.id, actor_name="Сотрудник"
@@ -1237,7 +1239,11 @@ def test_context_lists_the_master_employees_and_the_linked_one(
 def test_book_and_search_without_a_desk_cover_every_visible_desk(
     db_session: Session, world: dict
 ) -> None:
-    db_session.add(RoleTabVisibility(role="Админ", visible_tabs=["/cash"], all_departments=True))
+    db_session.add(
+        RoleTabVisibility(
+            role="Админ", visible_tabs=["/cash"], all_departments=True, cash_correction=True
+        )
+    )
     admin = _user(db_session, role="Админ")
     db_session.commit()
     _add(db_session, world, KIND_CASH_IN, "100", DAY - timedelta(days=1), work_order_number="ПС1")
@@ -1412,3 +1418,54 @@ def test_the_work_order_field_takes_only_an_existing_order(
         actor_name="Кассир Кассиров",
     )
     assert kept is not None and kept.work_order_number == "Запчасти"
+
+
+# ---- без «Корректировки кассы» видны только свои записи (2026-12-18) -------------------
+
+
+def test_without_the_correction_right_only_own_entries_are_visible(
+    db_session: Session, world: dict
+) -> None:
+    other = _plain_cashier(db_session, world)  # тот же цех, без «Корректировки кассы»
+    mine = _add(db_session, world, KIND_CASH_IN, "100", DAY - timedelta(days=1), comment="моя")
+    _add(db_session, world, KIND_CASH_IN, "10", DAY, comment="моя")
+    foreign = CashEntry(
+        workshop_id=world["body"].id,
+        entry_date=DAY,
+        kind=KIND_CASH_IN,
+        amount=Decimal("7"),
+        comment="чужая",
+        created_by_id=other.id,
+        created_by_name="Другой",
+    )
+    db_session.add(foreign)
+    db_session.commit()
+    del mine
+
+    # у «чужого» пользователя - только его запись, суммы и остаток тоже по ней
+    other_access = _access(db_session, other)
+    assert other_access.can_correct is False
+    book = cash_service.get_book(db_session, other_access, world["body"].id, DAY, DAY)
+    assert [e["comment"] for e in book["entries"]] == ["чужая"]
+    assert (book["opening"], book["totals"]["cash_in"]) == (Decimal("0"), Decimal("7"))
+    assert [
+        e.comment for e in cash_service.search_entries(db_session, other_access, None, "моя")
+    ] == []
+    with pytest.raises(CashNotFound):  # чужую запись не открыть и не изменить
+        cash_service.delete_entry(
+            db_session,
+            other_access,
+            db_session.scalars(select(CashEntry).where(CashEntry.comment == "моя")).first().id,
+            actor_user_id=other.id,
+            actor_name="Другой",
+        )
+
+    # у кассира с «Корректировкой кассы» - всё, как раньше
+    db_session.add(RoleTabVisibility(role="Старший", visible_tabs=["/cash"], cash_correction=True))
+    boss = _user(db_session, role="Старший", workshop_id=world["body"].id)
+    db_session.commit()
+    boss_access = _access(db_session, boss)
+    assert boss_access.can_correct is True
+    full = cash_service.get_book(db_session, boss_access, world["body"].id, DAY, DAY)
+    assert sorted(e["comment"] for e in full["entries"]) == ["моя", "чужая"]
+    assert full["opening"] == Decimal("100")

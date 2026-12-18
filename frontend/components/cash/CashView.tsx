@@ -393,6 +393,11 @@ export function CashView({ context }: { context: CashContext }) {
 
       <div className="cash-main">
       {error && <p className="admin-form-error">{error}</p>}
+      {context.own_entries_only && (
+        <p className="settings-description">
+          Показаны только записи, которые сделали вы (у вашей роли нет права «Корректировка кассы»).
+        </p>
+      )}
 
       <div className="card cash-book">
         <div className="cash-book-title">
