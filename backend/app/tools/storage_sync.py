@@ -148,11 +148,14 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    first = True
+    first = True  # the first successful pass is a complete one
     while True:
         started = time.monotonic()
+        ok = False
         try:
             stats = run_pass(full=args.full or first)
+            ok = True
+            first = False
             logger.info(
                 "storage_sync_pass_done",
                 stats=str(stats),
@@ -160,10 +163,10 @@ def main() -> None:
             )
         except Exception as exc:  # noqa: BLE001 - the database is swapped every 10 minutes on the mirror
             logger.error("storage_sync_pass_failed", error=str(exc))
-        first = False
         if not args.loop:
             return
-        time.sleep(max(30, args.interval - (time.monotonic() - started)))
+        # a failed pass (the database is not there yet / is being swapped) is retried soon
+        time.sleep(60 if not ok else max(30, args.interval - (time.monotonic() - started)))
 
 
 if __name__ == "__main__":
