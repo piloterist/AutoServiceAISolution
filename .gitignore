@@ -42,3 +42,11 @@ docker-compose.override.yml
 
 # Claude Code personal/local settings (per-machine permission overrides)
 .claude/settings.local.json
+
+# DB backup package: secrets and bundled PostgreSQL client
+Backup/db/backup.env
+Backup/db/pgsql/
+# local mirror package: secrets and the image bundle
+Server/mirror/.env
+Server/mirror/images.tar.gz
+Server/mirror/status/
