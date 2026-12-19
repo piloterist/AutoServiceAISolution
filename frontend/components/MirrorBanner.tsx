@@ -2,6 +2,16 @@ import { getMirrorStatus } from "@/lib/backend-api";
 
 /** Strip over every page of the local mirror (MIRROR_MODE=true): view-only copy, refreshed every 10 minutes. */
 export async function MirrorBanner() {
+  if (process.env.SHADOW_MODE === "true") {
+    // Теневой сервер (репетиция переезда): записи можно делать, но внешних действий нет, а база
+    // загружена копией рабочей и при перезагрузке теневой базы пропадёт.
+    return (
+      <div className="mirror-banner">
+        ТЕНЕВАЯ КОПИЯ (репетиция): это не рабочий сайт. Изменения здесь пропадут при перезагрузке копии, звонки, 1С и
+        расшифровка не работают. Рабочие данные вносите на autoserviceaisolution.ru.
+      </div>
+    );
+  }
   if (process.env.MIRROR_MODE !== "true") return null;
   let refreshed = "";
   try {

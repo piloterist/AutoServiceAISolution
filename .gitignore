@@ -50,3 +50,7 @@ Backup/db/pgsql/
 Server/mirror/.env
 Server/mirror/images*.tar.gz
 Server/mirror/status/
+
+# Shadow backend (local server): secrets and image bundles never go to git
+Server/shadow/.env
+Server/shadow/images*.tar.gz

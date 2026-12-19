@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     mirror_mode: bool = False
     # Written by the refresher after every successful refresh; the mirror banner shows its time.
     mirror_status_file: str = "/mirror/status.json"
+    # Shadow mode (2026-12-19): the real backend running on the local server next to the cloud one,
+    # with its own writable database. No background jobs and no outgoing requests except reads from
+    # Yandex (see app/core/shadow.py). Off by default; the production backend never sets it.
+    shadow_mode: bool = False
 
     # File storage (2026-12-19, move to the local server). Files (bay snapshots, call audio and
     # transcripts, lead photos) are written to Yandex.Disk. Modes:

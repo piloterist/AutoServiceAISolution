@@ -1,0 +1,88 @@
+# ESP shadow backend (rehearsal of the move): the REAL backend code on the service server, with its OWN writable
+# database loaded as a copy of the cloud one. It acts on nothing outside: no background jobs (1C import, Zeon,
+# transcription), every outgoing request except Yandex.Disk reads is blocked (SHADOW_MODE). Reachable from the local
+# network only: backend 8100, site 8180 (Windows Firewall rule), PostgreSQL has no published port.
+name: esp-shadow
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: esp
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # On demand (Install-Shadow / Reset-Shadow): pg_dump of the cloud database (only READ) -> a fresh local database.
+  loader:
+    image: postgres:16
+    profiles: ["tools"]
+    entrypoint: ["bash", "/load.sh"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      SOURCE_DATABASE_URL: ${SOURCE_DATABASE_URL}
+    volumes:
+      - ./load.sh:/load.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # On demand: the same migration step the cloud runs before a release (a no-op while the schema is current).
+  migrate:
+    image: esp-mirror-backend:${BACKEND_TAG}
+    profiles: ["tools"]
+    command: alembic upgrade head
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/esp
+      API_TOKEN: ${API_TOKEN}
+      ENVIRONMENT: shadow
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    image: esp-mirror-backend:${BACKEND_TAG}
+    restart: unless-stopped
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/esp
+      API_TOKEN: ${API_TOKEN}
+      ENVIRONMENT: shadow
+      LOG_LEVEL: INFO
+      SHADOW_MODE: "true"
+      # files are read from the local storage first, then from Yandex.Disk (reading only)
+      STORAGE_MODE: local
+      STORAGE_LOCAL_DIR: /storage
+      CORS_ORIGINS: http://esp.local:8180,http://esp.local:8100,http://localhost:8180,http://192.168.0.102:8180
+    volumes:
+      - ${STORAGE_DIR:-C:/ESP/storage}:/storage:ro
+    ports:
+      - "${BACKEND_PORT:-8100}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    image: esp-mirror-frontend:${FRONTEND_TAG}
+    restart: unless-stopped
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000
+      BACKEND_API_TOKEN: ${API_TOKEN}
+      AUTH_SECRET: ${AUTH_SECRET}
+      COOKIE_SECURE: "false"
+      SHADOW_MODE: "true"
+    ports:
+      - "${FRONTEND_PORT:-8180}:3000"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:

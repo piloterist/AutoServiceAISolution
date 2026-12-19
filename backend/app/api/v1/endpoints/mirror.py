@@ -12,6 +12,8 @@ router = APIRouter(prefix="/mirror", tags=["mirror"], dependencies=[Depends(veri
 @router.get("/status")
 def mirror_status() -> dict:
     settings = get_settings()
+    if settings.shadow_mode:
+        return {"mirror": False, "shadow": True}
     if not settings.mirror_mode:
         return {"mirror": False}
     return {"mirror": True, **read_status(settings.mirror_status_file)}

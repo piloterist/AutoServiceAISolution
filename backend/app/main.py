@@ -24,6 +24,7 @@ from app.core.errors import (
 )
 from app.core.logging import configure_logging
 from app.core.mirror import MirrorReadOnlyMiddleware
+from app.core.shadow import install_outbound_guard
 from app.services import (
     bay_planner_relay,
     call_transcription_relay,
@@ -41,8 +42,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Optional module, off by default - see app/services/yandex_relay.py for
     # why this exists. Runs as a plain asyncio background task in this same
     # process; no extra service/queue/process to deploy or operate.
-    if settings.mirror_mode:
-        # Read-only copy: no background jobs at all (see app/core/mirror.py).
+    if settings.mirror_mode or settings.shadow_mode:
+        # Read-only copy (see app/core/mirror.py) or shadow backend (see app/core/shadow.py): no
+        # background jobs at all; the shadow also blocks every outgoing request except Yandex reads.
+        if settings.shadow_mode:
+            install_outbound_guard()
         yield
         return
 
