@@ -49,6 +49,8 @@ type DragState = {
   clientX: number;
   clientY: number;
   hasMoved: boolean;
+  // Запись видеоконтроля без права роли: двигать нельзя, но клик по ней открывает карточку.
+  locked?: boolean;
   // Re-resolved on every pointermove (not just once at drop - a single
   // elementFromPoint() read exactly at pointerup proved unreliable) so the
   // last-known-good column found while actually moving is what gets
@@ -416,9 +418,11 @@ function MechanicalViewInner({
 
   const startDrag = (e: React.PointerEvent<HTMLDivElement>, job: WorkshopJob, kind: DragKind) => {
     if (e.button !== 0) return;
-    // Запись видеоконтроля: без права роли пост и время менять нельзя (перетаскивание и растяжка).
-    if (job.auto_created && !canManageVideoJobs) {
-      if (kind !== "move") e.stopPropagation();
+    // Запись видеоконтроля: без права роли пост и время менять нельзя (перетаскивание и растяжка),
+    // но открыть и править остальные поля можно: клик обрабатывается как у обычной записи.
+    const locked = Boolean(job.auto_created) && !canManageVideoJobs;
+    if (locked && kind !== "move") {
+      e.stopPropagation();
       return;
     }
     if (kind !== "move") e.stopPropagation(); // don't also trigger the card's own "move" pointerdown
@@ -440,13 +444,14 @@ function MechanicalViewInner({
       clientX: e.clientX,
       clientY: e.clientY,
       hasMoved: false,
+      locked,
       targetDay: job.job_date,
       targetPost: job.post_number,
       previewStartMinutes: startMinutes,
       previewEndMinutes: endMinutes,
     };
     dragStateRef.current = next;
-    setDragState(next);
+    if (!locked) setDragState(next); // у закрытой записи нет «призрака» перетаскивания
   };
 
   const handleDragPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -455,6 +460,10 @@ function MechanicalViewInner({
     const dx = e.clientX - current.startClientX;
     const dy = e.clientY - current.startClientY;
     const hasMoved = current.hasMoved || Math.hypot(dx, dy) > DRAG_THRESHOLD_PX;
+    if (current.locked) {
+      dragStateRef.current = { ...current, hasMoved }; // не тащим: только «это был клик или жест»
+      return;
+    }
 
     let targetDay = current.targetDay;
     let targetPost = current.targetPost;
@@ -500,6 +509,7 @@ function MechanicalViewInner({
       if (dragging.kind === "move") openEdit(dragging.job);
       return;
     }
+    if (dragging.locked) return;
 
     let day = dragging.job.job_date;
     let post = dragging.job.post_number;
