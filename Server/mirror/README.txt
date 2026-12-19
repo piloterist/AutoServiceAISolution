@@ -14,3 +14,14 @@ After a reboot the mirror starts by itself when Docker Desktop starts (the serve
 
 Photos and call recordings are still read from Yandex.Disk by this mirror (needs internet); the local file storage
 comes with the next step.
+
+UPDATE 2026-12-19 (files + comparison):
+  - storage-sync (a container): copies the files from Yandex.Disk to C:\ESP\storage - bay snapshots, lead photos
+    and the call archive - once completely (the first pass can take hours because of the call audio; the mirror
+    works meanwhile and falls back to Yandex.Disk for files that are not copied yet), then every 5 minutes only
+    what is new. It only READS Yandex.Disk. The mirror site reads files from C:\ESP\storage first.
+  - Compare-Mirror.bat: compares the real database (read only) and the files with the mirror: row counts of all
+    tables (up to the time of the last refresh) and the files the mirror database refers to. Prints OK or the
+    differences.
+  - Status-Mirror.bat also shows the file copy progress and how many files are already in C:\ESP\storage.
+  Update = run Install.bat again (it loads the new images and restarts only what changed).
