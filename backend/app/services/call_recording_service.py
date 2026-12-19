@@ -37,7 +37,7 @@ from sqlalchemy.orm import Session
 
 from app.models.call_record import CallRecord
 from app.models.telephony_settings import PROVIDER_ZEON, TelephonySettings
-from app.services import speechkit_client, yandex_disk_client, zeon_client
+from app.services import file_store, speechkit_client, yandex_disk_client, zeon_client
 from app.services.speechkit_client import SpeechKitError, SpeechKitSettings
 from app.services.yandex_disk_client import YaDiskError
 from app.services.zeon_client import ZeonError, ZeonSettings
@@ -308,6 +308,7 @@ def _export_day(
             continue
 
         if uploaded:
+            file_store.mirror_write(f"{folder}/{name}", audio.data)  # dual write
             stats.uploaded += 1
         else:
             stats.skipped_exists += 1
@@ -445,6 +446,7 @@ def _finish_job(
         stats.errors += 1
         return
     if uploaded:
+        file_store.mirror_write(target, data)  # dual write
         stats.transcribed += 1
     else:
         stats.skipped_exists += 1
@@ -490,7 +492,7 @@ def _transcribe_day(
         while queue and len(pending) < MAX_IN_FLIGHT:
             job = queue.pop(0)
             try:
-                audio = yandex_disk_client.download(
+                audio = file_store.read_preferred(job.path) or yandex_disk_client.download(
                     disk_client, settings.yandex_disk_token, job.path
                 )
                 job.op_id = speechkit_client.submit(stt_client, stt_settings, audio, job.container)

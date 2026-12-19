@@ -38,6 +38,17 @@ class Settings(BaseSettings):
     # Written by the refresher after every successful refresh; the mirror banner shows its time.
     mirror_status_file: str = "/mirror/status.json"
 
+    # File storage (2026-12-19, move to the local server). Files (bay snapshots, call audio and
+    # transcripts, lead photos) are written to Yandex.Disk. Modes:
+    #   yandex - as always (default; the local folder is ignored);
+    #   dual   - every new file ALSO goes to STORAGE_LOCAL_DIR; reads stay on Yandex.Disk, the local
+    #            copy is only a fallback when Yandex.Disk fails;
+    #   local  - reads look in STORAGE_LOCAL_DIR first, then Yandex.Disk (the mirror site, and later
+    #            the server as the main place). Paths in the database never change, so every
+    #            switch is reversible by flipping this value.
+    storage_mode: str = "yandex"
+    storage_local_dir: str | None = None
+
     # CORS - comma separated list of allowed origins
     cors_origins: str = "http://localhost:3000"
 

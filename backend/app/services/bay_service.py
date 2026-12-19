@@ -45,7 +45,7 @@ from app.models.bay import (
 from app.models.employee import Employee
 from app.models.work_order import WorkOrder
 from app.models.workshop import Workshop
-from app.services import telephony_settings_service, yandex_disk_client
+from app.services import file_store, telephony_settings_service, yandex_disk_client
 from app.services.yandex_disk_client import YaDiskError
 
 logger = structlog.get_logger(__name__)
@@ -224,13 +224,17 @@ def _upload(db: Session, bay_id: uuid.UUID, path: str, data: bytes, overwrite: b
     except YaDiskError as exc:
         logger.error("bay_snapshot_upload_failed", bay_id=str(bay_id), error=str(exc))
         return False
+    file_store.mirror_write(path, data)  # dual write: also on the local disk (mode dual/local)
     return True
 
 
 def download_snapshot(db: Session, path: str) -> bytes | None:
+    local = file_store.read_preferred(path)  # mode "local": the local copy first
+    if local is not None:
+        return local
     token = telephony_settings_service.get_telephony_settings(db).yandex_disk_token
     if not token:
-        return None
+        return file_store.read_fallback(path)
     # The Disk download link sometimes drops the connection (seen in the TEST container:
     # SSL EOF, 18 s responses) - a couple of retries make the frame show up anyway.
     for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
@@ -241,7 +245,7 @@ def download_snapshot(db: Session, path: str) -> bytes | None:
             logger.warning(
                 "bay_snapshot_download_failed", path=path, attempt=attempt, error=str(exc)
             )
-    return None
+    return file_store.read_fallback(path)  # Yandex.Disk failed: the local copy, if there is one
 
 
 # ---- bays -------------------------------------------------------------------

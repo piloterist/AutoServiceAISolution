@@ -48,6 +48,7 @@ from app.schemas.leads import (
 )
 from app.services import (
     call_recording_service,
+    file_store,
     lead_photos_service,
     leads_service,
     telephony_settings_service,
@@ -309,20 +310,27 @@ def get_lead_photo(lead_id: uuid.UUID, filename: str, db: Session = Depends(get_
     if lead is None or not lead.photos:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead or photo not found")
 
-    settings = telephony_settings_service.get_telephony_settings(db)
-    if not settings.yandex_disk_token:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Photo storage not configured"
-        )
-
     path = lead_photos_service.photo_disk_path(lead_id, filename)
-    try:
-        with yandex_disk_client.new_client() as client:
-            data = yandex_disk_client.download(client, settings.yandex_disk_token, path)
-    except YaDiskError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found"
-        ) from exc
+    data = file_store.read_preferred(path)  # mode "local": the local copy first
+    if data is None:
+        settings = telephony_settings_service.get_telephony_settings(db)
+        if not settings.yandex_disk_token:
+            data = file_store.read_fallback(path)
+            if data is None:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Photo storage not configured",
+                )
+        else:
+            try:
+                with yandex_disk_client.new_client() as client:
+                    data = yandex_disk_client.download(client, settings.yandex_disk_token, path)
+            except YaDiskError as exc:
+                data = file_store.read_fallback(path)  # Yandex.Disk failed: the local copy
+                if data is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found"
+                    ) from exc
 
     media_type, _ = mimetypes.guess_type(filename)
     return Response(content=data, media_type=media_type or "application/octet-stream")

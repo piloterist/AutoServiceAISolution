@@ -29,7 +29,7 @@ from urllib.parse import unquote, urlparse
 import httpx
 import structlog
 
-from app.services import yandex_disk_client
+from app.services import file_store, yandex_disk_client
 from app.services.yandex_disk_client import YaDiskError
 
 logger = structlog.get_logger(__name__)
@@ -86,6 +86,7 @@ def _ensure_and_upload(
         logger.error("lead_photo_upload_failed", filename=filename, error=str(exc))
         return False
 
+    file_store.mirror_write(photo_disk_path(lead_id, filename), content)  # dual write
     return True
 
 
