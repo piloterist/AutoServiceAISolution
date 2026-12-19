@@ -14,6 +14,7 @@ from app.api.v1.endpoints import (
     finance,
     import_work_orders,
     leads,
+    mirror,
     planner,
     plate_labeling,
     receivables,
@@ -42,3 +43,4 @@ api_router.include_router(cameras.router)
 api_router.include_router(repair_requests.router)
 api_router.include_router(crm_tasks.router)
 api_router.include_router(plate_labeling.router)
+api_router.include_router(mirror.router)

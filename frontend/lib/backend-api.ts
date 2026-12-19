@@ -335,6 +335,15 @@ export type WorkOrderDetail = WorkOrderListItem & {
   planner_record: PlannerRecordRef | null;
 };
 
+/** Status of the local mirror (banner): `mirror: false` on the real site. */
+export async function getMirrorStatus(): Promise<{
+  mirror: boolean;
+  refreshed_at?: string;
+  seconds?: number;
+}> {
+  return backendGet("/api/v1/mirror/status");
+}
+
 function backendToken(): string {
   const token = process.env.BACKEND_API_TOKEN;
   if (!token) {

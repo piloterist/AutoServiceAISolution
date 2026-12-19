@@ -9419,3 +9419,16 @@ a.task-detail-navbtn:hover {
 .plabel-actions {
   margin-top: 12px;
 }
+
+/* Local mirror: a strip over every page (MIRROR_MODE=true), see components/MirrorBanner.tsx. */
+.mirror-banner {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  padding: 0.45rem 1rem;
+  background: #f59e0b;
+  color: #1f1300;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-align: center;
+}

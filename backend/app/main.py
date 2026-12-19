@@ -23,6 +23,7 @@ from app.core.errors import (
     validation_exception_handler,
 )
 from app.core.logging import configure_logging
+from app.core.mirror import MirrorReadOnlyMiddleware
 from app.services import (
     bay_planner_relay,
     call_transcription_relay,
@@ -40,6 +41,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Optional module, off by default - see app/services/yandex_relay.py for
     # why this exists. Runs as a plain asyncio background task in this same
     # process; no extra service/queue/process to deploy or operate.
+    if settings.mirror_mode:
+        # Read-only copy: no background jobs at all (see app/core/mirror.py).
+        yield
+        return
+
     background_task = None
     if settings.enable_yandex_relay:
         background_task = asyncio.create_task(yandex_relay.run_relay_loop())
@@ -78,6 +84,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+if settings.mirror_mode:
+    app.add_middleware(MirrorReadOnlyMiddleware)
 
 app.add_exception_handler(StarletteHTTPException, http_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)

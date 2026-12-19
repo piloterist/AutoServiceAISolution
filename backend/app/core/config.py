@@ -29,6 +29,15 @@ class Settings(BaseSettings):
     # Integration API
     api_token: str
 
+    # Local mirror (2026-12-19): a read-only copy of the site on the service server, fed by a
+    # periodic refresh of the database. In this mode every background job is off (telephony,
+    # transcription, 1C relay, planner relays - they would double the work and spend money) and
+    # every request that changes data is refused (only the login stays). Off by default: the
+    # production backend never sets MIRROR_MODE.
+    mirror_mode: bool = False
+    # Written by the refresher after every successful refresh; the mirror banner shows its time.
+    mirror_status_file: str = "/mirror/status.json"
+
     # CORS - comma separated list of allowed origins
     cors_origins: str = "http://localhost:3000"
 

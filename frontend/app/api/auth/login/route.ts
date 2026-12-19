@@ -51,7 +51,8 @@ export async function POST(request: NextRequest) {
   const response = NextResponse.redirect(absoluteUrl(next, request), { status: 303 });
   response.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    // The local mirror works over plain HTTP inside the service network: COOKIE_SECURE=false there.
+    secure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === "true" : process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
     maxAge: SESSION_MAX_AGE_SECONDS,

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { MirrorBanner } from "@/components/MirrorBanner";
 import { Nav } from "@/components/Nav";
 import { getCurrentUser } from "@/lib/session";
 
@@ -44,6 +45,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             __html: `(function(){try{var t=localStorage.getItem("theme");var accountTheme=${JSON.stringify(user?.theme ?? null)};if(t!=="light"&&t!=="dark"){t=accountTheme;}if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);}}catch(e){}})();`,
           }}
         />
+        <MirrorBanner />
         <div className="app-shell">
           <Nav user={user} />
           <main>{children}</main>
