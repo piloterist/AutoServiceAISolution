@@ -37,7 +37,7 @@ services:
         condition: service_healthy
 
   backend:
-    image: esp-mirror-backend:${IMAGE_TAG}
+    image: esp-mirror-backend:${BACKEND_TAG}
     restart: unless-stopped
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     environment:
@@ -47,17 +47,59 @@ services:
       LOG_LEVEL: INFO
       MIRROR_MODE: "true"
       MIRROR_STATUS_FILE: /mirror/status.json
+      # photos, call files and snapshots are read from the local storage first, then from Yandex.Disk
+      STORAGE_MODE: local
+      STORAGE_LOCAL_DIR: /storage
       CORS_ORIGINS: http://esp.local,http://esp.local:8000,http://localhost,http://192.168.0.102
     volumes:
       - ./status:/mirror:ro
+      - ${STORAGE_DIR:-C:/ESP/storage}:/storage:ro
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy
 
+  # Copies files from Yandex.Disk to the local storage (reading Yandex.Disk only, never changing it):
+  # bay snapshots, lead photos, the call archive. Every 5 minutes; the first pass is complete.
+  storage-sync:
+    image: esp-mirror-backend:${BACKEND_TAG}
+    restart: unless-stopped
+    command: python -m app.tools.storage_sync --loop --interval 300
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/esp
+      API_TOKEN: ${API_TOKEN}
+      ENVIRONMENT: mirror
+      STORAGE_MODE: local
+      STORAGE_LOCAL_DIR: /storage
+    volumes:
+      - ${STORAGE_DIR:-C:/ESP/storage}:/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # On demand: docker compose --env-file .env run --rm compare   (Compare-Mirror.bat)
+  compare:
+    image: esp-mirror-backend:${BACKEND_TAG}
+    profiles: ["tools"]
+    command: python -m app.tools.compare_mirror
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/esp
+      API_TOKEN: ${API_TOKEN}
+      ENVIRONMENT: mirror
+      SOURCE_DATABASE_URL: ${SOURCE_DATABASE_URL}
+      MIRROR_STATUS_FILE: /mirror/status.json
+      STORAGE_MODE: local
+      STORAGE_LOCAL_DIR: /storage
+    volumes:
+      - ./status:/mirror
+      - ${STORAGE_DIR:-C:/ESP/storage}:/storage:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   frontend:
-    image: esp-mirror-frontend:${IMAGE_TAG}
+    image: esp-mirror-frontend:${FRONTEND_TAG}
     restart: unless-stopped
     environment:
       BACKEND_INTERNAL_URL: http://backend:8000

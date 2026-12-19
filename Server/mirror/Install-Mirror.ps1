@@ -12,7 +12,7 @@ $ErrorActionPreference = "Stop"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 function Say($text, $color = "Gray") { Write-Host $text -ForegroundColor $color }
 
-foreach ($name in @("docker-compose.yml", "refresh.sh", ".env", "images.tar.gz")) {
+foreach ($name in @("docker-compose.yml", "refresh.sh", ".env")) {
     if (-not (Test-Path (Join-Path $Here $name))) { Say "ERROR: $name is missing next to Install-Mirror.ps1 - copy the whole folder." Red; exit 1 }
 }
 $ErrorActionPreference = "Continue"
@@ -20,12 +20,16 @@ $ErrorActionPreference = "Continue"
 if ($LASTEXITCODE -ne 0) { Say "ERROR: Docker is not running. Start Docker Desktop, wait for the whale icon to settle, run again." Red; exit 1 }
 $ErrorActionPreference = "Stop"
 
-Say "Loading Docker images (about 1-2 minutes) ..." Cyan
-& docker.exe load -i (Join-Path $Here "images.tar.gz")
-if ($LASTEXITCODE -ne 0) { Say "ERROR: docker load failed." Red; exit 1 }
+$bundles = @(Get-ChildItem -Path $Here -Filter "images*.tar.gz" | Sort-Object Name)
+if ($bundles.Count -eq 0) { Say "ERROR: no images*.tar.gz next to Install-Mirror.ps1 - copy the whole folder." Red; exit 1 }
+foreach ($bundle in $bundles) {
+    Say "Loading Docker images from $($bundle.Name) (about 1-2 minutes) ..." Cyan
+    & docker.exe load -i $bundle.FullName
+    if ($LASTEXITCODE -ne 0) { Say "ERROR: docker load failed for $($bundle.Name)." Red; exit 1 }
+}
 
-New-Item -ItemType Directory -Force -Path $Root, (Join-Path $Root "status") | Out-Null
-foreach ($name in @("docker-compose.yml", "refresh.sh", "README.txt", "Stop-Mirror.bat", "Start-Mirror.bat", "Status-Mirror.bat", "Remove-Mirror.bat")) {
+New-Item -ItemType Directory -Force -Path $Root, (Join-Path $Root "status"), "C:\ESP\storage" | Out-Null
+foreach ($name in @("docker-compose.yml", "refresh.sh", "README.txt", "Stop-Mirror.bat", "Start-Mirror.bat", "Status-Mirror.bat", "Remove-Mirror.bat", "Compare-Mirror.bat")) {
     if (Test-Path (Join-Path $Here $name)) { Copy-Item (Join-Path $Here $name) $Root -Force }
 }
 Copy-Item (Join-Path $Here ".env") $Root -Force

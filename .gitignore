@@ -48,5 +48,5 @@ Backup/db/backup.env
 Backup/db/pgsql/
 # local mirror package: secrets and the image bundle
 Server/mirror/.env
-Server/mirror/images.tar.gz
+Server/mirror/images*.tar.gz
 Server/mirror/status/
