@@ -5,6 +5,7 @@ would change data answers 423. Reads are untouched.
 """
 
 import json
+import re
 from pathlib import Path
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -12,6 +13,13 @@ from starlette.responses import JSONResponse
 
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 ALLOWED_WRITES = {"/api/v1/auth/login"}
+# The camera node also feeds the mirror directly (live video, the fresh frame of a bay): that data
+# is held in memory or replaced by the next refresh, so it may be written even in a read-only copy.
+ALLOWED_WRITE_PATTERNS = (
+    re.compile(r"^/api/v1/bays/live/segments/[^/]+$"),
+    re.compile(r"^/api/v1/bays/[0-9a-fA-F-]{36}/live/watch$"),
+    re.compile(r"^/api/v1/bays/[0-9a-fA-F-]{36}/latest-frame$"),
+)
 MESSAGE = (
     "Зеркало работает только на просмотр: изменения вносите на рабочем сайте "
     "autoserviceaisolution.ru"
@@ -20,7 +28,12 @@ MESSAGE = (
 
 class MirrorReadOnlyMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
-        if request.method not in READ_METHODS and request.url.path not in ALLOWED_WRITES:
+        path = request.url.path
+        if (
+            request.method not in READ_METHODS
+            and path not in ALLOWED_WRITES
+            and not any(pattern.match(path) for pattern in ALLOWED_WRITE_PATTERNS)
+        ):
             return JSONResponse(status_code=423, content={"detail": MESSAGE})
         return await call_next(request)
 

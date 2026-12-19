@@ -79,11 +79,16 @@ class LiveStream(threading.Thread):
         ffmpeg: str,
         client_factory: Callable[[], httpx.Client],
         log: Callable[[str], None],
+        mirror_factory: Callable[[], httpx.Client] | None = None,
     ):
         super().__init__(name=f"live-{camera['id']}", daemon=True)
         self.camera = camera
         self.ffmpeg = ffmpeg
         self.client_factory = client_factory
+        # Двойная запись: те же сегменты ещё и в локальное зеркало, пока там кто-то смотрит.
+        self.mirror_factory = mirror_factory
+        self.to_cloud = True
+        self.to_mirror = False
         self.log = log
         self.stop_event = threading.Event()
         self.transcode = bool(camera.get("live_transcode", False))
@@ -185,7 +190,9 @@ class LiveStream(threading.Thread):
         started = time.monotonic()
         sent: set[str] = set()
         discontinuity = True  # первый сегмент после (пере)запуска ffmpeg - разрыв для плеера
+        mirror_discontinuity = True
         got_any = False
+        mirror_client = self.mirror_factory() if self.mirror_factory is not None else None
         try:
             with self.client_factory() as client:
                 while not self.stop_event.is_set() and proc.poll() is None:
@@ -205,13 +212,25 @@ class LiveStream(threading.Thread):
                             data = (workdir / name).read_bytes()
                         except OSError:
                             continue
-                        ok = self._upload(client, code, data, duration, discontinuity)
-                        discontinuity = not ok
+                        ok = False
+                        if self.to_cloud:
+                            ok = self._upload(client, code, data, duration, discontinuity)
+                            discontinuity = not ok
+                        else:
+                            discontinuity = True  # облако снова попросит видео - начнём с разрыва
+                        if mirror_client is not None and self.to_mirror:
+                            sent_mirror = self._upload(mirror_client, code, data, duration, mirror_discontinuity)
+                            mirror_discontinuity = not sent_mirror
+                            ok = ok or sent_mirror
+                        else:
+                            mirror_discontinuity = True
                         got_any = got_any or ok
                     if not got_any and time.monotonic() - started > START_GRACE_SEC:
                         self.log(f"{code}: камера не отдала второй поток за {START_GRACE_SEC:.0f} с (путь {self.camera.get('live_stream_path') or DEFAULT_LIVE_PATH})")
                         break
         finally:
+            if mirror_client is not None:
+                mirror_client.close()
             if proc.poll() is None:
                 proc.kill()
             proc.wait(timeout=10)
@@ -246,7 +265,9 @@ class LiveManager:
         app_dir: Path,
         client_factory: Callable[[], httpx.Client],
         log: Callable[[str], None],
+        mirror_factory: Callable[[], httpx.Client] | None = None,
     ):
+        self.mirror_factory = mirror_factory
         self.cameras = cameras
         self.client_factory = client_factory
         self.log = log
@@ -254,7 +275,11 @@ class LiveManager:
         self.streams: dict[str, LiveStream] = {}
         self._warned = False
 
-    def update(self, wanted: list[str]) -> None:
+    def update(self, wanted_cloud: list[str], wanted_mirror: list[str] | None = None) -> None:
+        """wanted_cloud - камеры, которые смотрят на рабочем сайте; wanted_mirror - на локальном зеркале.
+        ffmpeg идёт, пока нужна хотя бы одной стороне, сегменты уходят только тем, кому нужны."""
+        wanted_mirror = wanted_mirror or []
+        wanted = list(dict.fromkeys([*wanted_cloud, *wanted_mirror]))
         if wanted and self.ffmpeg is None:
             if not self._warned:
                 self._warned = True
@@ -271,10 +296,13 @@ class LiveManager:
             camera = self.cameras.get(code)
             if camera is None or code in self.streams or self.ffmpeg is None:
                 continue
-            stream = LiveStream(camera, self.ffmpeg, self.client_factory, self.log)
+            stream = LiveStream(camera, self.ffmpeg, self.client_factory, self.log, self.mirror_factory)
             self.streams[code] = stream
             self.log(f"{code}: живое видео запускается")
             stream.start()
+        for code, stream in self.streams.items():
+            stream.to_cloud = code in wanted_cloud
+            stream.to_mirror = code in wanted_mirror
 
     def stop_all(self) -> None:
         for stream in self.streams.values():

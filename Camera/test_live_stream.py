@@ -65,6 +65,7 @@ class ManagerTest(unittest.TestCase):
         class Fake:
             def __init__(self, camera, *args):
                 self.camera, self.stopped = camera, False
+                self.to_cloud, self.to_mirror = True, False
                 started.append(camera["id"])
 
             def start(self):
@@ -88,6 +89,17 @@ class ManagerTest(unittest.TestCase):
             self.assertEqual(manager.streams, {})
             manager.update(["cam1", "unknown"])  # неизвестная камера пропускается
             self.assertEqual(started, ["cam1", "cam1"])
+
+    def test_the_stream_runs_while_either_site_watches_and_serves_only_who_asks(self):
+        manager, started, _logs, patch = self.make()
+        with patch:
+            manager.update(["cam1"], ["cam1", "cam2"])  # рабочий сайт смотрит cam1, зеркало - обе
+            self.assertEqual(sorted(started), ["cam1", "cam2"])
+            flags = {code: (st.to_cloud, st.to_mirror) for code, st in manager.streams.items()}
+            self.assertEqual(flags, {"cam1": (True, True), "cam2": (False, True)})
+            manager.update(["cam1"], [])  # зеркало перестало смотреть
+            self.assertEqual(list(manager.streams), ["cam1"])
+            self.assertEqual((manager.streams["cam1"].to_cloud, manager.streams["cam1"].to_mirror), (True, False))
 
     def test_without_ffmpeg_nothing_starts_and_one_warning(self):
         manager, started, logs, patch = self.make(ffmpeg=None)

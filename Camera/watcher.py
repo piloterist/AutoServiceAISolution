@@ -19,6 +19,7 @@ import httpx
 import bay_events as be
 from bay_tracker import EMPTY, BayTracker, Event, TrackerConfig
 from gate_tracker import GateConfig, GateTracker, MotionGate
+from mirror_sink import MirrorSink
 from plate_pipeline import PlatePipeline, jpeg_bytes
 from vehicle_presence import VehiclePresence, appearance, ensure_model
 from read_log import ReadLog
@@ -130,6 +131,7 @@ class CameraWatcher(threading.Thread):
             "zone": camera.get("vehicle_zone") or None,
         }
         self.backend, self.headers = backend, headers
+        self.mirror = MirrorSink(lambda text: log(f"{camera['id']}: {text}"))  # двойная запись (по .env)
         self.outbox: deque[dict] = deque(maxlen=MAX_OUTBOX)
         self.known: dict[str, str] = {}
         self.bay_id: str | None = None
@@ -186,8 +188,21 @@ class CameraWatcher(threading.Thread):
                 return
             response = client.post(f"/api/v1/bays/{self.bay_id}/events", json=body)
             response.raise_for_status()
+            self._mirror_snapshot(body, response)
             self.outbox.popleft()
             log(f"{self.camera['id']}: событие {body['event_type']} доставлено в ESP")
+
+    def _mirror_snapshot(self, body: dict, response: httpx.Response) -> None:
+        """Двойная запись: кадр события - ещё и на локальный диск, под тем же путём, что в облаке
+        (Bays/<бокс>/<событие>.jpg). Только у событий, чей кадр облако себе сохранило."""
+        if body.get("event_type") not in ("entry_confirmed", "exit_confirmed"):
+            return
+        try:
+            saved = response.json()
+            if saved.get("has_snapshot") and saved.get("id"):
+                self.mirror.save_snapshot(self.bay_id, str(saved["id"]), body.get("snapshot_base64"))
+        except ValueError:
+            pass
 
     def in_work_hours(self, now: float) -> bool:
         """Рабочие часы цеха (+- полчаса). Без расписания шлём всегда."""
@@ -242,6 +257,7 @@ class CameraWatcher(threading.Thread):
             response.raise_for_status()
         except (httpx.HTTPError, OSError) as exc:
             log(f"{self.camera['id']}: кадр бокса не отправлен ({type(exc).__name__})")
+        self.mirror.post_latest_frame(self.bay_id, jpeg)  # и в локальное зеркало (если включено)
 
     # ---- события -----------------------------------------------------------------
 
