@@ -68,5 +68,19 @@ class WatcherHookTest(unittest.TestCase):
         self.assertEqual(self.run_hook({"event_type": "exit_confirmed", "snapshot_base64": encoded}, {"id": "e", "has_snapshot": False}), [])
 
 
+class MirrorHeartbeatTests(unittest.TestCase):
+    def test_disabled_sink_sends_nothing(self):
+        with mock.patch("mirror_sink.httpx.Client") as client:
+            MirrorSink(environ={}).post_heartbeat("cam1", True)
+        client.assert_not_called()
+
+    def test_enabled_sink_posts_code_and_state(self):
+        env = {"ESP_MIRROR_BACKEND_URL": "http://localhost:8000", "ESP_MIRROR_API_TOKEN": "t"}
+        with mock.patch("mirror_sink.httpx.Client") as client:
+            MirrorSink(environ=env).post_heartbeat("cam1", False)
+        post = client.return_value.__enter__.return_value.post
+        post.assert_called_once_with("/api/v1/bays/heartbeat", json={"camera_code": "cam1", "camera_ok": False})
+
+
 if __name__ == "__main__":
     unittest.main()

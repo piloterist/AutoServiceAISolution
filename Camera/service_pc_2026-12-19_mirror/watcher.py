@@ -230,6 +230,7 @@ class CameraWatcher(threading.Thread):
         with self._client() as client:
             while first or not self.stop_event.wait(HEARTBEAT_SEC):
                 first = False
+                self.mirror.post_heartbeat(code, self.camera_ok)  # в зеркало независимо от облака
                 try:
                     client.post(
                         "/api/v1/bays/heartbeat",

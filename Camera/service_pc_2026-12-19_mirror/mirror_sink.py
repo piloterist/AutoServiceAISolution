@@ -66,6 +66,19 @@ class MirrorSink:
             return False
         return True
 
+    def post_heartbeat(self, camera_code: str, camera_ok: bool) -> None:
+        """Сигнал «узел жив» - и в зеркало: его база обновляется раз в 10 минут, и без этого страница
+        зеркала показывала бы устаревшее «узел не на связи»."""
+        if not self.backend_enabled or not camera_code:
+            return
+        try:
+            with self.client() as client:
+                client.post(
+                    "/api/v1/bays/heartbeat", json={"camera_code": camera_code, "camera_ok": camera_ok}
+                ).raise_for_status()
+        except (httpx.HTTPError, OSError) as exc:
+            self._warn(f"зеркало: сигнал узла не отправлен ({type(exc).__name__})")
+
     def post_latest_frame(self, bay_id: str, jpeg: bytes) -> None:
         """Свежий кадр бокса - и в зеркало (там страница «Боксы» показывает его без задержки)."""
         if not self.backend_enabled or not bay_id:

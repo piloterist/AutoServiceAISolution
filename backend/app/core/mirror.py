@@ -19,6 +19,7 @@ ALLOWED_WRITE_PATTERNS = (
     re.compile(r"^/api/v1/bays/live/segments/[^/]+$"),
     re.compile(r"^/api/v1/bays/[0-9a-fA-F-]{36}/live/watch$"),
     re.compile(r"^/api/v1/bays/[0-9a-fA-F-]{36}/latest-frame$"),
+    re.compile(r"^/api/v1/bays/heartbeat$"),  # «узел на связи»
 )
 MESSAGE = (
     "Зеркало работает только на просмотр: изменения вносите на рабочем сайте "

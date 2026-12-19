@@ -52,6 +52,10 @@ def test_the_middleware_refuses_writes_but_keeps_reads_and_login() -> None:
     def segment(code: str) -> dict:
         return {"ok": True}
 
+    @probe.post("/api/v1/bays/heartbeat")
+    def heartbeat() -> dict:
+        return {"ok": True}
+
     @probe.post("/api/v1/bays/{bay_id}/latest-frame")
     def frame(bay_id: str) -> dict:
         return {"ok": True}
@@ -63,6 +67,7 @@ def test_the_middleware_refuses_writes_but_keeps_reads_and_login() -> None:
     assert http.post("/api/v1/bays/live/segments/cam1").status_code == 200
     bay = "11111111-1111-1111-1111-111111111111"
     assert http.post(f"/api/v1/bays/{bay}/latest-frame").status_code == 200
+    assert http.post("/api/v1/bays/heartbeat").status_code == 200
     for method in ("post", "put", "patch", "delete"):
         refused = getattr(http, method)("/api/v1/x")
         assert refused.status_code == 423, method

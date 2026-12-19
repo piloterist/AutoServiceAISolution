@@ -89,7 +89,7 @@ def compare_files(mirror: psycopg.Connection) -> dict:
         result[kind] = {"expected": len(paths), "missing": len(missing), "examples": missing[:5]}
     root = get_settings().storage_local_dir
     result["calls_files_on_disk"] = (
-        sum(1 for _ in Path(root).glob("Calls/**/*") if _.is_file()) if root else None
+        sum(1 for _ in Path(root).glob("ZEON/**/*") if _.is_file()) if root else None
     )
     return result
 
