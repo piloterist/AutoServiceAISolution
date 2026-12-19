@@ -555,6 +555,34 @@ class BayTrackerTest(unittest.TestCase):
         run.feed(40, width=330, text="T123YX199", sure=0.9)
         self.assertEqual(run.events, [])  # дальше та же новая машина
 
+    def test_a_plate_read_after_the_box_was_emptied_is_another_car(self):
+        # 2026-12-19, Бокс 2: Nissan без номера уехал, встала Kia с чистым номером
+        run = self._plateless_parked()
+        run.feed(61)  # пауза между проверками присутствия
+        self._empty_checks(run, 30, vehicle=False)  # две проверки «машины нет» подряд
+        run.feed(60)  # новая машина ещё без читаемого номера
+        run.events.clear()
+        run.feed(14, width=330, conf=0.9, text="T436OH197", sure=0.95)
+        self.assertEqual([e.kind for e in run.events], ["exit_confirmed", "entry_confirmed"])
+        self.assertIn("436", run.events[1].result.plate)
+        self.assertEqual(run.tracker.state, PARKED)
+
+    def test_a_plate_read_without_the_box_being_emptied_stays_the_same_car(self):
+        run = self._plateless_parked()
+        self._empty_checks(run, 30, vehicle=True)  # машина всё время в боксе
+        run.feed(60)
+        run.feed(14, width=330, conf=0.9)
+        self.assertEqual([e.kind for e in run.events], ["plate_found"])
+
+    def test_one_empty_check_is_not_enough_to_call_it_another_car(self):
+        run = self._plateless_parked()
+        run.feed(61)
+        self._empty_checks(run, 15, vehicle=False)  # одна проверка, потом машина снова видна
+        self._empty_checks(run, 30, vehicle=True)
+        run.feed(60)
+        run.feed(14, width=330, conf=0.9)
+        self.assertEqual([e.kind for e in run.events], ["plate_found"])
+
     def test_a_misread_of_the_same_plate_is_not_a_swap(self):
         run = Run(tracker())
         parked(run)

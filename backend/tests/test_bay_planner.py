@@ -2016,6 +2016,75 @@ def test_plate_found_with_a_completely_different_plate_means_another_car_in_the_
     assert stays[0].ended_at <= stays[1].started_at
 
 
+def _found(client, headers, bay, plate, confidence, at):
+    response = client.post(
+        f"/api/v1/bays/{bay}/events",
+        json={
+            "event_type": "plate_found",
+            "plate": plate,
+            "ocr_confidence": confidence,
+            "occurred_at": at.isoformat(),
+        },
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_a_sure_plate_after_an_unreliable_read_of_another_plate_is_another_car(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """2026-12-19, Бокс 2: у Nissan без номера ложное чтение «Р111РЕ11» на 20 %, потом в боксе
+    встала Kia с чистым номером: старое чтение слабее 50 %, новое от 80 % и совсем другое."""
+    _entry_read(client, auth_headers, bay_id, "Р111РЕ11", moment(11, 47), percent=20, frames=63)
+    _found(client, auth_headers, bay_id, "Т436ОН197", 0.95, moment(13, 5))
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert [s.plate for s in stays] == ["Р111РЕ11", "Т436ОН197"]
+    assert stays[0].ended_at is not None and stays[1].ended_at is None
+
+
+def test_a_weaker_found_plate_after_an_unreliable_read_still_only_corrects_the_stay(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    _entry_read(client, auth_headers, bay_id, "Р111РЕ11", moment(11, 47), percent=20, frames=63)
+    _found(client, auth_headers, bay_id, "Т436ОН197", 0.7, moment(13, 5))
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy)).all()
+    assert len(stays) == 1 and stays[0].plate == "Т436ОН197"
+
+
+def test_after_the_without_plate_button_a_sure_found_plate_is_another_car(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """Оператор нажал «Без номера»: автомат больше не «уточняет» этот заезд, любой другой
+    номер - другая машина (слабое чтение даёт новый заезд с пометкой «проверить»)."""
+    _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(11, 47))
+    stay = db_session.scalars(select(BayOccupancy)).one()
+    assert _patch_plate(client, auth_headers, stay.id, no_plate=True).status_code == 200
+    _found(client, auth_headers, bay_id, "Т436ОН197", 0.7, moment(13, 5))
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert [s.plate for s in stays] == [None, "Т436ОН197"]
+    assert stays[0].ended_at is not None and stays[1].ended_at is None
+    assert stays[1].review_status == "needs_review"
+
+
+def test_a_plate_typed_by_a_person_is_replaced_only_by_another_sure_different_plate(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    _plateless(client, auth_headers, bay_id, "entry_confirmed", moment(11, 47))
+    stay = db_session.scalars(select(BayOccupancy)).one()
+    assert _patch_plate(client, auth_headers, stay.id, plate="Е774ТО799").status_code == 200
+    _found(client, auth_headers, bay_id, "Е774ТО07", 0.92, moment(13, 5))  # тот же номер, регион
+    db_session.expire_all()
+    assert len(db_session.scalars(select(BayOccupancy)).all()) == 1
+    _found(client, auth_headers, bay_id, "Т436ОН197", 0.92, moment(13, 6))
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert [s.plate for s in stays] == ["Е774ТО799", "Т436ОН197"]
+
+
 def test_plate_found_with_a_similar_plate_still_just_corrects_the_stay(
     client, auth_headers, bay_id, workshop, statuses, db_session
 ) -> None:

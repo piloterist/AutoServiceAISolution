@@ -681,7 +681,12 @@ def create_bay_event(
         # Узел повторно прочитал номер стоящей машины: не событие, а правка текущего заезда.
         # Но если номер ПОЛНОСТЬЮ другой, а прежний прочитан уверенно, в боксе уже другая машина:
         # прежний заезд закрывается, а для этой открывается новый.
-        previous = bay_planner.other_car_behind_found_plate(db, bay_id, payload.plate or "")
+        previous = bay_planner.other_car_behind_found_plate(
+            db,
+            bay_id,
+            payload.plate or "",
+            None if payload.ocr_confidence is None else float(payload.ocr_confidence),
+        )
         if previous is not None:
             return _replace_stay_by_other_car(db, bay_id, previous, payload, background)
         try:

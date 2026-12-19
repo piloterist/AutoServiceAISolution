@@ -49,6 +49,7 @@ from app.models.workshop_job import WorkshopJob
 from app.models.workshop_source_department import WorkshopSourceDepartment
 from app.services import audit_log_service, gate_service, planner_service
 from app.services.bay_service import (
+    _CONSENSUS,
     CANCELLED_EXIT_MARK,
     IGNORED_MARK,
     NO_PLATE_NOTE,
@@ -1476,30 +1477,50 @@ class NoOpenStay(Exception):
     pass
 
 
-def other_car_behind_found_plate(db: Session, bay_id: uuid.UUID, plate: str) -> BayOccupancy | None:
-    """Повторное чтение номера нашло ПОЛНОСТЬЮ другой номер, а прежний у открытого заезда был
-    прочитан уверенно: в боксе уже другая машина (прежняя уехала, новую узел принял за ту же:
-    2026-12-14, Бокс 1, Nissan -> BMW). Возвращает заезд прежней машины; None - это та же машина
-    (уточнение номера) или номер подтвердил человек."""
+FOUND_PLATE_OTHER_CAR_MIN_CONFIDENCE = 0.8  # уверенность найденного номера для «другая машина»
+UNRELIABLE_READ_MAX_PERCENT = 50  # прежнее чтение номера заезда слабее этого - «ненадёжное»
+
+
+def other_car_behind_found_plate(
+    db: Session, bay_id: uuid.UUID, plate: str, confidence: float | None = None
+) -> BayOccupancy | None:
+    """Повторное чтение номера нашло другую машину. Возвращает заезд прежней машины; None - та же
+    машина (уточнение номера). Другая машина, если номер ПОЛНОСТЬЮ другой и:
+    - прежний у открытого заезда прочитан уверенно (2026-12-14, Бокс 1, Nissan -> BMW); либо
+    - прежний был ненадёжным (слабее 50 %), а найденный уверенный (от 80 %): 2026-12-19, Бокс 2,
+      ложное «Р111РЕ11» на 20 %, потом чистый номер другой машины; либо
+    - человек уже решил по заезду («Без номера» или номер введён вручную): автомат это решение не
+      переписывает, любой другой номер - другая машина."""
     new_plate = normalize_plate(plate)
     if new_plate is None:
         return None
+    found_sure = confidence is not None and confidence >= FOUND_PLATE_OTHER_CAR_MIN_CONFIDENCE
     interval = db.scalars(
         select(BayOccupancy)
         .where(BayOccupancy.bay_id == bay_id, BayOccupancy.ended_at.is_(None))
         .order_by(BayOccupancy.started_at.desc())
         .limit(1)
     ).first()
-    if interval is None or not interval.plate or interval.review_status == REVIEW_CONFIRMED:
+    if interval is None:
         return None
     entry = db.get(BayEvent, interval.entry_event_id)
-    if (
-        entry is None
-        or not _is_confident_read(entry)
-        or not clearly_different(interval.plate, new_plate)
-    ):
+    if entry is None:
         return None
-    return interval
+    if interval.review_status == REVIEW_CONFIRMED:
+        # Решение человека: «без номера» (номера нет вовсе) или введённый им номер. Узел сам
+        # такой заезд уже не «уточняет»: любой другой номер (порог узла - 60 %) - другая машина,
+        # новый заезд получает пометку «проверить».
+        if not interval.plate or clearly_different(interval.plate, new_plate):
+            return interval
+        return None
+    if not interval.plate or not clearly_different(interval.plate, new_plate):
+        return None
+    if _is_confident_read(entry):
+        return interval
+    match = _CONSENSUS.search(entry.note or "")
+    if found_sure and match and int(match.group(1)) < UNRELIABLE_READ_MAX_PERCENT:
+        return interval
+    return None
 
 
 def apply_found_plate(

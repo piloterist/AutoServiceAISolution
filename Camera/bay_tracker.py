@@ -122,6 +122,12 @@ class TrackerConfig:
     # с ошибкой в одном-двух знаках, сюда не попадает.
     swap_window_sec: float = 15.0
     swap_votes: int = 2
+    # Машина стоит БЕЗ номера, а потом номер уверенно (не ниже gap_min_confidence) прочитан повторной
+    # попыткой: если между ними бокс освобождался (gap_empty_checks проверок «машины нет» подряд),
+    # это другая машина (2026-12-19, Бокс 2: Nissan без номера уехал, встала Kia), а не та же с
+    # открывшимся номером. Без освобождения бокса номер просто вписывается в заезд.
+    gap_empty_checks: int = 2
+    gap_min_confidence: float = 0.8
 
 
 @dataclass
@@ -153,6 +159,7 @@ class BayTracker:
         self.next_presence_check = 0.0
         self.next_empty_check = 0.0  # EMPTY: когда следующая проверка кадра детектором машин
         self._reset_swap()
+        self.box_empty_run = 0  # PARKED: наибольшая серия проверок «машины в боксе нет» за этот заезд
         self.noplate_since: float | None = None  # EMPTY: с какой проверки подряд видна машина
         self.last_exit_t: float | None = None  # когда трекер последний раз записал выезд
         self._reset_retry(0.0)
@@ -324,6 +331,7 @@ class BayTracker:
     def _entry(self, t: float, result: plates.PlateResult) -> Event:
         self.state = PARKED
         self.parked = result
+        self.box_empty_run = 0
         self._set_reference(t)
         self._reset_swap()
         frame = self.best_frame
@@ -416,6 +424,7 @@ class BayTracker:
         )
         self.state = PARKED
         self.parked, self.ref = result, None
+        self.box_empty_run = 0
         self._reset_track()
         self.leave_votes, self.leave_t, self.leave_frame = 0, None, None
         self.after_exit_gap = False
@@ -563,6 +572,8 @@ class BayTracker:
             if result.plate and (
                 result.reliable or result.confidence >= self.cfg.retry_min_confidence
             ):
+                if self._other_car_after_gap(result):
+                    return self._swap_after_gap(t, det, result)
                 self.parked = result
                 self.retry_resolved = True
                 found = self.retry_frame
@@ -572,6 +583,39 @@ class BayTracker:
         if elapsed >= window:
             self._reset_retry(t + self.cfg.retry_read_sec)  # не вышло: ещё раз через минуту
         return []
+
+    def _other_car_after_gap(self, result) -> bool:
+        """Заезд был без номера, бокс с тех пор освобождался, а теперь номер прочитан уверенно -
+        в боксе другая машина."""
+        return (
+            self.parked is not None
+            and self.parked.plate is None
+            and self.box_empty_run >= self.cfg.gap_empty_checks
+            and result.reliable
+            and result.confidence >= self.cfg.gap_min_confidence
+        )
+
+    def _swap_after_gap(self, t: float, det, result) -> list[Event]:
+        old = self.parked
+        window_start = self.retry_start if self.retry_start is not None else t
+        found = self.retry_frame
+        self._reset_swap()
+        self.history.clear()
+        self.reads.clear()
+        self.still_since, self.prev = None, None
+        self.history.append((t, det.cx, det.width))  # по ней _entry задаст эталон места
+        self.best_frame, self.best_score = found, det.width * det.conf
+        self.parked = None
+        exit_event = Event(
+            "exit_confirmed",
+            window_start,
+            old,
+            found,
+            extra=f"в боксе другая машина ({result.plate}): прежняя без номера уехала, бокс освобождался",
+        )
+        entry = self._entry(t, result)
+        entry.frame = found
+        return [exit_event, entry]
 
     def _check_presence_without_plate(self, t, frame, vehicle) -> list[Event]:
         if self.plate_absent_since is None:
@@ -583,6 +627,7 @@ class BayTracker:
             self.next_presence_check = t + self.cfg.parked_recheck_sec
             return []
         self.empty_checks += 1
+        self.box_empty_run = max(self.box_empty_run, self.empty_checks)
         if self.empty_checks < self.cfg.vehicle_empty_checks:
             return []
         event = Event(
@@ -649,6 +694,7 @@ class BayTracker:
             return True
         self.vehicle_since = None
         self.empty_checks += 1
+        self.box_empty_run = max(self.box_empty_run, self.empty_checks)
         return self.empty_checks < self.cfg.vehicle_empty_checks
 
     def _back_to_parked(self) -> None:
