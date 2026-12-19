@@ -33,7 +33,7 @@ foreach ($name in @("docker-compose.yml", "refresh.sh", "README.txt", "Stop-Mirr
     if (Test-Path (Join-Path $Here $name)) { Copy-Item (Join-Path $Here $name) $Root -Force }
 }
 Copy-Item (Join-Path $Here ".env") $Root -Force
-& icacls (Join-Path $Root ".env") /inheritance:r /grant:r "SYSTEM:(F)" "Administrators:(F)" | Out-Null
+& icacls (Join-Path $Root ".env") /inheritance:r /grant:r "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" | Out-Null
 # refresh.sh must keep Unix line endings
 $sh = Join-Path $Root "refresh.sh"
 [IO.File]::WriteAllText($sh, ([IO.File]::ReadAllText($sh) -replace "`r`n", "`n"))

@@ -31,7 +31,7 @@ foreach ($name in @("docker-compose.yml", "load.sh", "README.txt", "Stop-Shadow.
     if (Test-Path (Join-Path $Here $name)) { Copy-Item (Join-Path $Here $name) $Root -Force }
 }
 Copy-Item (Join-Path $Here ".env") $Root -Force
-& icacls (Join-Path $Root ".env") /inheritance:r /grant:r "SYSTEM:(F)" "Administrators:(F)" | Out-Null
+& icacls (Join-Path $Root ".env") /inheritance:r /grant:r "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" | Out-Null
 $sh = Join-Path $Root "load.sh"
 [IO.File]::WriteAllText($sh, ([IO.File]::ReadAllText($sh) -replace "`r`n", "`n"))
 

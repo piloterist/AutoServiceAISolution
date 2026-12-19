@@ -28,7 +28,7 @@ Copy-Item (Join-Path $Here "backup.env") $Root -Force
 
 if (-not $NoTask) {
     # only SYSTEM and Administrators may read the settings (database password)
-    & icacls (Join-Path $Root "backup.env") /inheritance:r /grant:r "SYSTEM:(F)" "Administrators:(F)" | Out-Null
+    & icacls (Join-Path $Root "backup.env") /inheritance:r /grant:r "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" | Out-Null
 }
 Say "Files copied to $Root" Green
 
