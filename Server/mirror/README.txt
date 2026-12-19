@@ -25,3 +25,7 @@ UPDATE 2026-12-19 (files + comparison):
     differences.
   - Status-Mirror.bat also shows the file copy progress and how many files are already in C:\ESP\storage.
   Update = run Install.bat again (it loads the new images and restarts only what changed).
+
+Nightly comparison: double-click Schedule-Compare.bat (as administrator). It registers the task 'ESP Mirror Compare'
+(every day 04:00, under your account, no password stored) and runs one comparison at once.
+Results: C:\ESP\mirror\compare_last.txt (latest: OK / DIFF / ERROR), compare_last_ok.txt (last clean run), logs\ (full text).
