@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { RefreshBadge, useAutoRefresh } from "./useAutoRefresh";
 
 import { DateInput } from "@/components/DateInput";
+import { AdminModal } from "@/components/settings/AdminModal";
 import type { Employee, SlesarkaStatus, Workshop, WorkshopJob, WorkshopJobWrite } from "@/lib/backend-api";
 import { dayMastersApi, workshopJobsApi } from "@/lib/planner-client";
 import {
@@ -218,6 +219,8 @@ function MechanicalViewInner({
   const [dialogDraft, setDialogDraft] = useState<JobDraft | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dragError, setDragError] = useState<string | null>(null);
+  // Запись создана камерой: перенос/растягивание применяется только после «Да».
+  const [pendingAutoMove, setPendingAutoMove] = useState<{ commit: () => void } | null>(null);
   // Pointer-events-based drag (not native HTML5 DnD - that API's drop
   // target resolution turned out unreliable over the per-slot cells added
   // for :hover, and its ghost image jumping around read as "форма прыгает"
@@ -565,17 +568,25 @@ function MechanicalViewInner({
       status_id: dragging.job.status_id,
     };
 
-    // Optimistic: move/resize the card immediately instead of waiting on
-    // the round trip.
-    setJobs((prev) =>
-      prev.map((j) => (j.id === dragging.job.id ? { ...j, job_date: day, post_number: post, start_time: startTime, end_time: endTime } : j)),
-    );
+    const commit = () => {
+      // Optimistic: move/resize the card immediately instead of waiting on
+      // the round trip.
+      setJobs((prev) =>
+        prev.map((j) => (j.id === dragging.job.id ? { ...j, job_date: day, post_number: post, start_time: startTime, end_time: endTime } : j)),
+      );
 
-    workshopJobsApi.update(dragging.job.id, write).then(onWritten, (err) => {
-      setDragError(err instanceof Error ? err.message : "Не удалось сохранить перенос записи");
-      setTimeout(() => setDragError(null), 3000);
-      reload();
-    });
+      workshopJobsApi.update(dragging.job.id, write).then(onWritten, (err) => {
+        setDragError(err instanceof Error ? err.message : "Не удалось сохранить перенос записи");
+        setTimeout(() => setDragError(null), 3000);
+        reload();
+      });
+    };
+
+    if (dragging.job.auto_created) {
+      setPendingAutoMove({ commit }); // случайный сдвиг записи камеры не должен пройти молча
+      return;
+    }
+    commit();
   };
 
   const handleDragPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -885,6 +896,27 @@ function MechanicalViewInner({
           {dragState.job.employee_name && <div className="job-employee">{dragState.job.employee_name}</div>}
         </div>
       )}
+
+      <AdminModal open={pendingAutoMove !== null} title="Изменить запись?" onClose={() => setPendingAutoMove(null)}>
+        <p>Вы точно хотите изменить запись, созданную автоматически?</p>
+        <div className="admin-form-actions">
+          <span className="admin-form-actions-spacer" />
+          <button type="button" className="admin-btn" onClick={() => setPendingAutoMove(null)}>
+            Нет
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn-primary"
+            onClick={() => {
+              const pending = pendingAutoMove;
+              setPendingAutoMove(null);
+              pending?.commit();
+            }}
+          >
+            Да
+          </button>
+        </div>
+      </AdminModal>
 
       <WorkshopJobDialog
         key={dialogDraft?.jobId ?? `new-${dialogDraft?.jobDate}-${dialogDraft?.postNumber}-${dialogDraft?.startTime}`}

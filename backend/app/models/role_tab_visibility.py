@@ -83,6 +83,11 @@ class RoleTabVisibility(Base):
     cash_view: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
+    # "Заказ-наряды в любом статусе" (product ask, 2026-12-20): в планировщике при выборе ЗН поиск
+    # показывает и закрытые/выполненные, даже если в настройках включено «не показывать закрытые».
+    planner_any_status_orders: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

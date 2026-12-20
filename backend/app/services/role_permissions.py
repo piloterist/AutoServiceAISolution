@@ -17,6 +17,7 @@ from app.models.user import ROLE_ADMIN, ROLE_MANAGER, User
 FLAG_MANUAL_PAYMENTS = "manual_payments"
 FLAG_TASK_BOARD_EMPLOYEE_FILTER = "task_board_employee_filter"
 FLAG_VIDEO_JOBS_MANAGE = "video_jobs_manage"
+FLAG_PLANNER_ANY_STATUS_ORDERS = "planner_any_status_orders"
 
 
 def role_has_flag(db: Session, role: str | None, flag: str) -> bool:

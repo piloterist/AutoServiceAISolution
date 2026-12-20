@@ -19,6 +19,7 @@ type FormState = {
   taskBoardEmployeeFilter: boolean;
   videoJobsManage: boolean;
   cashView: boolean;
+  plannerAnyStatusOrders: boolean;
 };
 
 function emptyForm(takenRoles: string[]): FormState {
@@ -31,6 +32,7 @@ function emptyForm(takenRoles: string[]): FormState {
     taskBoardEmployeeFilter: false,
     videoJobsManage: false,
     cashView: true,
+    plannerAnyStatusOrders: false,
   };
 }
 
@@ -45,6 +47,7 @@ function toForm(row: RoleTabVisibility): FormState {
     taskBoardEmployeeFilter: row.task_board_employee_filter,
     videoJobsManage: row.video_jobs_manage,
     cashView: row.cash_view,
+    plannerAnyStatusOrders: row.planner_any_status_orders,
   };
 }
 
@@ -109,6 +112,7 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
         task_board_employee_filter: form.taskBoardEmployeeFilter,
         video_jobs_manage: form.videoJobsManage,
         cash_view: form.cashView,
+        planner_any_status_orders: form.plannerAnyStatusOrders,
       };
       if (editing === "new") {
         const created = await roleTabVisibilityApi.create(payload);
@@ -174,6 +178,7 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
             <th>Сотрудник на доске задач</th>
             <th>Записи видеоконтроля</th>
             <th>Видеть кассу</th>
+            <th>ЗН в любом статусе</th>
           </tr>
         </thead>
         <tbody>
@@ -192,11 +197,12 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
               <td>{row.task_board_employee_filter ? "Да" : "Нет"}</td>
               <td>{row.video_jobs_manage ? "Да" : "Нет"}</td>
               <td>{row.cash_view ? "Да" : "Нет"}</td>
+              <td>{row.planner_any_status_orders ? "Да" : "Нет"}</td>
             </tr>
           ))}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={9} className="admin-empty-row">
+              <td colSpan={10} className="admin-empty-row">
                 Для всех ролей действует видимость по умолчанию (все закладки)
               </td>
             </tr>
@@ -343,6 +349,19 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
             Без галки пользователи этой роли работают с кассой как обычно, но видят в ней только записи, которые
             сделали сами (в списке, суммах колонок, поиске и Excel). Остатки на начало и на конец у всех
             одинаковые, по всей кассе. С галкой видна вся касса.
+          </p>
+
+          <label className="settings-checkbox">
+            <input
+              type="checkbox"
+              checked={form.plannerAnyStatusOrders}
+              onChange={(e) => setForm((prev) => ({ ...prev, plannerAnyStatusOrders: e.target.checked }))}
+            />
+            ЗН в любом статусе (планировщик)
+          </label>
+          <p className="settings-description">
+            При выборе заказ-наряда в записи планировщика пользователи этой роли видят в поиске и закрытые, и
+            выполненные заказ-наряды, даже если в настройках включено «не показывать закрытые».
           </p>
         </div>
 

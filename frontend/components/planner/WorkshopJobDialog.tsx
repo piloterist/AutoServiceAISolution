@@ -115,6 +115,8 @@ export function WorkshopJobDialog({
   const [form, setForm] = useState<JobDraft | null>(draft);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // Запись создана камерой (видеоконтроль): сохранить изменения - только после «Да».
+  const [confirmingAutoEdit, setConfirmingAutoEdit] = useState(false);
   const [plateLookupBusy, setPlateLookupBusy] = useState(false);
   const [plateLookupError, setPlateLookupError] = useState<string | null>(null);
 
@@ -163,7 +165,7 @@ export function WorkshopJobDialog({
     }
   };
 
-  const save = async () => {
+  const doSave = async () => {
     if (timeToMinutes(form.endTime) <= timeToMinutes(form.startTime)) {
       setError("Окончание должно быть позже начала");
       return;
@@ -190,14 +192,24 @@ export function WorkshopJobDialog({
     }
   };
 
+  const isAutoRecord = Boolean(form.jobId) && form.autoCreated;
+  const save = () => {
+    if (isAutoRecord && JSON.stringify(form) !== JSON.stringify(draft)) {
+      setConfirmingAutoEdit(true); // менять запись, созданную автоматически, - только с подтверждением
+      return;
+    }
+    void doSave();
+  };
+
   return (
     <>
       {/* Забытое окно: через idleSec секунд без действий - сохранить (если менялось) и закрыть. */}
       <IdleWatcher
         active={open}
         idleSec={idleSec}
-        busy={confirmingDelete || plateLookupBusy}
-        onIdle={() => (JSON.stringify(form) !== JSON.stringify(draft) ? void save() : onClose())}
+        busy={confirmingDelete || confirmingAutoEdit || plateLookupBusy}
+        // Запись, созданная камерой, при простое не сохраняется (подтвердить некому): окно просто закрывается.
+        onIdle={() => (JSON.stringify(form) !== JSON.stringify(draft) && !isAutoRecord ? void doSave() : onClose())}
       />
       <AdminModal
         open={open}
@@ -402,6 +414,30 @@ export function WorkshopJobDialog({
           </button>
           <button type="button" className="admin-btn admin-btn-primary" onClick={save}>
             Сохранить
+          </button>
+        </div>
+      </AdminModal>
+
+      <AdminModal
+        open={confirmingAutoEdit}
+        title="Изменить запись?"
+        onClose={() => setConfirmingAutoEdit(false)}
+      >
+        <p>Вы точно хотите изменить запись, созданную автоматически?</p>
+        <div className="admin-form-actions">
+          <span className="admin-form-actions-spacer" />
+          <button type="button" className="admin-btn" onClick={() => setConfirmingAutoEdit(false)}>
+            Нет
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn-primary"
+            onClick={() => {
+              setConfirmingAutoEdit(false);
+              void doSave();
+            }}
+          >
+            Да
           </button>
         </div>
       </AdminModal>

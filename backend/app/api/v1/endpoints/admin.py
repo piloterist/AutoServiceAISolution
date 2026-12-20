@@ -421,6 +421,7 @@ def create_role_tab_visibility(
             task_board_employee_filter=payload.task_board_employee_filter,
             video_jobs_manage=payload.video_jobs_manage,
             cash_view=payload.cash_view,
+            planner_any_status_orders=payload.planner_any_status_orders,
         )
     except Exception as exc:  # unique role violation
         db.rollback()
@@ -453,6 +454,7 @@ def update_role_tab_visibility(
             task_board_employee_filter=payload.task_board_employee_filter,
             video_jobs_manage=payload.video_jobs_manage,
             cash_view=payload.cash_view,
+            planner_any_status_orders=payload.planner_any_status_orders,
         )
     except Exception as exc:
         db.rollback()

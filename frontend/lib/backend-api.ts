@@ -1140,6 +1140,8 @@ export type RoleTabVisibility = {
   video_jobs_manage: boolean;
   // "Видеть кассу": без галки роль видит в кассе только записи, сделанные самим пользователем.
   cash_view: boolean;
+  // "ЗН в любом статусе": поиск ЗН в планировщике показывает и закрытые/выполненные.
+  planner_any_status_orders: boolean;
 };
 
 export type RoleTabVisibilityWrite = {
@@ -1152,6 +1154,7 @@ export type RoleTabVisibilityWrite = {
   task_board_employee_filter: boolean;
   video_jobs_manage: boolean;
   cash_view: boolean;
+  planner_any_status_orders: boolean;
 };
 
 /** Право роли из «Права доступа» (галка действует и для Админа). Роль без строки - право по
@@ -1248,8 +1251,15 @@ export type PlannerWorkOrder = {
   amount: string;
 };
 
-export function searchPlannerWorkOrders(q: string): Promise<PlannerWorkOrder[]> {
-  return backendGet<PlannerWorkOrder[]>("/api/v1/planner/work-orders/search", { q });
+export function searchPlannerWorkOrders(
+  q: string,
+  actor?: { id: string; fullName: string },
+): Promise<PlannerWorkOrder[]> {
+  return backendGet<PlannerWorkOrder[]>(
+    "/api/v1/planner/work-orders/search",
+    { q },
+    actor ? actorHeaders(actor) : undefined,
+  );
 }
 
 /** Live 5Systems lookup for a work order not yet reached by the (now

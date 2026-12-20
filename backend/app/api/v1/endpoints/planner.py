@@ -38,7 +38,11 @@ from app.schemas.planner import (
 from app.services import planner_service
 from app.services.fivesystems_client import FiveSystemsError, lookup_work_order_by_plate
 from app.services.planner_service import VIDEO_CONTROL_ACTOR, NotFoundError, SchedulingError
-from app.services.role_permissions import FLAG_VIDEO_JOBS_MANAGE, user_has_flag
+from app.services.role_permissions import (
+    FLAG_PLANNER_ANY_STATUS_ORDERS,
+    FLAG_VIDEO_JOBS_MANAGE,
+    user_has_flag,
+)
 from app.services.settings_service import get_app_settings
 
 router = APIRouter(prefix="/planner", tags=["planner"], dependencies=[Depends(verify_api_token)])
@@ -70,10 +74,19 @@ def run_auto_match(db: Session = Depends(get_db)) -> AutoMatchResult:
 
 
 @router.get("/work-orders/search", response_model=list[WorkOrderSearchResult])
-def search_work_orders(q: str, db: Session = Depends(get_db)) -> list[WorkOrderSearchResult]:
+def search_work_orders(
+    q: str,
+    db: Session = Depends(get_db),
+    who: tuple[uuid.UUID | None, str] = Depends(actor),
+) -> list[WorkOrderSearchResult]:
     if not q or len(q.strip()) < 2:
         return []
-    exclude_closed = get_app_settings(db).planner_search_exclude_closed_orders
+    # Роль с галкой «ЗН в любом статусе» (Админ и Управляющий по умолчанию) видит и закрытые.
+    exclude_closed = get_app_settings(
+        db
+    ).planner_search_exclude_closed_orders and not user_has_flag(
+        db, who[0], FLAG_PLANNER_ANY_STATUS_ORDERS
+    )
     return [
         WorkOrderSearchResult.model_validate(w)
         for w in planner_service.search_work_orders(db, q.strip(), exclude_closed=exclude_closed)

@@ -222,6 +222,7 @@ class RoleTabVisibilityOut(BaseModel):
     task_board_employee_filter: bool
     video_jobs_manage: bool
     cash_view: bool
+    planner_any_status_orders: bool
 
     model_config = {"from_attributes": True}
 
@@ -244,6 +245,8 @@ class RoleTabVisibilityWrite(BaseModel):
     video_jobs_manage: bool = False
     # "Видеть кассу": without it the role sees only the cash entries it made itself.
     cash_view: bool = True
+    # "ЗН в любом статусе": поиск ЗН в планировщике показывает и закрытые/выполненные.
+    planner_any_status_orders: bool = False
 
     def validate_choices(self) -> None:
         if self.role not in ROLES:

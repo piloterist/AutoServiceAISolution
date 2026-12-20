@@ -217,6 +217,56 @@ def test_search_work_orders_excludes_closed_when_setting_enabled(
     ]
 
 
+def test_search_shows_closed_orders_to_a_role_with_the_any_status_flag(
+    db_session: Session, client, auth_headers
+) -> None:
+    """2026-12-20: «ЗН в любом статусе» - Админ и Управляющий (и любая роль с галкой) видят в
+    поиске планировщика закрытые заказ-наряды, даже когда в настройках включено «не показывать
+    закрытые»; остальные роли и запрос без пользователя - как раньше."""
+    from app.models.role_tab_visibility import RoleTabVisibility
+    from app.models.user import User
+
+    _enable_exclude_closed_orders(db_session)
+    db_session.add(
+        WorkOrder(
+            external_number="СЛ90000010",
+            source_system="alpha-auto",
+            document_date=datetime(2026, 9, 20, tzinfo=UTC),
+            status="Закрыт",
+            amount=Decimal("0.00"),
+        )
+    )
+    users = {}
+    for role in ("Админ", "Управляющий", "Мастер"):
+        user = User(full_name=f"Тест {role}", login=f"u-{role}", password_hash="x", role=role)
+        db_session.add(user)
+        users[role] = user
+    db_session.add(
+        RoleTabVisibility(role="Мастер", visible_tabs=["/planner"], planner_any_status_orders=False)
+    )
+    db_session.commit()
+
+    def found(role: str | None) -> list[str]:
+        headers = dict(auth_headers)
+        if role:
+            headers["X-Actor-User-Id"] = str(users[role].id)
+            headers["X-Actor-Name"] = quote(users[role].full_name)
+        response = client.get(
+            f"{PLANNER_URL}/work-orders/search", params={"q": "СЛ90000010"}, headers=headers
+        )
+        return [w["external_number"] for w in response.json()]
+
+    assert found("Админ") == ["СЛ90000010"]
+    assert found("Управляющий") == ["СЛ90000010"]  # роли без строки в таблице: право по умолчанию
+    assert found("Мастер") == []  # у роли строка есть, галки нет
+    assert found(None) == []
+
+    row = db_session.query(RoleTabVisibility).filter_by(role="Мастер").one()
+    row.planner_any_status_orders = True
+    db_session.commit()
+    assert found("Мастер") == ["СЛ90000010"]
+
+
 # ---- Слесарный --------------------------------------------------------------
 
 
