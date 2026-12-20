@@ -1,7 +1,15 @@
 import unittest
 
 import plates
-from bay_tracker import EMPTY, LEAVING, PARKED, BayTracker, Detection, TrackerConfig
+from bay_tracker import (
+    EMPTY,
+    LEAVING,
+    OTHER_CAR_MARK,
+    PARKED,
+    BayTracker,
+    Detection,
+    TrackerConfig,
+)
 from test_plates import probs_for
 
 DT = 0.33
@@ -597,6 +605,83 @@ class BayTrackerTest(unittest.TestCase):
         run.feed(10, width=330, text="T123YX199", sure=0.9)  # меньше двух окон подряд
         run.feed(40, width=330)
         self.assertEqual(run.events, [])
+
+    # ---- смена машины без читаемого номера: выезд только когда появилось новое ----------
+
+    BLUE = [0.0] * 12 + [0.9, 0.1, 0.0]  # вид «синяя/тёмная»
+    GRAY = [0.0] * 12 + [0.0, 0.1, 0.9]  # вид «светло-серая»
+
+    def _parked_with_look(self, look):
+        run = Run(tracker(vehicle_check=True))
+        parked(run)
+        self.assertEqual([e.kind for e in run.events], ["entry_confirmed"])
+        run.tracker.parked_look = look
+        run.events.clear()
+        run.feed(12)  # номера в кадре нет 12 секунд: пора следить за боксом
+        return run
+
+    @staticmethod
+    def _probe(run, present, look=None):
+        run.events += run.tracker.update(
+            run.t, None, frame="probe", vehicle=present, look=look, exit_probe=False
+        )
+        run.t += 2.0
+
+    def test_other_car_without_plate_after_emptied_box_is_exit_and_entry(self):
+        run = self._parked_with_look(self.BLUE)
+        self.assertTrue(run.tracker.gap_check_due(run.t))
+        self._probe(run, False)
+        self._probe(run, False)
+        self.assertEqual(run.events, [])  # пустота сама выезд не ставит
+        self._probe(run, True, self.GRAY)
+        self.assertEqual(run.events, [])  # одной проверки мало
+        self._probe(run, True, self.GRAY)
+        self.assertEqual([e.kind for e in run.events], ["exit_confirmed", "entry_confirmed"])
+        exit_event, entry_event = run.events
+        self.assertEqual(exit_event.result.plate, "Е560КС977")
+        self.assertIsNone(entry_event.result.plate)
+        self.assertIn(OTHER_CAR_MARK, entry_event.result.summary)
+        self.assertLess(exit_event.t, entry_event.t)
+        self.assertEqual(run.tracker.state, PARKED)
+        self.assertEqual(run.tracker.parked_look, self.GRAY)
+
+    def test_same_look_after_emptied_box_is_the_same_car(self):
+        """Подняли на подъёмник и опустили: детектор терял машину, вернулась та же - событий нет."""
+        run = self._parked_with_look(self.BLUE)
+        for _ in range(3):
+            self._probe(run, False)
+        for _ in range(3):
+            self._probe(run, True, self.BLUE)
+        self.assertEqual(run.events, [])
+        self.assertEqual(run.tracker.parked.plate, "Е560КС977")
+        self.assertTrue(any("ту же машину" in note for note in run.tracker.notes))
+
+    def test_emptiness_alone_never_closes_the_stay(self):
+        run = self._parked_with_look(self.BLUE)
+        for _ in range(40):
+            self._probe(run, False)
+        self.assertEqual(run.events, [])
+        self.assertEqual(run.tracker.parked.plate, "Е560КС977")
+
+    def test_no_entry_look_means_no_swap(self):
+        run = self._parked_with_look(None)
+        for _ in range(2):
+            self._probe(run, False)
+        for _ in range(3):
+            self._probe(run, True, self.GRAY)
+        self.assertEqual(run.events, [])
+
+    def test_car_without_emptied_box_is_not_a_swap(self):
+        """Машина в кадре всё время (человек загородил номер): вид другой, но бокс не освобождался."""
+        run = self._parked_with_look(self.BLUE)
+        for _ in range(6):
+            self._probe(run, True, self.GRAY)
+        self.assertEqual(run.events, [])
+
+    def test_probe_results_do_not_confirm_exit_by_themselves(self):
+        run = self._parked_with_look(self.BLUE)
+        run.events += run.tracker.update(run.t, None, frame="p", vehicle=False, exit_probe=False)
+        self.assertEqual(run.tracker.empty_checks, 0)  # старый счётчик выезда не тронут
 
 
 if __name__ == "__main__":

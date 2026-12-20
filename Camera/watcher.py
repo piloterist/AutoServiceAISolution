@@ -275,7 +275,7 @@ class CameraWatcher(threading.Thread):
             log(f"{self.camera['id']}: отпечаток внешнего вида не снят ({type(exc).__name__})")
             return None
 
-    def _queue(self, event: Event, conn) -> None:
+    def _queue(self, event: Event, conn, look: list[float] | None = None) -> None:
         result = event.result
         entry = event.kind == "entry_confirmed"
         found = event.kind == "plate_found"
@@ -307,7 +307,7 @@ class CameraWatcher(threading.Thread):
         if entry and result.plate is None and not self.gate and event.frame is not None:
             # Въезд без номера: «отпечаток» внешнего вида (цвет кузова), чтобы сервер отличил другую
             # машину от той же, которую подняли на подъёмник (2026-12-14, Бокс 2).
-            look = self._appearance(event.frame)
+            look = look or self._appearance(event.frame)
             if look:
                 body["appearance"] = look
         self.outbox.append(body)
@@ -493,6 +493,11 @@ class CameraWatcher(threading.Thread):
                         motion.note_detection(now)
                     vehicle = None
                     vehicle_dark = False
+                    look = None
+                    # Выезд пора подтверждать (exit_due) и/или следим за сменой машины без читаемого
+                    # номера (gap_due: номера нет давно, см. BayTracker.gap_check_due).
+                    exit_due = det is None and tracker.exit_check_due(now)
+                    gap_due = det is None and getattr(tracker, "gap_check_due", lambda _t: False)(now)
                     presence = self.presence  # готовится в фоне: появляется, когда скачана модель
                     if presence is not None and not tracker.cfg.vehicle_check:
                         tracker.cfg.vehicle_check = True
@@ -500,13 +505,18 @@ class CameraWatcher(threading.Thread):
                         presence is not None
                         and det is None
                         and now - last_vehicle_check >= VEHICLE_CHECK_SEC
-                        and tracker.exit_check_due(now)
+                        and (exit_due or gap_due)
                     ):
                         last_vehicle_check = now
                         found = presence.check(frame)
                         if found is not None:
                             vehicle = found.present
                             vehicle_dark = found.dark
+                            if vehicle and gap_due and found.box is not None:
+                                try:
+                                    look = appearance(frame, found.box)
+                                except Exception as exc:  # noqa: BLE001 - вид необязателен
+                                    log(f"{cam['id']}: вид машины не снят ({type(exc).__name__})")
                             if (
                                 not vehicle
                                 and not found.dark
@@ -529,7 +539,11 @@ class CameraWatcher(threading.Thread):
                                     )
                                 )
                     events = tracker.update(
-                        now, det, frame, vehicle=vehicle, **({} if self.gate else {"dark": vehicle_dark})
+                        now,
+                        det,
+                        frame,
+                        vehicle=vehicle,
+                        **({} if self.gate else {"dark": vehicle_dark, "look": look, "exit_probe": exit_due}),
                     )
                     if before == EMPTY and tracker.state != EMPTY:
                         track += 1
@@ -539,11 +553,17 @@ class CameraWatcher(threading.Thread):
                         readlog.read(track + (tracker.state == EMPTY), tracker.state, det)
                     for event in events:
                         readlog.decision(track, event)
-                        self._queue(event, conn)
-                    if self.gate:
-                        for note in tracker.notes:
-                            log(f"{cam['id']}: {note}")
-                        tracker.notes.clear()
+                        entry_look = None
+                        if not self.gate and event.kind == "entry_confirmed" and event.frame is not None:
+                            # Вид машины при въезде: с ним сверяется то, что встанет в бокс после
+                            # освобождения, если номер не читается (BayTracker._decide_gap).
+                            entry_look = self._appearance(event.frame)
+                            if entry_look is not None:
+                                tracker.parked_look = entry_look
+                        self._queue(event, conn, entry_look)
+                    for note in tracker.notes:
+                        log(f"{cam['id']}: {note}")
+                    tracker.notes.clear()
                     if tracker.state != before:
                         log(f"{cam['id']}: состояние {before} -> {tracker.state}")
                     if (

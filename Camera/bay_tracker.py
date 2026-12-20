@@ -33,7 +33,14 @@ import plates
 
 EMPTY, APPROACH, PARKED, LEAVING = "EMPTY", "APPROACH", "PARKED", "LEAVING"
 LEAVE_VOTES = 3  # подряд кадров «уезжает», чтобы не реагировать на один сбой детектора
+# Пометка в примечании въезда: сервер не принимает такой въезд за возврат уехавшей машины.
+OTHER_CAR_MARK = "бокс освобождался, вид машины другой"
 FAR_FRAME_GAP_SEC = 5.0  # пауза без номера дольше этой: появившийся номер - другая машина, снимок выезда не трогаем
+
+
+def look_similarity(first: list[float], second: list[float]) -> float:
+    """Пересечение цветовых гистограмм: 1 - одинаковый вид, 0 - ничего общего."""
+    return float(sum(min(a, b) for a, b in zip(first, second, strict=False)))
 
 
 @dataclass
@@ -128,6 +135,20 @@ class TrackerConfig:
     # открывшимся номером. Без освобождения бокса номер просто вписывается в заезд.
     gap_empty_checks: int = 2
     gap_min_confidence: float = 0.8
+    # Смена машины, у которой номер не читается (2026-12-20, Бокс 2: Audi с номером уехала, встал
+    # Hyundai без читаемого номера - заезд Audi остался открытым). Пока номера в кадре нет
+    # gap_watch_sec секунд, детектор машин опрашивается раз в gap_probe_sec (в LEAVING - чаще).
+    # Выезд по пустоте бокса НЕ ставится никогда: ждём, пока в боксе после освобождения
+    # (gap_empty_checks проверок «машины нет» подряд) снова появится машина (gap_new_votes
+    # проверок подряд) и её вид (цвет кузова) явно отличается от вида машины при въезде
+    # (сходство ниже look_different) - тогда выезд прежней и въезд новой без номера. Вид не
+    # отличается (подняли на подъёмник и опустили, та же машина) или сравнить нечем - ничего не пишем.
+    gap_watch_sec: float = 10.0
+    gap_probe_sec: float = 4.0
+    gap_leaving_probe_sec: float = 2.0
+    gap_new_votes: int = 2
+    gap_stale_sec: float = 20.0
+    look_different: float = 0.30
 
 
 @dataclass
@@ -160,6 +181,10 @@ class BayTracker:
         self.next_empty_check = 0.0  # EMPTY: когда следующая проверка кадра детектором машин
         self._reset_swap()
         self.box_empty_run = 0  # PARKED: наибольшая серия проверок «машины в боксе нет» за этот заезд
+        self.parked_look: list[float] | None = None  # вид машины при въезде (выставляет узел)
+        self.notes: list[str] = []  # строки для журнала узла: почему трекер решил так, а не иначе
+        self.next_gap_probe = 0.0
+        self._reset_gap()
         self.noplate_since: float | None = None  # EMPTY: с какой проверки подряд видна машина
         self.last_exit_t: float | None = None  # когда трекер последний раз записал выезд
         self._reset_retry(0.0)
@@ -262,6 +287,13 @@ class BayTracker:
         self.after_exit_gap = False
         self._reset_vehicle()
 
+    def _reset_gap(self) -> None:
+        self.gap_run = 0  # подряд проверок «машины в боксе нет»
+        self.gap_emptied = False  # бокс освобождался (gap_empty_checks «нет» подряд)
+        self.gap_present = 0  # после освобождения: подряд проверок «машина есть»
+        self.gap_look: list[float] | None = None
+        self.gap_last_t: float | None = None
+
     def _reset_retry(self, next_t: float) -> None:
         """Окно повторного чтения номера закрыто; следующее - не раньше next_t."""
         self.retry_start: float | None = None
@@ -332,6 +364,8 @@ class BayTracker:
         self.state = PARKED
         self.parked = result
         self.box_empty_run = 0
+        self.parked_look = None
+        self._reset_gap()
         self._set_reference(t)
         self._reset_swap()
         frame = self.best_frame
@@ -351,15 +385,127 @@ class BayTracker:
         frame=None,
         vehicle: bool | None = None,
         dark: bool = False,
+        look: list[float] | None = None,
+        exit_probe: bool = True,
     ) -> list[Event]:
         """vehicle: итог свежей проверки «в боксе есть машина» (True - есть, False - нет); None -
         новой проверки нет (её просят, когда exit_check_due()). dark: кадр почти чёрный, проверка
-        ничего не доказывает (в пустом боксе такой ответ не считается ни «есть», ни «нет»)."""
-        events = self._dispatch(t, det, frame, vehicle, dark)
+        ничего не доказывает (в пустом боксе такой ответ не считается ни «есть», ни «нет»).
+        look: «вид» найденной машины (цветовая гистограмма). exit_probe=False: проверку просили
+        не для подтверждения выезда (gap_check_due), на выезд она не влияет."""
+        events: list[Event] = []
+        if vehicle is not None:
+            events = self._watch_gap(t, frame, vehicle, dark, look)
+        if not events:
+            events = self._dispatch(t, det, frame, vehicle if exit_probe else None, dark)
         for event in events:
             if event.kind == "exit_confirmed":
                 self.last_exit_t = event.t
         return events
+
+    # ---- смена машины без читаемого номера ----------------------------------------------
+
+    def _gap_active(self, t: float) -> bool:
+        if (
+            not self.cfg.vehicle_check
+            or self.parked is None
+            or self.startup_unverified
+            or self.state not in (PARKED, LEAVING)
+        ):
+            return False
+        since = self.plate_absent_since if self.state == PARKED else self.last_seen
+        return since is not None and t - since >= self.cfg.gap_watch_sec
+
+    def gap_check_due(self, t: float) -> bool:
+        """Номера нет уже давно: пора спросить детектор машин (для слежения за сменой машины)."""
+        return t >= self.next_gap_probe and self._gap_active(t)
+
+    def _watch_gap(self, t, frame, vehicle, dark, look) -> list[Event]:
+        if dark or not self._gap_active(t):
+            return []
+        probe_sec = (
+            self.cfg.gap_leaving_probe_sec if self.state == LEAVING else self.cfg.gap_probe_sec
+        )
+        self.next_gap_probe = t + probe_sec
+        if self.gap_last_t is not None and t - self.gap_last_t > self.cfg.gap_stale_sec:
+            self._reset_gap()  # проверки надолго прерывались: серию «подряд» не склеиваем
+        self.gap_last_t = t
+        if not vehicle:
+            self.gap_run += 1
+            self.gap_present = 0
+            self.box_empty_run = max(self.box_empty_run, self.gap_run)
+            if self.gap_run >= self.cfg.gap_empty_checks:
+                self.gap_emptied = True
+            return []
+        self.gap_run = 0
+        if not self.gap_emptied:
+            return []
+        self.gap_present += 1
+        if look is not None:
+            self.gap_look = look
+        if self.gap_present < self.cfg.gap_new_votes:
+            return []
+        return self._decide_gap(t, frame)
+
+    def _decide_gap(self, t: float, frame) -> list[Event]:
+        """Бокс освобождался, и в нём снова есть машина, а прежнего номера в кадре нет."""
+        look, prior = self.gap_look, self.parked_look
+        if look is None or prior is None:
+            self.notes.append(
+                "бокс освобождался и машина снова в кадре, но вид сравнить нечем (нет отпечатка): "
+                "прежний заезд оставлен"
+            )
+            self._reset_gap()
+            return []
+        similarity = look_similarity(look, prior)
+        if similarity >= self.cfg.look_different:
+            self.notes.append(
+                f"бокс освобождался, машина снова в кадре, вид тот же (сходство {similarity:.2f}): "
+                "считаем ту же машину"
+            )
+            self._reset_gap()
+            return []
+        old = self.parked
+        leaving = self.state == LEAVING
+        since = self.last_seen if leaving else self.plate_absent_since
+        exit_t = min(since if since is not None else t, t)
+        exit_frame = self._exit_frame() if leaving else None
+        self.notes.append(
+            f"в боксе другая машина без читаемого номера (сходство вида {similarity:.2f}): "
+            "выезд прежней и въезд новой"
+        )
+        result = plates.PlateResult(
+            None,
+            0.0,
+            False,
+            summary=(
+                f"номер не виден, в боксе другая машина ({OTHER_CAR_MARK}, сходство {similarity:.2f})"
+            ),
+        )
+        self.state = PARKED
+        self.parked, self.ref = result, None
+        self.parked_look = look
+        self.box_empty_run = 0
+        self._reset_gap()
+        self._reset_swap()
+        self._reset_track()
+        self.leave_votes, self.leave_t, self.leave_frame = 0, None, None
+        self.after_exit_gap = False
+        self.startup_unverified = False
+        self.plate_absent_since, self.next_presence_check = None, 0.0
+        self.noplate_since = None
+        self._reset_retry(t + self.cfg.retry_read_sec)
+        self.retry_resolved = False
+        return [
+            Event(
+                "exit_confirmed",
+                exit_t,
+                old,
+                exit_frame,
+                extra="смена машины: бокс освобождался, в нём другая машина",
+            ),
+            Event("entry_confirmed", t, result, frame, extra="въезд без номера (смена машины)"),
+        ]
 
     def _dispatch(self, t, det, frame, vehicle, dark) -> list[Event]:
         weak_plate = False
@@ -425,6 +571,8 @@ class BayTracker:
         self.state = PARKED
         self.parked, self.ref = result, None
         self.box_empty_run = 0
+        self.parked_look = None
+        self._reset_gap()
         self._reset_track()
         self.leave_votes, self.leave_t, self.leave_frame = 0, None, None
         self.after_exit_gap = False
@@ -493,6 +641,7 @@ class BayTracker:
             return self._check_presence_without_plate(t, frame, vehicle)
         self.plate_absent_since = None
         self.empty_checks = 0
+        self._reset_gap()
         swapped = self._watch_swap(t, det, frame)
         if swapped:
             return swapped
@@ -699,6 +848,7 @@ class BayTracker:
 
     def _back_to_parked(self) -> None:
         """Машина всё это время стояла в боксе: «уезжает» было ложным."""
+        self.notes.append("LEAVING -> PARKED: машина в боксе всё это время (проверка кадром)")
         self.state = PARKED  # эталон (положение и размер номера на месте) остаётся прежним
         self.history.clear()
         self.still_since, self.prev = None, None
@@ -745,6 +895,7 @@ class BayTracker:
                 self._reset_track()
                 return [event]
             return []
+        self._reset_gap()
         saw_empty = self.empty_checks > 0  # детектор уже видел пустой бокс: машина уезжала
         self._reset_vehicle()  # номер снова виден: проверки машины начинаются заново
         if self.last_seen is not None and t - self.last_seen > FAR_FRAME_GAP_SEC:
@@ -773,6 +924,11 @@ class BayTracker:
                 or (not result.reliable and not self.after_exit_gap)
             )
             if same_car:
+                self.notes.append(
+                    f"LEAVING -> PARKED: номер {result.plate} "
+                    f"({'совпал с прежним' if result.plate and self.parked and self.parked.plate and result.plate[:6] == self.parked.plate[:6] else 'ненадёжный' if not result.reliable else 'прежний заезд без номера'}), "
+                    "та же машина"
+                )
                 self.state = PARKED  # переставили на другое место того же бокса
                 self._set_reference(t)
                 self.leave_votes, self.leave_t, self.leave_frame = 0, None, None

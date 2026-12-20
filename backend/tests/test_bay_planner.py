@@ -799,6 +799,38 @@ def test_a_quick_entry_of_a_different_known_car_is_a_new_car_not_a_return(
     assert intervals[1].ended_at is None and intervals[1].plate.startswith("К679ОО")
 
 
+def test_a_plateless_entry_marked_by_the_node_as_another_car_is_not_a_quick_return(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """2026-12-20, Бокс 2: Audi уехала, встал Hyundai без читаемого номера. Узел сам увидел смену
+    (бокс освобождался, вид другой): выезд Audi остаётся, въезд без номера - новый заезд, а не
+    «возврат уехавшей» (въезд без номера ближе 90 с к выезду иначе отменил бы выезд)."""
+    _event_with_confidence(
+        client, auth_headers, bay_id, "entry_confirmed", "К279КО777", 0.97, moment(13, 5)
+    )
+    _event_with_confidence(
+        client, auth_headers, bay_id, "exit_confirmed", "К279КО777", 0.97, moment(14, 20, 0)
+    )
+    body = {
+        "event_type": "entry_confirmed",
+        "plate": None,
+        "ocr_confidence": 0.0,
+        "occurred_at": moment(14, 20, 40).isoformat(),
+        "note": "номер не виден, в боксе другая машина (бокс освобождался, вид машины другой, "
+        "сходство 0.10)",
+        "needs_review": True,
+    }
+    assert (
+        client.post(f"/api/v1/bays/{bay_id}/events", json=body, headers=auth_headers).status_code
+        == 201
+    )
+    db_session.expire_all()
+    intervals = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert len(intervals) == 2
+    assert intervals[0].ended_at is not None  # выезд Audi остался в силе
+    assert intervals[1].ended_at is None and intervals[1].plate is None
+
+
 def test_a_confidently_read_different_plate_is_a_new_car_even_without_a_work_order(
     client, auth_headers, bay_id, workshop, statuses, db_session
 ) -> None:

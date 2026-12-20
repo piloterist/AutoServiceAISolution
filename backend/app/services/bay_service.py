@@ -657,6 +657,9 @@ def plateless_prior_interval(db: Session, event: BayEvent) -> BayOccupancy | Non
 # только явно разные (белая и тёмная). Сходство пишется в примечание каждого такого въезда - по
 # этим цифрам порог можно уточнять.
 APPEARANCE_DIFFERENT = 0.30
+# Узел сам увидел смену машины (бокс освобождался, вид другой, номер не читается): такой въезд
+# без номера - не возврат уехавшей и не продолжение заезда без номера (Camera/bay_tracker.py).
+OTHER_CAR_MARK = "бокс освобождался, вид машины другой"
 
 
 def appearance_similarity(first: list[float], second: list[float]) -> float:
@@ -866,7 +869,9 @@ def record_event(
             reason = None
             # Машина ездила в другой бокс и вернулась: это новый заезд здесь, а не ложный выезд.
             moved = open_now is None and (
-                _visited_other_bay(db, event) or _looks_like_another_car(db, event)
+                _visited_other_bay(db, event)
+                or _looks_like_another_car(db, event)
+                or OTHER_CAR_MARK in (event.note or "")
             )
             if open_now is None and not moved and same_car_interval(db, event) is not None:
                 reason = SAME_CAR_NOTE
