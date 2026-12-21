@@ -149,6 +149,14 @@ class TrackerConfig:
     gap_new_votes: int = 2
     gap_stale_sec: float = 20.0
     look_different: float = 0.30
+    # Номер прочитан слабее этого (первые 6 знаков, и в базе заказ-нарядов не найден) - не выдумываем
+    # цифры: заезд записывается «без номера» (2026-12-21, Бокс 2: 14% давали номера С951КС99,
+    # потом К151КК11, С111КН99... - каждый раз новые).
+    min_plate_confidence: float = 0.25
+    # Бокс пуст (детектор машин «нет» подряд) столько секунд, номера в кадре нет - выезд ставится сам
+    # (2026-12-21, Бокс 2: пустой бокс остался «занятым»). Подъёмник без номера детектор теряет
+    # редко, поэтому окно длинное; 0 - отключено.
+    forced_exit_empty_sec: float = 600.0
 
 
 @dataclass
@@ -293,6 +301,7 @@ class BayTracker:
         self.gap_present = 0  # после освобождения: подряд проверок «машина есть»
         self.gap_look: list[float] | None = None
         self.gap_last_t: float | None = None
+        self.gap_empty_since: float | None = None  # с какой проверки идёт серия «машины нет»
 
     def _reset_retry(self, next_t: float) -> None:
         """Окно повторного чтения номера закрыто; следующее - не раньше next_t."""
@@ -357,8 +366,40 @@ class BayTracker:
         result = plates.resolve_plate(self.reads, self._known_index())
         waited = t - self.still_since
         if result.reliable or waited >= self.cfg.park_still_sec + self.cfg.extra_read_sec:
-            return result
+            return self._weak_to_plateless(result)
         return None
+
+    def _weak_to_plateless(self, result: plates.PlateResult) -> plates.PlateResult:
+        """Слабое чтение (не из базы заказ-нарядов) - «без номера», а не выдуманные цифры."""
+        if (
+            result.plate is None
+            or result.matched
+            or result.confidence >= self.cfg.min_plate_confidence
+        ):
+            return result
+        return plates.PlateResult(
+            None,
+            0.0,
+            False,
+            summary=(
+                f"номер не прочитан уверенно ({result.confidence:.0%} < "
+                f"{self.cfg.min_plate_confidence:.0%}): без номера; {result.summary}"
+            ),
+            raw=result.raw,
+        )
+
+    def diag(self, t: float) -> str:
+        """Строка состояния для журнала узла: что трекер сейчас ждёт."""
+        absent = f"{t - self.plate_absent_since:.0f} с" if self.plate_absent_since is not None else "нет"
+        empty_since = (
+            f"{t - self.gap_empty_since:.0f} с" if self.gap_run and self.gap_empty_since is not None else "нет"
+        )
+        plate = self.parked.plate if self.parked is not None else None
+        return (
+            f"{self.state}, номер заезда {plate or 'без номера'}, номера в кадре нет {absent}, "
+            f"пустых проверок выезда {self.empty_checks}, бокс пуст подряд {empty_since} "
+            f"(серия {self.gap_run}), след {'идёт' if self.history else 'нет'}"
+        )
 
     def _entry(self, t: float, result: plates.PlateResult) -> Event:
         self.state = PARKED
@@ -431,11 +472,19 @@ class BayTracker:
             self._reset_gap()  # проверки надолго прерывались: серию «подряд» не склеиваем
         self.gap_last_t = t
         if not vehicle:
+            if self.gap_run == 0:
+                self.gap_empty_since = t
             self.gap_run += 1
             self.gap_present = 0
             self.box_empty_run = max(self.box_empty_run, self.gap_run)
             if self.gap_run >= self.cfg.gap_empty_checks:
                 self.gap_emptied = True
+            if (
+                self.cfg.forced_exit_empty_sec > 0
+                and self.gap_empty_since is not None
+                and t - self.gap_empty_since >= self.cfg.forced_exit_empty_sec
+            ):
+                return self._forced_exit(t, frame)
             return []
         self.gap_run = 0
         if not self.gap_emptied:
@@ -446,6 +495,29 @@ class BayTracker:
         if self.gap_present < self.cfg.gap_new_votes:
             return []
         return self._decide_gap(t, frame)
+
+    def _forced_exit(self, t: float, frame) -> list[Event]:
+        """Бокс пуст долго и устойчиво, а обычный выезд не сработал: закрываем заезд по времени
+        начала пустоты."""
+        since = self.gap_empty_since if self.gap_empty_since is not None else t
+        minutes = round((t - since) / 60)
+        self.notes.append(f"бокс пуст {minutes} мин подряд (проверка кадром): выезд поставлен принудительно")
+        event = Event(
+            "exit_confirmed",
+            since,
+            self.parked,
+            frame,
+            extra=f"бокс пуст {minutes} мин подряд (проверка кадром)",
+        )
+        self.state = EMPTY
+        self.parked, self.ref = None, None
+        self._reset_gap()
+        self._reset_swap()
+        self._reset_track()
+        self.leave_votes, self.leave_t, self.leave_frame = 0, None, None
+        self.after_exit_gap = False
+        self.plate_absent_since, self.next_presence_check = None, 0.0
+        return [event]
 
     def _decide_gap(self, t: float, frame) -> list[Event]:
         """Бокс освобождался, и в нём снова есть машина, а прежнего номера в кадре нет."""
@@ -920,6 +992,7 @@ class BayTracker:
             same_car = (
                 self.parked is None
                 or self.parked.plate is None  # въезд без номера: сравнить не с чем, та же машина
+                or result.plate is None  # номер не прочитан уверенно: не повод считать машину другой
                 or result.plate[:6] == self.parked.plate[:6]
                 or (not result.reliable and not self.after_exit_gap)
             )

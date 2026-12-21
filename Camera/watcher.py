@@ -45,6 +45,7 @@ GATE_FPS = 6  # ворота: проезд длится 1-3 секунды, ну
 GATE_MOTION_HOLD_SEC = 4.0  # после движения/номера держим полную частоту (датчик движения ворот)
 PRESENCE_RETRY_SEC = 600  # модель детектора не скачалась: повторная попытка
 VEHICLE_CHECK_SEC = 2.0  # как часто проверяем «машина в боксе», пока выезд ждёт подтверждения
+DIAG_SEC = 300.0  # раз в сколько секунд писать в журнал состояние трекера занятого бокса
 
 
 def log(message: str) -> None:
@@ -383,6 +384,8 @@ class CameraWatcher(threading.Thread):
         last_frame_post = 0.0
         last_processed = 0.0
         last_vehicle_check = 0.0
+        last_diag = 0.0  # когда в журнал последний раз писали, что ждёт трекер занятого бокса
+        last_det_at = None  # когда в кадре последний раз находили номер
         last_vehicle_seen: bool | None = None
         active_until = 0.0
         down_since: float | None = None  # когда камера пропала (для строк «КАМЕРА ПРОПАЛА / СНОВА В СЕТИ» в журнале)
@@ -545,6 +548,17 @@ class CameraWatcher(threading.Thread):
                         vehicle=vehicle,
                         **({} if self.gate else {"dark": vehicle_dark, "look": look, "exit_probe": exit_due}),
                     )
+                    if det is not None:
+                        last_det_at = now
+                    if (
+                        not self.gate
+                        and tracker.state != EMPTY
+                        and hasattr(tracker, "diag")
+                        and now - last_diag >= DIAG_SEC
+                    ):
+                        last_diag = now
+                        seen = f"{now - last_det_at:.0f} с назад" if last_det_at is not None else "не было"
+                        log(f"{cam['id']}: бокс занят, трекер ждёт: {tracker.diag(now)}; номер в кадре видели {seen}")
                     if before == EMPTY and tracker.state != EMPTY:
                         track += 1
                     if det is not None or tracker.state != EMPTY:

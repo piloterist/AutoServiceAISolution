@@ -683,6 +683,44 @@ class BayTrackerTest(unittest.TestCase):
         run.events += run.tracker.update(run.t, None, frame="p", vehicle=False, exit_probe=False)
         self.assertEqual(run.tracker.empty_checks, 0)  # старый счётчик выезда не тронут
 
+    # ---- слабое чтение номера и принудительный выезд (2026-12-21, Бокс 2) -------------------
+
+    def test_a_weak_read_is_entry_without_plate(self):
+        run = Run(tracker())
+        run.feed(40, width=330, text="T123YX199", sure=0.08)
+        entries = [e for e in run.events if e.kind == "entry_confirmed"]
+        self.assertEqual(len(entries), 1)
+        self.assertIsNone(entries[0].result.plate)
+        self.assertIn("без номера", entries[0].result.summary)
+
+    def test_a_confident_read_keeps_its_plate(self):
+        run = Run(tracker())
+        parked(run)
+        self.assertEqual(run.events[0].result.plate, "Е560КС977")
+
+    def test_long_empty_box_closes_the_stay_by_itself(self):
+        run = self._parked_with_look(self.BLUE)
+        for _ in range(400):  # 800 с пустоты, пробы раз в 2 с
+            self._probe(run, False)
+            if run.events:
+                break
+        self.assertEqual([e.kind for e in run.events], ["exit_confirmed"])
+        self.assertIn("пуст", run.events[0].extra)
+        self.assertEqual(run.tracker.state, EMPTY)
+
+    def test_a_car_seen_again_restarts_the_long_empty_wait(self):
+        run = self._parked_with_look(self.BLUE)
+        for _ in range(200):  # 400 с пусто
+            self._probe(run, False)
+        self._probe(run, True, self.BLUE)
+        for _ in range(200):  # ещё 400 с: от возврата машины до порога не дошло
+            self._probe(run, False)
+        self.assertEqual(run.events, [])
+
+    def test_diag_line_describes_the_waiting_tracker(self):
+        run = self._parked_with_look(self.BLUE)
+        self.assertIn("PARKED", run.tracker.diag(run.t))
+
 
 if __name__ == "__main__":
     unittest.main()
