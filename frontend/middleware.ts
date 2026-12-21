@@ -110,6 +110,8 @@ export async function middleware(request: NextRequest) {
     (pathname === "/api/bays" && request.method === "POST") ||
     (/^\/api\/bays\/[^/]+$/.test(pathname) &&
       (request.method === "PATCH" || request.method === "DELETE"));
+  // «Удалить заезд» в истории бокса - только Админ.
+  const isStayDeleteApi = /^\/api\/bays\/stays\/[^/]+$/.test(pathname) && request.method === "DELETE";
   // Справочник камер (Настройки -> Камеры): только Админ.
   const isCamerasAdminApi = pathname.startsWith("/api/cameras");
   const isAdminApi =
@@ -118,7 +120,8 @@ export async function middleware(request: NextRequest) {
     isTelephonyAdminApi ||
     isLeadsAdminApi ||
     isWorkOrdersAdminApi ||
-    isBaysAdminApi;
+    isBaysAdminApi ||
+    isStayDeleteApi;
   const isAdminArea = pathname.startsWith("/settings") || isAdminApi;
 
   if (isAdminArea && user.role !== ROLE_ADMIN) {

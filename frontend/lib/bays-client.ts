@@ -73,6 +73,10 @@ export const baysClient = {
     }),
   // «Отменить выезд»: последний выезд бокса ложный, машина на месте.
   cancelExit: (id: string) => proxyFetch<BayHistoryItem>(`/api/bays/stays/${id}/cancel-exit`, { method: "POST" }),
+  // «Удалить заезд» (только Админ): заезд ложный.
+  deleteStay: async (id: string) => {
+    await proxyFetch<{ ok: boolean }>(`/api/bays/stays/${id}`, { method: "DELETE" });
+  },
   // Ворота кузовного цеха: машины внутри (status=inside) или все заезды за период.
   gateStays: (params: { workshopId: string; status: "inside" | "all"; dateFrom?: string; dateTo?: string }) => {
     const query = new URLSearchParams({ workshop_id: params.workshopId, status: params.status });

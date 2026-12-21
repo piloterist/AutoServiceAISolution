@@ -1980,6 +1980,23 @@ def test_an_exit_cannot_be_cancelled_when_someone_entered_after_it(
     assert response.status_code == 422
 
 
+def test_a_false_stay_can_be_deleted_with_its_events_and_camera_job(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """2026-12-21, Бокс: камера приняла человека за машину; админ удаляет заезд."""
+    _event(client, auth_headers, bay_id, "entry_confirmed", "Е655ЕЕ65", moment(10, 0))
+    _event(client, auth_headers, bay_id, "exit_confirmed", "Е655ЕЕ65", moment(10, 1))
+    db_session.expire_all()
+    stay = db_session.scalars(select(BayOccupancy)).one()
+    url = f"/api/v1/bays/stays/{stay.id}"
+
+    assert client.delete(url, headers=auth_headers).status_code == 204
+    db_session.expire_all()
+    assert db_session.scalars(select(BayOccupancy)).first() is None
+    assert db_session.scalars(select(BayEvent)).first() is None
+    assert client.delete(url, headers=auth_headers).status_code == 404
+
+
 def test_plate_found_by_a_retry_gives_the_plateless_stay_its_plate_and_work_order(
     client, auth_headers, bay_id, workshop, statuses, db_session
 ) -> None:

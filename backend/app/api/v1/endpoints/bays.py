@@ -336,6 +336,21 @@ def cancel_stay_exit(
     return BayHistoryItem(**bay_service.history_item(db, interval, bay))
 
 
+@router.delete("/stays/{occupancy_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_stay(
+    occupancy_id: uuid.UUID,
+    x_actor_name: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> Response:
+    """«Удалить заезд» (только админ, проверяет фронтенд): заезд ложный."""
+    who = unquote(x_actor_name) if x_actor_name else "Неизвестно"
+    try:
+        bay_planner.delete_stay(db, occupancy_id, who=who)
+    except bay_planner.StayNotFound as exc:
+        raise _not_found(exc) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/snapshot-requests/pending", response_model=PendingSnapshotRequestsResponse)
 def read_pending_snapshot_requests(
     db: Session = Depends(get_db),

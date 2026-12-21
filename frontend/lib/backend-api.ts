@@ -2688,6 +2688,10 @@ export function cancelBayStayExit(
   return backendPost<BayHistoryItem>(`/api/v1/bays/stays/${id}/cancel-exit`, {}, actorHeaders(actor));
 }
 
+export function deleteBayStay(id: string, actor: { id: string; fullName: string }): Promise<void> {
+  return backendDelete(`/api/v1/bays/stays/${id}`, actorHeaders(actor));
+}
+
 export function correctBayStayPlate(
   id: string,
   payload: { plate?: string | null; no_plate?: boolean },

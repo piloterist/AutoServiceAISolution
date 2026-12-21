@@ -1,4 +1,6 @@
 import { BayHistoryView } from "@/components/bays/BayHistoryView";
+import { ROLE_ADMIN } from "@/lib/auth";
+import { getCurrentUserFresh } from "@/lib/session";
 
 // Never statically prerendered - the page depends on the logged-in user.
 export const dynamic = "force-dynamic";
@@ -17,9 +19,11 @@ export default async function BayHistoryPage({
   }>;
 }) {
   const { bay, name, job, date, event, from } = await searchParams;
+  const user = await getCurrentUserFresh();
   return (
     <div className="wide-page">
       <BayHistoryView
+        isAdmin={user?.role === ROLE_ADMIN}
         bayId={bay ?? null}
         bayName={name ?? null}
         jobId={job ?? null}

@@ -124,6 +124,34 @@ function CancelExit({ item, onDone }: { item: BayHistoryItem; onDone: () => void
   );
 }
 
+/** «Удалить заезд» (только Админ): заезд ложный (камера увидела человека вместо машины). */
+function DeleteStay({ item, onDone }: { item: BayHistoryItem; onDone: (id: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const remove = async () => {
+    if (!window.confirm("Удалить заезд вместе с фото въезда и выезда? Это нельзя отменить.")) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await baysClient.deleteStay(item.id);
+      onDone(item.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось удалить заезд");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div style={{ marginTop: 6 }}>
+      <button type="button" className="admin-btn" disabled={busy} onClick={() => void remove()}>
+        Удалить заезд
+      </button>
+      {error && <div className="bay-error">{error}</div>}
+    </div>
+  );
+}
+
 function Photo({
   label,
   event,
@@ -183,7 +211,10 @@ export function BayHistoryView({
   initialDate,
   focusEventId = null,
   fromErrors = false,
+  isAdmin = false,
 }: {
+  /** Админу доступна кнопка «Удалить заезд». */
+  isAdmin?: boolean;
   bayId: string | null;
   bayName: string | null;
   /** Заезды одной записи планировщика (кнопка «Фото» в записи): без выбора дат. */
@@ -342,6 +373,9 @@ export function BayHistoryView({
               item={item}
               onSaved={(updated) => setItems((prev) => prev && prev.map((x) => (x.id === updated.id ? updated : x)))}
             />
+            {isAdmin && (
+              <DeleteStay item={item} onDone={(id) => setItems((prev) => prev && prev.filter((x) => x.id !== id))} />
+            )}
           </div>
           <Photo label="Въезд" event={item.entry} emptyText="Нет данных" onOpen={setLightbox} />
           <Photo

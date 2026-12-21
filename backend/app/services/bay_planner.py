@@ -1470,6 +1470,50 @@ def cancel_exit(db: Session, occupancy_id: uuid.UUID, *, who: str) -> tuple[BayO
     return interval, bay
 
 
+def delete_stay(db: Session, occupancy_id: uuid.UUID, *, who: str) -> None:
+    """«Удалить заезд» (админ): заезд ложный (камера увидела человека, а не машину). Удаляются
+    заезд, события въезда и выезда, открытые ошибки по нему. Запись планировщика, которую завела
+    камера и на которую больше никто не ссылается, отменяется; запись мастера не трогаем.
+    Снимки на Яндекс.Диске не удаляются."""
+    interval = db.get(BayOccupancy, occupancy_id)
+    if interval is None:
+        raise StayNotFound(str(occupancy_id))
+    job_id = interval.workshop_job_id
+    event_ids = [interval.entry_event_id]
+    if interval.exit_event_id is not None:
+        event_ids.append(interval.exit_event_id)
+    for issue in db.scalars(
+        select(BayIssue).where(
+            (BayIssue.occupancy_id == interval.id) | (BayIssue.entry_event_id.in_(event_ids))
+        )
+    ).all():
+        db.delete(issue)
+    db.delete(interval)
+    db.flush()
+    for event_id in event_ids:
+        event = db.get(BayEvent, event_id)
+        if event is not None:
+            db.delete(event)
+    db.flush()
+    if job_id is not None:
+        job = db.get(WorkshopJob, job_id)
+        still_used = db.scalars(
+            select(BayOccupancy.id).where(BayOccupancy.workshop_job_id == job_id).limit(1)
+        ).first()
+        cancelled = _status(db, STATUS_CANCELLED)
+        if (
+            job is not None
+            and still_used is None
+            and cancelled is not None
+            and job.status_id != cancelled.id
+            and planner_service.audit_creator_name(db, ENTITY_WORKSHOP_JOB, job.id) == ACTOR_NAME
+        ):
+            before = _snapshot(job)
+            job.status_id = cancelled.id
+            _log(db, job, before, actor=who)
+    db.commit()
+
+
 # ---- повторное распознавание номера у стоящей машины -----------------------------------
 
 
