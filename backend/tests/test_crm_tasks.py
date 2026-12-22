@@ -1391,12 +1391,13 @@ def test_an_older_request_is_offered_and_linked_by_hand(client, db_session, auth
     request = _document(
         db_session, doc_type="repair_request", created=_now() - timedelta(hours=26), number="ЭП-7"
     )
-    _document(  # чужая заявка и заявка старше окна не предлагаются
+    _document(  # чужая заявка не предлагается
         db_session,
         doc_type="repair_request",
         created=_now() - timedelta(hours=26),
         phone="+7 999 111-22-33",
     )
+    # более ранняя заявка того же клиента: предлагается ближайшая ко времени звонка, а не она
     _document(db_session, doc_type="repair_request", created=_now() - timedelta(days=200))
     url = f"/api/v1/crm-tasks/{task.id}"
 
@@ -1415,6 +1416,24 @@ def test_an_older_request_is_offered_and_linked_by_hand(client, db_session, auth
     detail = client.get(url, headers=auth_headers).json()
     assert detail["request_candidate"] is None and detail["request_id"] == str(request.id)
     assert client.post(f"{url}/link-request", headers=auth_headers).status_code == 422
+
+
+def test_a_very_old_request_is_offered_when_it_is_the_only_one(
+    client, db_session, auth_headers
+) -> None:
+    """2026-12-22: ЭП00000364 создана за 101 день до звонка - порога давности больше нет."""
+    workshop = _workshop(db_session)
+    task = _task(db_session, _call(db_session, at=_now() - timedelta(hours=3)), workshop.id)
+    old = _document(
+        db_session, doc_type="repair_request", created=_now() - timedelta(days=101), number="ЭП-OLD"
+    )
+    _body_car(db_session, workshop, created_at=_now() - timedelta(hours=1))
+    assert _status(db_session, task) == "inspection"
+    url = f"/api/v1/crm-tasks/{task.id}"
+
+    candidate = client.get(url, headers=auth_headers).json()["request_candidate"]
+
+    assert (candidate["id"], candidate["number"]) == (str(old.id), "ЭП-OLD")
 
 
 def test_client_and_car_follow_the_planner_record(db_session) -> None:

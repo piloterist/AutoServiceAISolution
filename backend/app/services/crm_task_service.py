@@ -1056,16 +1056,13 @@ def comment_counts(db: Session, task_ids: list[uuid.UUID]) -> dict[uuid.UUID, in
     return {task_id: count for task_id, count in rows}
 
 
-REQUEST_CANDIDATE_DAYS = (
-    90  # заявка старше звонка не больше чем на столько дней предлагается связать
-)
-
-
 def request_candidate(db: Session, task: CrmTask) -> WorkOrder | None:
     """Заявка на ремонт, которую автоматика не взяла, потому что создана РАНЬШЕ звонка (клиент
     оставил её сам или приёмщик завёл до того, как звонок взяли на контроль; 2026-12-17: ЭП00000558
-    и ЭП00000559). Только для «Записан на осмотр», как и автоматика; последняя по времени. Человек
-    решает, связывать ли (link_request)."""
+    и ЭП00000559). Только для «Записан на осмотр», как и автоматика; берётся ближайшая ко времени
+    звонка (последняя из созданных до него), БЕЗ ограничения по давности (2026-12-22: клиент
+    оставил заявку ЭП00000364 в сентябре, позвонил в декабре - порог в 90 дней её не пускал).
+    Человек решает, связывать ли (link_request)."""
     if task.status != TASK_STATUS_INSPECTION or task.request_number or not task.phone:
         return None
     call_at = _aware(task.call_at)
@@ -1078,7 +1075,6 @@ def request_candidate(db: Session, task: CrmTask) -> WorkOrder | None:
             WorkOrder.phone.is_not(None),
             digits.like(f"%{task.phone[-10:]}"),
             created <= call_at,
-            created > call_at - timedelta(days=REQUEST_CANDIDATE_DAYS),
         )
         .order_by(created.desc()),
         execution_options={"include_repair_requests": True},
