@@ -149,6 +149,26 @@ def test_find_pending_calls_only_matches_answered_real_talk_zeon_calls(db_sessio
     assert [c.id for c in pending] == [real.id]
 
 
+def test_find_pending_calls_puts_a_previously_failed_call_after_clean_ones(
+    db_session: Session,
+) -> None:
+    """2026-12-22: звонок, на котором SpeechKit завис, не должен каждый цикл идти первым и
+    блокировать все новые звонки."""
+    stuck = _call(db_session, talk_sec=30)
+    stuck.transcript_error = "SpeechKit failed: timed out after 60 min"
+    stuck.occurred_at = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)  # самый старый
+    newer = _call(db_session, talk_sec=30)
+    newest = _call(db_session, talk_sec=30)
+    newest.occurred_at = datetime(2026, 10, 1, 11, 0, tzinfo=UTC)
+    db_session.commit()
+
+    pending = svc.find_pending_calls(db_session, limit=10, now=NOW)
+
+    assert [c.id for c in pending] == [newer.id, newest.id, stuck.id]
+    # лимит батча не даёт зависшему занять место новых
+    assert [c.id for c in svc.find_pending_calls(db_session, limit=1, now=NOW)] == [newer.id]
+
+
 def test_find_pending_calls_includes_classified_call_still_missing_quality_score(
     db_session: Session,
 ) -> None:

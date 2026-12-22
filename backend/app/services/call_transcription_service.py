@@ -132,7 +132,8 @@ def find_pending_calls(
 ) -> list[CallRecord]:
     """Answered calls with real talk time, from today or yesterday only
     (Moscow calendar - see MAX_CALL_AGE_DAYS), that still need
-    transcribing, classifying, and/or quality-assessing - oldest first, so a
+    transcribing, classifying, and/or quality-assessing - oldest first (calls that already
+    failed once - timeout, download error - go after the clean ones), so a
     backlog clears in call order instead of newer calls starving older ones
     forever. Mirrors telephony_stats_service.MIN_REAL_TALK_SEC's own "a real
     conversation" rule (talk_sec > 0) - a missed/zero-talk call has nothing
@@ -174,7 +175,11 @@ def find_pending_calls(
                     ),
                 ),
             )
-            .order_by(CallRecord.occurred_at)
+            # Сначала звонки без прошлой ошибки, потом с ней (внутри групп - по времени): звонок,
+            # на котором SpeechKit завис (timed out after 60 min), иначе каждый цикл брался бы
+            # первым и ждал таймаут, а все новые звонки стояли бы в очереди (2026-12-22: 108793
+            # заблокировал 53 звонка).
+            .order_by(CallRecord.transcript_error.is_not(None), CallRecord.occurred_at)
             .limit(limit)
         )
     )
