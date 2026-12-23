@@ -455,7 +455,7 @@ def fact_order_filters(
     """The orders behind a cell of the Бонусный фонд table (what a click on the value opens) -
     the same sets as get_bonus_fund_year: «страховые» are the internal orders, «основные»,
     «Без оплат», «Просрочено», «Ожидание» are built from both kinds."""
-    if kind not in ("insurance", "main", "all", "unpaid", "overdue", "not_due"):
+    if kind not in ("insurance", "main", "all", "paid", "unpaid", "overdue", "not_due"):
         raise ValueError(f"Unknown kind: {kind}")
     now = now or datetime.now(UTC)
     today = now.astimezone(MSK).date()
@@ -502,6 +502,14 @@ def fact_order_filters(
         return main_filters
     if kind == "all":
         return [or_(WorkOrder.id.in_(internal_all), and_(*main_filters))]
+    if kind == "paid":
+        # Оплачено: paid internal orders + main orders with any payment (the row's sum).
+        return [
+            or_(
+                WorkOrder.id.in_([o.id for o in internal if o.paid]),
+                and_(*main_filters, func.coalesce(effective_paid(), 0) > 0),
+            )
+        ]
     main_unpaid_filters = [*main_filters, func.coalesce(effective_paid(), 0) < WorkOrder.amount]
     if kind == "unpaid":
         return [

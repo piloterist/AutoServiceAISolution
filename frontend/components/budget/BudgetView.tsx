@@ -106,6 +106,7 @@ const METRIC_HINTS: Record<MetricKey, string> = {
 // Строки, значения которых ведут на лист «Заказ наряды» с готовым фильтром (клик по ячейке).
 const DRILL_KIND: Partial<Record<MetricKey, BudgetRevenueKind>> = {
   fact_revenue: "all",
+  revenue_paid: "paid",
   revenue_unpaid: "unpaid",
   revenue_overdue: "overdue",
   revenue_not_due: "not_due",

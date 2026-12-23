@@ -321,7 +321,7 @@ def fact_order_filters(
     у суммы в get_budget_year (_closed_revenue_filters). workshop_id не задан - «Вся компания»:
     отделы всех цехов вместе, как и сумма в таблице (заказ-наряды без привязки к цеху в неё не
     входят)."""
-    if kind not in ("insurance", "main", "all", "unpaid", "overdue", "not_due"):
+    if kind not in ("insurance", "main", "all", "paid", "unpaid", "overdue", "not_due"):
         raise ValueError(f"Unknown kind: {kind}")
     now = now or datetime.now(UTC)
     app_settings = get_app_settings(db)
@@ -344,7 +344,7 @@ def fact_order_filters(
         only_types = insurance_types
     elif kind == "main":
         only_types = [MAIN_REPAIR_TYPE]
-    else:  # all / unpaid / overdue / not_due: both revenue rows together
+    else:  # all / paid / unpaid / overdue / not_due: both revenue rows together
         only_types = [*insurance_types, MAIN_REPAIR_TYPE]
     period_start, period_end = period_bounds(now, year=year, month=month)
     if year_to is not None and month_to is not None:
@@ -389,7 +389,11 @@ def fact_order_filters(
                 WorkOrder.id.in_(shared_ids),
             )
         )
-    if kind == "unpaid":
+    if kind == "paid":
+        # Оплачено: the orders of the revenue with any payment - the ones whose paid amounts
+        # the row sums up.
+        filters.append(func.coalesce(effective_paid(), 0) > 0)
+    elif kind == "unpaid":
         # Без оплат: the orders of the revenue not paid in full - exactly the ones whose
         # remaining debts the row sums up.
         filters.append(func.coalesce(effective_paid(), 0) < WorkOrder.amount)

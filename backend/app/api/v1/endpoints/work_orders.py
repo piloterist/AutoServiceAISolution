@@ -127,7 +127,7 @@ def get_work_orders(
         default=False,
         description="Restrict to the work orders that make up the dashboard's Выручка figure",
     ),
-    budget_revenue: Literal["insurance", "main", "all", "unpaid", "overdue", "not_due"]
+    budget_revenue: Literal["insurance", "main", "all", "paid", "unpaid", "overdue", "not_due"]
     | None = Query(
         default=None,
         description="Только заказ-наряды ячейки Бюджета «Выручка факт страховые/основные» "

@@ -194,6 +194,7 @@ def test_revenue_unpaid_is_revenue_minus_paid_and_lists_underpaid_orders(
         return set(db_session.scalars(select(WorkOrder.id).where(*filters)))
 
     assert ids("unpaid") == {partly.id, unpaid.id}
+    assert ids("paid") == {partly.id, full.id}  # клик по «Оплачено»
     assert ids("all") == {partly.id, unpaid.id, full.id}
 
 

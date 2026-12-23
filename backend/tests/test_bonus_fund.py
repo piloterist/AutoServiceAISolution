@@ -293,6 +293,7 @@ def test_bonus_fund_counts_internal_orders_as_insurance_revenue(db_session: Sess
 
     assert listed("insurance") == {paid_internal.external_number, debt_internal.external_number}
     assert listed("unpaid") == {debt_internal.external_number}
+    assert listed("paid") == {paid_internal.external_number}  # клик по «Оплачено»
     assert listed("all") == listed("insurance")
     assert listed("main") == set()
     # Бюджеты считают по-старому: страховые - это внешние ЗН (80000), у Бонусного фонда - внутренние

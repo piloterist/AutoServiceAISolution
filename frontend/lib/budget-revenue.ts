@@ -5,6 +5,7 @@ export type BudgetRevenueKind =
   | "insurance"
   | "main"
   | "all"
+  | "paid"
   | "unpaid"
   | "overdue"
   | "not_due";
@@ -13,6 +14,7 @@ export const BUDGET_REVENUE_TITLES: Record<BudgetRevenueKind, string> = {
   insurance: "Выручка факт страховые",
   main: "Выручка факт основные",
   all: "Выручка общая",
+  paid: "Оплачено",
   unpaid: "Без оплат",
   overdue: "Просрочено",
   not_due: "Ожидание",
