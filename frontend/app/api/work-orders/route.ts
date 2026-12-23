@@ -18,7 +18,8 @@ function budgetRevenue(params: URLSearchParams) {
   const yearTo = Number(params.get("budget_year_to")) || undefined;
   const monthTo = Number(params.get("budget_month_to")) || undefined;
   const workshopIds = params.get("workshop_ids")?.split(",").filter(Boolean);
-  return { kind, year, month, yearTo, monthTo, workshopIds } as const;
+  const fund = params.get("budget_fund") === "bonus" ? ("bonus" as const) : undefined;
+  return { kind, year, month, yearTo, monthTo, fund, workshopIds } as const;
 }
 
 export async function GET(request: NextRequest) {

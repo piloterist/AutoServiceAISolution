@@ -32,6 +32,7 @@ type SearchParams = {
   // ячейки, workshop_id - цех (без него - вся компания).
   budget_revenue?: string;
   budget_year?: string;
+  budget_fund?: string;
   budget_month?: string;
   budget_year_to?: string;
   budget_month_to?: string;
@@ -96,6 +97,7 @@ export default async function WorkOrdersPage({
                 month: Number(params.budget_month),
                 yearTo: Number(params.budget_year_to) || undefined,
                 monthTo: Number(params.budget_month_to) || undefined,
+                fund: params.budget_fund === "bonus" ? "bonus" : undefined,
                 workshopIds: params.workshop_ids?.split(",").filter(Boolean),
               }
             : undefined

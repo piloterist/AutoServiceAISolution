@@ -204,12 +204,15 @@ export function BudgetView({
   initialData,
   apiPath = "/api/budget",
   hiddenWorkshopsKey = HIDDEN_WORKSHOPS_KEY,
+  fund,
 }: {
   initialData: BudgetYear;
   /** Где читать/писать план: «Бонусный фонд» - та же страница со своим планом (/api/bonus-fund). */
   apiPath?: string;
   /** Ключ localStorage для скрытых цехов - у каждой страницы свой. */
   hiddenWorkshopsKey?: string;
+  /** «bonus» - клик по цифре открывает ЗН бонусного фонда (внутренние вместо внешних). */
+  fund?: "bonus";
 }) {
   const currentYear = new Date().getFullYear();
   const currentMonth = new Date().getMonth() + 1;
@@ -437,6 +440,7 @@ export function BudgetView({
       closed_from: `${year}-${mm}-01`,
       closed_to: `${last.year}-${String(last.month).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`,
     });
+    if (fund) params.set("budget_fund", fund);
     if (end) {
       params.set("budget_year_to", String(end.year));
       params.set("budget_month_to", String(end.month));

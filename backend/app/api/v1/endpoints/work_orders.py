@@ -48,6 +48,7 @@ from app.schemas.work_order import (
     WorkOrderPartLineItem,
 )
 from app.services import (
+    bonus_fund_service,
     budget_service,
     manual_payments,
     planner_service,
@@ -132,6 +133,11 @@ def get_work_orders(
         description="Только заказ-наряды ячейки Бюджета «Выручка факт страховые/основные» "
         "за budget_year/budget_month (цех - workshop_id, без него - вся компания)",
     ),
+    budget_fund: Literal["bonus"] | None = Query(
+        default=None,
+        description="С budget_revenue: лист «Бонусный фонд» (внутренние ЗН вместо внешних), "
+        "а не «Бюджеты»",
+    ),
     budget_year: int | None = Query(default=None),
     budget_month: int | None = Query(default=None, ge=1, le=12),
     budget_year_to: int | None = Query(default=None, description="Конец периода (столбец ИТОГО)"),
@@ -194,7 +200,12 @@ def get_work_orders(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="budget_revenue requires budget_year and budget_month",
             )
-        budget_filters = budget_service.fact_order_filters(
+        fact_filters = (
+            bonus_fund_service.fact_order_filters
+            if budget_fund == "bonus"
+            else budget_service.fact_order_filters
+        )
+        budget_filters = fact_filters(
             db,
             year=budget_year,
             month=budget_month,

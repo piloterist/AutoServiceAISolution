@@ -13,6 +13,7 @@ export function BonusFundView({ initialData }: { initialData: BudgetYear }) {
       initialData={initialData}
       apiPath="/api/bonus-fund"
       hiddenWorkshopsKey="bonus-fund-hidden-workshops"
+      fund="bonus"
     />
   );
 }

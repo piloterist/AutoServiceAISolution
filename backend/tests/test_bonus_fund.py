@@ -118,3 +118,183 @@ def test_bonus_fund_api_round_trips_the_plan(client, db_session, auth_headers, w
     bad = {**body, "field": "expenses"}
     assert client.put("/api/v1/bonus-fund", json=bad, headers=auth_headers).status_code == 422
     assert client.get("/api/v1/bonus-fund", params={"year": 2026}).status_code in (401, 403)
+
+
+# ---- Бонусный фонд: привязка внутренних ЗН к внешним и расчёт (2026-12-23) -----------------
+
+import uuid  # noqa: E402
+from datetime import timedelta  # noqa: E402
+
+from app.models.work_order import WorkOrder  # noqa: E402
+from app.models.work_order_payment_event import WorkOrderPaymentEvent  # noqa: E402
+from app.services.bonus_fund_service import LinkRow, internal_paid, link_internal_orders  # noqa: E402
+
+D0 = datetime(2026, 3, 1, 10, 0, tzinfo=UTC)
+
+
+def _row(number: str, created_days: int, closed_days: int | None = None, *, paid: bool = False):
+    created = D0 + timedelta(days=created_days)
+    closed = None if closed_days is None else D0 + timedelta(days=closed_days)
+    amount = Decimal("1000")
+    return LinkRow(uuid.uuid4(), number, created, closed, amount, amount if paid else Decimal(0))
+
+
+def _linked(links: dict, internal: LinkRow) -> list[str]:
+    return [e.number for e in links[internal.id]]
+
+
+def test_mazda_internal_orders_follow_the_closing_of_the_closed_external_orders() -> None:
+    """MAZDA CX-5: ПМ125 закрыт 05.08 -> к нему СЛ158 (март) и СЛ313 (28.07), к ПМ199 - СЛ398."""
+    pm125 = _row("ПМ00000125", 0, 157, paid=True)
+    pm199 = _row("ПМ00000199", 254, 268, paid=True)
+    sl158, sl313, sl398 = _row("СЛ158", 1), _row("СЛ313", 149), _row("СЛ398", 237)
+    links = link_internal_orders([sl398, sl158, sl313], [pm199, pm125])
+    assert _linked(links, sl158) == ["ПМ00000125"]
+    assert _linked(links, sl313) == ["ПМ00000125"]
+    assert _linked(links, sl398) == ["ПМ00000199"]
+
+
+def test_open_external_orders_are_paired_with_internal_ones_in_order() -> None:
+    """FORD EXPLORER: два внутренних, два незакрытых внешних - каждый внутренний к своему."""
+    first, second = _row("ПМ195", 2, paid=True), _row("ПМ196", 2, paid=False)
+    internal_a, internal_b = _row("ЭПЭП3208", 2), _row("ЭПЭП3264", 29)
+    links = link_internal_orders([internal_b, internal_a], [second, first])
+    assert _linked(links, internal_a) == ["ПМ195"]
+    assert _linked(links, internal_b) == ["ПМ196"]
+    assert internal_paid(links[internal_a.id]) is True
+    assert internal_paid(links[internal_b.id]) is False
+
+
+def test_one_internal_order_waits_for_all_open_external_orders() -> None:
+    """INFINITI QX60: один внутренний и два внешних - внутренний оплачен, когда оплачены ОБА."""
+    paid, unpaid = _row("КХ898", 8, paid=True), _row("ПМ198", 8, paid=False)
+    internal = _row("ЭПЭП3223", 8)
+    links = link_internal_orders([internal], [unpaid, paid])
+    assert sorted(_linked(links, internal)) == ["КХ898", "ПМ198"]
+    assert internal_paid(links[internal.id]) is False
+    object.__setattr__(unpaid, "paid", unpaid.amount)
+    assert internal_paid(links[internal.id]) is True
+
+
+def test_internal_order_without_an_external_one_has_nothing_to_wait_for() -> None:
+    internal = _row("СЛ289", 5)
+    links = link_internal_orders([internal], [])
+    assert links[internal.id] == [] and internal_paid(links[internal.id]) is None
+
+
+def test_internal_order_created_after_the_last_external_one_closed_takes_the_last_one() -> None:
+    """ПС00008937: позже внешних нет - привязываем к последнему из бывших."""
+    late = _row("ПС8937", 100)
+    first, last = _row("ПМ41", 0, 20, paid=True), _row("ПМ42", 5, 50, paid=True)
+    links = link_internal_orders([late], [first, last])
+    assert _linked(links, late) == ["ПМ42"]
+
+
+def test_a_refused_external_order_is_waited_for_only_when_it_is_the_only_one() -> None:
+    """ЭПЭП002624: единственный внешний в «Отказе» - внутренний в выручке, оплаты не будет."""
+    internal = _row("ЭПЭП2624", 10)
+    refused = LinkRow(uuid.uuid4(), "ПМ112", D0, None, Decimal("0"), Decimal("0"), refused=True)
+    links = link_internal_orders([internal], [refused])
+    assert _linked(links, internal) == ["ПМ112"]
+    assert internal_paid(links[internal.id]) is False  # у отказного сумма 0, но он НЕ «оплачен»
+    real = _row("ПМ300", 5, paid=True)
+    assert _linked(link_internal_orders([internal], [refused, real]), internal) == ["ПМ300"]
+
+
+def _bonus_workshop(db_session: Session) -> Workshop:
+    dept = Department(name="Кузовной")
+    db_session.add(dept)
+    db_session.commit()
+    ws = Workshop(
+        department_id=dept.id,
+        workshop_type="Кузовной",
+        posts_count=2,
+        start_time="08:00:00",
+        end_time="20:00:00",
+        working_days=[0, 1, 2, 3, 4],
+    )
+    db_session.add(ws)
+    db_session.flush()
+    db_session.add(WorkshopSourceDepartment(workshop_id=ws.id, source_department="Кузов"))
+    db_session.commit()
+    return ws
+
+
+def _order(**kw) -> WorkOrder:
+    defaults = dict(
+        external_number=f"WO-{uuid.uuid4().hex[:8]}",
+        source_system="alpha-auto",
+        document_date=datetime(2026, 9, 1, 10, tzinfo=UTC),
+        created_date=datetime(2026, 9, 1, 10, tzinfo=UTC),
+        department="Кузов",
+        amount=Decimal("1000"),
+        car_key="VIN1",
+        status="Закрыт",
+    )
+    defaults.update(kw)
+    return WorkOrder(**defaults)
+
+
+def test_bonus_fund_counts_internal_orders_as_insurance_revenue(db_session: Session) -> None:
+    """Страховые = внутренние закрытые за месяц; внешние нигде не учитываются; оплата и долг - по
+    связанному внешнему; «Оплаты» - в месяц закрытия внутреннего."""
+    from app.services.settings_service import get_app_settings
+
+    _bonus_workshop(db_session)
+    get_app_settings(db_session).insurance_repair_type = "Страховой"
+    closed = datetime(2026, 9, 15, 12, tzinfo=UTC)
+    external_paid = _order(
+        repair_type="Страховой",
+        amount=Decimal("50000"),
+        paid_amount=Decimal("50000"),
+        car_key="VIN-PAID",
+        closed_date=closed,
+    )
+    external_unpaid = _order(
+        repair_type="Страховой", amount=Decimal("30000"), car_key="VIN-DEBT", closed_date=closed
+    )
+    paid_internal = _order(
+        repair_type="Текущий", is_internal=True, amount=Decimal("4000"),
+        car_key="VIN-PAID", closed_date=closed + timedelta(days=1),
+    )  # fmt: skip
+    debt_internal = _order(
+        repair_type="Текущий", is_internal=True, amount=Decimal("2500"),
+        car_key="VIN-DEBT", closed_date=closed + timedelta(days=1),
+    )  # fmt: skip
+    db_session.add_all([external_paid, external_unpaid, paid_internal, debt_internal])
+    db_session.flush()
+    db_session.add(
+        WorkOrderPaymentEvent(
+            work_order_id=external_paid.id,
+            amount=Decimal("50000"),
+            paid_at=datetime(2026, 9, 20, tzinfo=UTC),
+            source_document_id="pay-ext",
+        )
+    )
+    db_session.commit()
+    now = datetime(2026, 9, 28, 12, tzinfo=UTC)
+
+    september = bonus_fund_service.get_bonus_fund_year(db_session, 2026, now=now)[0].months[8]
+
+    assert september.fact_revenue_insurance == Decimal("6500")  # 4000 + 2500, а не 80000
+    assert september.fact_revenue == Decimal("6500")
+    assert september.revenue_paid == Decimal("4000")  # внешний оплачен -> внутренний оплачен
+    assert september.revenue_unpaid == Decimal("2500")  # внешний не оплачен -> «Без оплат»
+    assert september.payments == Decimal("4000")  # деньги внешнего (50000) в «Оплаты» не идут
+    assert september.money == Decimal("4000")
+    # клик по цифре: те же заказ-наряды, из которых сложилась сумма
+    from sqlalchemy import select
+
+    def listed(kind: str) -> set[str]:
+        filters = bonus_fund_service.fact_order_filters(
+            db_session, year=2026, month=9, kind=kind, now=now
+        )
+        return set(db_session.scalars(select(WorkOrder.external_number).where(*filters)))
+
+    assert listed("insurance") == {paid_internal.external_number, debt_internal.external_number}
+    assert listed("unpaid") == {debt_internal.external_number}
+    assert listed("all") == listed("insurance")
+    assert listed("main") == set()
+    # Бюджеты считают по-старому: страховые - это внешние ЗН (80000), у Бонусного фонда - внутренние
+    budget = budget_service.get_budget_year(db_session, 2026, now=now)[0].months[8]
+    assert budget.fact_revenue_insurance == Decimal("80000")

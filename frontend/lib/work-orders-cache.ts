@@ -86,6 +86,8 @@ export type BudgetRevenueFilter = {
   month: number;
   yearTo?: number;
   monthTo?: number;
+  // Лист «Бонусный фонд» (внутренние ЗН вместо внешних); без него - «Бюджеты».
+  fund?: "bonus";
   // «Вся компания» при скрытых подразделениях: только эти цеха (без него - все цеха).
   workshopIds?: string[];
 };
@@ -123,6 +125,7 @@ async function fetchAllWorkOrders(
       query.set("budget_revenue", params.budgetRevenue.kind);
       query.set("budget_year", String(params.budgetRevenue.year));
       query.set("budget_month", String(params.budgetRevenue.month));
+      if (params.budgetRevenue.fund) query.set("budget_fund", params.budgetRevenue.fund);
       if (params.budgetRevenue.yearTo && params.budgetRevenue.monthTo) {
         query.set("budget_year_to", String(params.budgetRevenue.yearTo));
         query.set("budget_month_to", String(params.budgetRevenue.monthTo));

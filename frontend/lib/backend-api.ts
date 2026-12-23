@@ -538,6 +538,7 @@ export function getWorkOrders(
       month: number;
       yearTo?: number;
       monthTo?: number;
+      fund?: "bonus";
       workshopIds?: string[];
     };
     workshopId?: string;
@@ -562,6 +563,7 @@ export function getWorkOrders(
       only_receivables: params?.onlyReceivables ? "true" : "",
       only_revenue: params?.onlyRevenue ? "true" : "",
       budget_revenue: params?.budgetRevenue?.kind ?? "",
+      budget_fund: params?.budgetRevenue?.fund ?? "",
       budget_year: params?.budgetRevenue ? String(params.budgetRevenue.year) : "",
       budget_month: params?.budgetRevenue ? String(params.budgetRevenue.month) : "",
       budget_year_to: params?.budgetRevenue?.yearTo ? String(params.budgetRevenue.yearTo) : "",
