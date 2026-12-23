@@ -24,6 +24,7 @@ export async function PUT(request: NextRequest) {
       year: number;
       month: number;
       amount: string;
+      bonus_only?: boolean;
     };
     await setExpense(body);
     return new NextResponse(null, { status: 204 });

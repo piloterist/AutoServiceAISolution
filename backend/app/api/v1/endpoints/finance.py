@@ -103,6 +103,7 @@ def write_expense(payload: ExpenseUpdate, db: Session = Depends(get_db)) -> None
             year=payload.year,
             month=payload.month,
             amount=payload.amount,
+            bonus_only=payload.bonus_only,
         )
     except FinanceError as exc:
         raise _http_error(exc) from exc

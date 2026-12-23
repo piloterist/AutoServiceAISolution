@@ -110,7 +110,7 @@ export function ExpensesView() {
     target.scrollLeft = source.scrollLeft;
   };
 
-  const commit = (workshopId: string, itemId: string, month: number, value: string) => {
+  const commit = (workshopId: string, itemId: string, month: number, value: string, bonusOnly = false) => {
     fetch("/api/expenses", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -120,6 +120,7 @@ export function ExpensesView() {
         year,
         month,
         amount: String(Number(value) || 0),
+        bonus_only: bonusOnly,
       }),
     })
       .then(async (res) => {
@@ -136,6 +137,17 @@ export function ExpensesView() {
   };
 
   const items = data?.items ?? [];
+  const bonusItemIds = new Set(data?.bonus_item_ids ?? []);
+  // Статья + (если по ней есть суммы из строк «X») отдельная строка «только бонусный фонд».
+  const tableRows = items.flatMap((item) =>
+    bonusItemIds.has(item.id)
+      ? [
+          { item, bonusOnly: false },
+          { item, bonusOnly: true },
+        ]
+      : [{ item, bonusOnly: false }],
+  );
+  const hasBonusRows = bonusItemIds.size > 0;
 
   // A month's block starts with a thicker left border; the current month is tinted.
   const cellClass = (month: number, workshopIndex: number) =>
@@ -251,21 +263,30 @@ export function ExpensesView() {
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => (
-                <tr key={item.id}>
+              {tableRows.map(({ item, bonusOnly }) => (
+                <tr key={`${item.id}-${bonusOnly ? "bonus" : "main"}`} className={bonusOnly ? "expenses-row-bonus" : undefined}>
                   <td className="expenses-td-item">
                     {item.name}
+                    {bonusOnly && (
+                      <span
+                        className="expenses-bonus-badge"
+                        title="Строка помечена X в файле: учитывается только в Бонусном фонде, в Бюджет не идёт"
+                      >
+                        {" "}
+                        · только Бонусный фонд
+                      </span>
+                    )}
                     {!item.is_active && <span className="expenses-inactive"> (неактивна)</span>}
                   </td>
                   {MONTH_LABELS.flatMap((label, monthIdx) =>
                     data.workshops.map((ws, wsIdx) => {
-                      const row = ws.rows.find((r) => r.cost_item_id === item.id);
+                      const row = ws.rows.find((r) => r.cost_item_id === item.id && r.bonus_only === bonusOnly);
                       return (
                         <td key={`${label}-${ws.workshop_id}`} className={cellClass(monthIdx + 1, wsIdx)}>
                           <EditableCell
                             value={row?.months[monthIdx] ?? "0"}
                             disabled={!item.is_active}
-                            onCommit={(next) => commit(ws.workshop_id, item.id, monthIdx + 1, next)}
+                            onCommit={(next) => commit(ws.workshop_id, item.id, monthIdx + 1, next, bonusOnly)}
                           />
                         </td>
                       );
@@ -274,7 +295,7 @@ export function ExpensesView() {
                 </tr>
               ))}
               <tr className="expenses-total-row">
-                <td className="expenses-td-item">Итого</td>
+                <td className="expenses-td-item">{hasBonusRows ? "Итого (Бюджет)" : "Итого"}</td>
                 {MONTH_LABELS.flatMap((label, monthIdx) =>
                   data.workshops.map((ws, wsIdx) => (
                     <td key={`${label}-${ws.workshop_id}`} className={cellClass(monthIdx + 1, wsIdx)}>
@@ -283,6 +304,18 @@ export function ExpensesView() {
                   )),
                 )}
               </tr>
+              {hasBonusRows && (
+                <tr className="expenses-total-row expenses-row-bonus">
+                  <td className="expenses-td-item">Итого (Бонусный фонд, вместе с «X»)</td>
+                  {MONTH_LABELS.flatMap((label, monthIdx) =>
+                    data.workshops.map((ws, wsIdx) => (
+                      <td key={`${label}-${ws.workshop_id}`} className={cellClass(monthIdx + 1, wsIdx)}>
+                        {formatRub(String(Number(ws.totals[monthIdx]) + Number(ws.bonus_totals[monthIdx] ?? 0)))}
+                      </td>
+                    )),
+                  )}
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

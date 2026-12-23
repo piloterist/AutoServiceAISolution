@@ -9,7 +9,12 @@
   in each workshop's "Расход" column. The revenue rows have only "Доход" (the
   system computes revenue itself), so they bring nothing; rows marked "V" in
   column C are a breakdown of the row above (already inside its figure, and
-  excluded from the sheet's own totals); the table ends at the "Итого" row.
+  excluded from the sheet's own totals); rows marked "X" ARE loaded, but flagged
+  bonus_only: they count in the Бонусный фонд and never in the Бюджет
+  (product ask, 2026-12-23); the table ends at the "Итого" row.
+
+Only ONE sheet is read: the workbook's current (active) sheet; every other sheet is
+ignored (product ask, 2026-12-23).
 
 The month is chosen by the user, not read from the file. NOTHING is created:
 a name that is not in the cost-item directory is not loaded and is listed in
@@ -68,6 +73,7 @@ class ParsedRow:
     name: str
     row: int
     values: dict[int, Decimal]  # "Расход" column -> amount
+    bonus_only: bool = False  # the row is marked "X" in column C
 
 
 @dataclass
@@ -100,11 +106,12 @@ def parse_workbook(content: bytes, year: int, month: int) -> ParsedSheet:
     except Exception as exc:  # not a workbook at all / corrupt
         raise FinanceInvalid("Не удалось прочитать файл: нужен Excel (.xlsm или .xlsx)") from exc
 
-    sheets = [ws for ws in workbook.worksheets if ws.sheet_state == "visible"] or list(
-        workbook.worksheets
-    )
+    # Only the current (active) sheet is imported; the others are ignored.
+    sheet = workbook.active
+    if sheet is None or sheet.sheet_state != "visible":
+        sheet = next((ws for ws in workbook.worksheets if ws.sheet_state == "visible"), None)
+        sheet = sheet or workbook.worksheets[0]
     wanted = f"{MONTH_NAMES[month - 1]} {year}"
-    sheet = next((ws for ws in sheets if _norm(ws.title) == wanted), sheets[0])
 
     warnings: list[str] = []
     if _norm(sheet.title) != wanted:
@@ -144,6 +151,7 @@ def parse_workbook(content: bytes, year: int, month: int) -> ParsedSheet:
             break
         if not name or marker == "V":
             continue
+        bonus_only = marker == "X"
         values: dict[int, Decimal] = {}
         for group in groups:
             raw = sheet.cell(row=row_number, column=group.column).value
@@ -155,7 +163,14 @@ def parse_workbook(content: bytes, year: int, month: int) -> ParsedSheet:
                 continue
             values[group.column] = amount
         if values:
-            rows.append(ParsedRow(name=re.sub(r"\s+", " ", name), row=row_number, values=values))
+            rows.append(
+                ParsedRow(
+                    name=re.sub(r"\s+", " ", name),
+                    row=row_number,
+                    values=values,
+                    bonus_only=bonus_only,
+                )
+            )
     return ParsedSheet(title=sheet.title, groups=groups, rows=rows, warnings=warnings)
 
 
@@ -198,7 +213,7 @@ def run_import(db: Session, content: bytes, *, year: int, month: int, apply: boo
     items = {_norm(i.name): i for i in finance_service.list_cost_items(db)}
     missing_names: list[str] = []
     inactive: list[str] = []
-    plan: list[tuple[uuid.UUID, Workshop, Decimal]] = []
+    plan: list[tuple[uuid.UUID, Workshop, Decimal, bool]] = []
     for row in parsed.rows:
         key = _norm(row.name)
         item = items.get(key)
@@ -212,9 +227,10 @@ def run_import(db: Session, content: bytes, *, year: int, month: int, apply: boo
         for column, amount in row.values.items():
             workshop = column_workshop.get(column)
             if workshop is not None:
-                plan.append((item.id, workshop, amount))
+                plan.append((item.id, workshop, amount, row.bonus_only))
 
-    total = sum((amount for _, _, amount in plan), Decimal("0"))
+    total = sum((amount for _, _, amount, _ in plan), Decimal("0"))
+    bonus_total = sum((amount for _, _, amount, bonus in plan if bonus), Decimal("0"))
     report = {
         "applied": False,
         "year": year,
@@ -224,6 +240,8 @@ def run_import(db: Session, content: bytes, *, year: int, month: int, apply: boo
         "rows": len(parsed.rows),
         "cells": len(plan),
         "total": total,
+        "bonus_cells": sum(1 for *_, bonus in plan if bonus),
+        "bonus_total": bonus_total,
         "missing_items": missing_names,
         "skipped_inactive": inactive,
         "warnings": parsed.warnings
@@ -239,7 +257,7 @@ def run_import(db: Session, content: bytes, *, year: int, month: int, apply: boo
         raise FinanceInvalid("В файле нет значений, которые можно загрузить")
 
     try:
-        for item_id, workshop, amount in plan:
+        for item_id, workshop, amount, bonus_only in plan:
             finance_service.set_cell(
                 db,
                 cost_item_id=item_id,
@@ -247,6 +265,7 @@ def run_import(db: Session, content: bytes, *, year: int, month: int, apply: boo
                 year=year,
                 month=month,
                 amount=amount,
+                bonus_only=bonus_only,
             )
         db.commit()
     except Exception:

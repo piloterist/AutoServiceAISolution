@@ -6,7 +6,16 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, UniqueConstraint, func
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    UniqueConstraint,
+    false,
+    func,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,7 +26,12 @@ class CostExpense(Base):
     __tablename__ = "cost_expenses"
     __table_args__ = (
         UniqueConstraint(
-            "cost_item_id", "workshop_id", "year", "month", name="uq_cost_expense_cell"
+            "cost_item_id",
+            "workshop_id",
+            "year",
+            "month",
+            "bonus_only",
+            name="uq_cost_expense_cell",
         ),
     )
 
@@ -37,6 +51,10 @@ class CostExpense(Base):
     year: Mapped[int] = mapped_column(Integer, nullable=False)
     month: Mapped[int] = mapped_column(Integer, nullable=False)  # 1-12
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    # Loaded from a P&L row marked "X": counts only in the Бонусный фонд, never in the Бюджет.
+    bonus_only: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False

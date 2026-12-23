@@ -2467,14 +2467,21 @@ export function deleteCashEntry(id: string, actor: CashActor): Promise<void> {
 export type CostItem = { id: string; name: string; is_active: boolean };
 export type CostItemWrite = { name: string; is_active: boolean };
 
-export type ExpenseItemRow = { cost_item_id: string; months: string[] }; // 12, index 0 = January
+// bonus_only - строка из импорта «X»: считается только в Бонусном фонде, в Бюджет не идёт.
+export type ExpenseItemRow = { cost_item_id: string; bonus_only: boolean; months: string[] }; // 12, index 0 = January
 export type ExpenseWorkshop = {
   workshop_id: string;
   workshop_label: string;
   rows: ExpenseItemRow[];
-  totals: string[]; // per month, across every item
+  totals: string[]; // per month, across every item (без строк «только бонусный фонд»)
+  bonus_totals: string[]; // per month, только строки «только бонусный фонд»
 };
-export type ExpensesYear = { year: number; items: CostItem[]; workshops: ExpenseWorkshop[] };
+export type ExpensesYear = {
+  year: number;
+  items: CostItem[];
+  bonus_item_ids: string[];
+  workshops: ExpenseWorkshop[];
+};
 
 export function getCostItems(): Promise<CostItem[]> {
   return backendGet<CostItem[]>("/api/v1/finance/cost-items");
@@ -2506,6 +2513,7 @@ export function setExpense(payload: {
   year: number;
   month: number;
   amount: string;
+  bonus_only?: boolean;
 }): Promise<void> {
   return backendPut<void>("/api/v1/finance/expenses", payload);
 }
@@ -2519,6 +2527,8 @@ export type ExpensesImportReport = {
   rows: number;
   cells: number;
   total: string;
+  bonus_cells: number; // из них строки «X» (только Бонусный фонд)
+  bonus_total: string;
   // Names in the file that are not in the cost-item directory: NOT loaded.
   missing_items: string[];
   skipped_inactive: string[];

@@ -33,6 +33,7 @@ class CostItemOrder(BaseModel):
 
 class ExpenseItemRowOut(BaseModel):
     cost_item_id: UUID
+    bonus_only: bool = False  # a row loaded from lines marked "X": only in the Бонусный фонд
     months: list[Decimal]  # always 12, index 0 = January
 
 
@@ -40,12 +41,14 @@ class ExpenseWorkshopOut(BaseModel):
     workshop_id: UUID
     workshop_label: str
     rows: list[ExpenseItemRowOut]
-    totals: list[Decimal]  # per month, across every item (active or not)
+    totals: list[Decimal]  # per month, across every item (active or not), without bonus_only
+    bonus_totals: list[Decimal] = Field(default_factory=list)  # per month, bonus_only rows only
 
 
 class ExpensesYearResponse(BaseModel):
     year: int
     items: list[CostItemOut]
+    bonus_item_ids: list[UUID] = Field(default_factory=list)
     workshops: list[ExpenseWorkshopOut]
 
 
@@ -55,3 +58,4 @@ class ExpenseUpdate(BaseModel):
     year: int = Field(ge=2000, le=2100)
     month: int = Field(ge=1, le=12)
     amount: Decimal = Field(ge=0)
+    bonus_only: bool = False
