@@ -200,7 +200,17 @@ export function EditableCell({
  * Период (product ask, 2026-11-25): the months shown are chosen "с месяц год по месяц год"
  * (may span several years - each year is fetched once and kept), and an ИТОГО group closes
  * the table: the same workshops and "Вся компания", every row summed over the chosen period. */
-export function BudgetView({ initialData }: { initialData: BudgetYear }) {
+export function BudgetView({
+  initialData,
+  apiPath = "/api/budget",
+  hiddenWorkshopsKey = HIDDEN_WORKSHOPS_KEY,
+}: {
+  initialData: BudgetYear;
+  /** Где читать/писать план: «Бонусный фонд» - та же страница со своим планом (/api/bonus-fund). */
+  apiPath?: string;
+  /** Ключ localStorage для скрытых цехов - у каждой страницы свой. */
+  hiddenWorkshopsKey?: string;
+}) {
   const currentYear = new Date().getFullYear();
   const currentMonth = new Date().getMonth() + 1;
 
@@ -216,12 +226,12 @@ export function BudgetView({ initialData }: { initialData: BudgetYear }) {
   const wsMenuRef = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem(HIDDEN_WORKSHOPS_KEY);
+      const saved = window.localStorage.getItem(hiddenWorkshopsKey);
       if (saved) setHiddenWorkshops(JSON.parse(saved) as string[]);
     } catch {
       /* нет сохранённого выбора */
     }
-  }, []);
+  }, [hiddenWorkshopsKey]);
   useEffect(() => {
     if (!wsMenuOpen) return;
     const close = (e: MouseEvent) => {
@@ -254,7 +264,7 @@ export function BudgetView({ initialData }: { initialData: BudgetYear }) {
     setError(null);
     Promise.all(
       missingYears.map((y) =>
-        fetch(`/api/budget?year=${y}`).then((res) => {
+        fetch(`${apiPath}?year=${y}`).then((res) => {
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           return res.json() as Promise<BudgetYear>;
         }),
@@ -303,7 +313,7 @@ export function BudgetView({ initialData }: { initialData: BudgetYear }) {
     if (allWorkshops.every((w) => next.includes(w.workshop_id))) return; // хотя бы один остаётся
     setHiddenWorkshops(next);
     try {
-      window.localStorage.setItem(HIDDEN_WORKSHOPS_KEY, JSON.stringify(next));
+      window.localStorage.setItem(hiddenWorkshopsKey, JSON.stringify(next));
     } catch {
       /* storage недоступен - выбор живёт до перезагрузки */
     }
@@ -333,7 +343,7 @@ export function BudgetView({ initialData }: { initialData: BudgetYear }) {
       };
     });
 
-    fetch("/api/budget", {
+    fetch(apiPath, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ workshop_id: workshopId, year, month, field, value: Number(value) }),

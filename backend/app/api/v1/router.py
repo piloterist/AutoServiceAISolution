@@ -6,6 +6,7 @@ from app.api.v1.endpoints import (
     admin,
     auth,
     bays,
+    bonus_fund,
     budget,
     cameras,
     cash,
@@ -35,6 +36,7 @@ api_router.include_router(telephony.router)
 api_router.include_router(cockpit.router)
 api_router.include_router(leads.router)
 api_router.include_router(budget.router)
+api_router.include_router(bonus_fund.router)
 api_router.include_router(receivables.router)
 api_router.include_router(cash.router)
 api_router.include_router(finance.router)

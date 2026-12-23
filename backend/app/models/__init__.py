@@ -15,6 +15,7 @@ from app.models.bay import (
 )
 from app.models.body_car import BodyCar
 from app.models.body_car_stage import BodyCarStage
+from app.models.bonus_fund_entry import BonusFundEntry
 from app.models.budget_entry import BudgetEntry
 from app.models.call_record import CallRecord
 from app.models.camera import Camera
@@ -79,6 +80,7 @@ __all__ = [
     "WorkshopPhoneMapping",
     "LeadsSettings",
     "WebsiteLead",
+    "BonusFundEntry",
     "BudgetEntry",
     "Bay",
     "BayEvent",

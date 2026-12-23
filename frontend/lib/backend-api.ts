@@ -2153,6 +2153,11 @@ export function getBudgetYear(year: number): Promise<BudgetYear> {
   return backendGet<BudgetYear>("/api/v1/budget", { year: String(year) });
 }
 
+/** Бонусный фонд - копия Бюджетов со своим планом (backend /api/v1/bonus-fund). */
+export function getBonusFundYear(year: number): Promise<BudgetYear> {
+  return backendGet<BudgetYear>("/api/v1/bonus-fund", { year: String(year) });
+}
+
 // ---- Дебиторская задолженность (ДЗ aging report) ---------------------------
 
 export type ReceivablesAgingBucket = "lt_10" | "d10_30" | "d30_60" | "d60_90" | "gte_90";
@@ -2209,7 +2214,25 @@ export async function updateBudgetValue(params: {
   field: BudgetField;
   value: number;
 }): Promise<void> {
-  const res = await fetch(new URL("/api/v1/budget", API_URL), {
+  return putPlanValue("/api/v1/budget", params);
+}
+
+/** Тот же upsert для «Бонусного фонда» (своя таблица плана). */
+export async function updateBonusFundValue(params: {
+  workshopId: string;
+  year: number;
+  month: number;
+  field: BudgetField;
+  value: number;
+}): Promise<void> {
+  return putPlanValue("/api/v1/bonus-fund", params);
+}
+
+async function putPlanValue(
+  path: string,
+  params: { workshopId: string; year: number; month: number; field: BudgetField; value: number },
+): Promise<void> {
+  const res = await fetch(new URL(path, API_URL), {
     method: "PUT",
     headers: { Authorization: `Bearer ${backendToken()}`, "Content-Type": "application/json" },
     body: JSON.stringify({

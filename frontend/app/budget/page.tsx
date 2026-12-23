@@ -1,5 +1,5 @@
 import { FinanceView } from "@/components/budget/FinanceView";
-import { getBudgetYear, getReceivablesAging } from "@/lib/backend-api";
+import { getBonusFundYear, getBudgetYear, getReceivablesAging } from "@/lib/backend-api";
 
 // Same reasoning as app/leads/page.tsx - never statically prerendered,
 // this always needs a fresh backend read.
@@ -13,11 +13,16 @@ export default async function FinancePage({
   const { tab } = await searchParams;
   const year = new Date().getFullYear();
   let budget;
+  let bonusFund;
   let receivables;
   let error: string | null = null;
 
   try {
-    [budget, receivables] = await Promise.all([getBudgetYear(year), getReceivablesAging()]);
+    [budget, bonusFund, receivables] = await Promise.all([
+      getBudgetYear(year),
+      getBonusFundYear(year),
+      getReceivablesAging(),
+    ]);
   } catch (err) {
     error = err instanceof Error ? err.message : "Unknown error";
   }
@@ -32,11 +37,14 @@ export default async function FinancePage({
         </div>
       )}
 
-      {budget && receivables && (
+      {budget && bonusFund && receivables && (
         <FinanceView
           initialBudget={budget}
+          initialBonusFund={bonusFund}
           initialReceivables={receivables}
-          initialTab={tab === "receivables" ? "receivables" : "budgets"}
+          initialTab={
+            tab === "receivables" ? "receivables" : tab === "bonus" ? "bonus" : "budgets"
+          }
         />
       )}
     </div>

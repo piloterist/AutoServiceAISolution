@@ -132,7 +132,7 @@ def classify_unpaid_orders(
 
 
 def get_budget_year(
-    db: Session, year: int, *, now: datetime | None = None
+    db: Session, year: int, *, now: datetime | None = None, entry_model: type = BudgetEntry
 ) -> list[BudgetWorkshopRow]:
     now = now or datetime.now(UTC)
     settings = get_settings()
@@ -154,7 +154,7 @@ def get_budget_year(
 
     entries = {
         (entry.workshop_id, entry.month): entry
-        for entry in db.scalars(select(BudgetEntry).where(BudgetEntry.year == year))
+        for entry in db.scalars(select(entry_model).where(entry_model.year == year))
     }
 
     # «Аллоцировать внешние»: per month, the insurance orders split between workshops and the
@@ -271,7 +271,14 @@ def get_budget_year(
 
 
 def set_budget_value(
-    db: Session, *, workshop_id: uuid.UUID, year: int, month: int, field: str, value: Decimal
+    db: Session,
+    *,
+    workshop_id: uuid.UUID,
+    year: int,
+    month: int,
+    field: str,
+    value: Decimal,
+    entry_model: type = BudgetEntry,
 ) -> BudgetEntry:
     if field not in BUDGET_FIELDS:
         raise ValueError(
@@ -281,14 +288,14 @@ def set_budget_value(
             else f"Unknown budget field: {field}"
         )
     entry = db.scalar(
-        select(BudgetEntry).where(
-            BudgetEntry.workshop_id == workshop_id,
-            BudgetEntry.year == year,
-            BudgetEntry.month == month,
+        select(entry_model).where(
+            entry_model.workshop_id == workshop_id,
+            entry_model.year == year,
+            entry_model.month == month,
         )
     )
     if entry is None:
-        entry = BudgetEntry(workshop_id=workshop_id, year=year, month=month)
+        entry = entry_model(workshop_id=workshop_id, year=year, month=month)
         db.add(entry)
     setattr(entry, field, value)
     db.commit()
