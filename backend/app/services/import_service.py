@@ -15,6 +15,7 @@ from decimal import Decimal
 import structlog
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.import_batch import ImportBatch
@@ -69,6 +70,71 @@ def _source_system(source: str, doc_type: str) -> str:
     and sequences (ПС..., СЛ...), so under one key a request would overwrite the work
     order that happens to share its number."""
     return source if doc_type == "work_order" else f"{source}-{doc_type}"
+
+
+# Tables that point at a work order and must survive when a stale duplicate row is merged
+# into the live one (the stale row's own lines/history are re-imported on the live row).
+_REPOINT_TABLES = (
+    "body_cars",
+    "workshop_jobs",
+    "schedule_audit_log",
+    "cash_entries",
+    "bay_events",
+    "gate_stays",
+    "repair_request_attempts",
+)
+
+
+def _absorb_renumbered_order(db: Session, source: str, record: ImportWorkOrderRecord) -> None:
+    """1C renumbers a document (ПМ00000198 -> КХ00000898) but keeps its GUID (source_key).
+    The upsert key is the number, so the renamed document would arrive as a NEW row next to
+    the old one - the old number stayed in the system as a phantom (double revenue, a false
+    debt). Before the upsert: a row with the same source_key but another number is renamed to
+    the new number (it keeps its id, so planner links stay); if a row with the new number
+    already exists, the stale ones are merged into it (links re-pointed) and deleted."""
+    if not record.source_key:
+        return
+    source_system = _source_system(source, record.doc_type)
+    stale = (
+        db.execute(
+            select(WorkOrder.id)
+            .where(
+                WorkOrder.source_system == source_system,
+                WorkOrder.source_key == record.source_key,
+                WorkOrder.external_number != record.number,
+            )
+            .order_by(WorkOrder.source_updated_at.desc().nulls_last(), WorkOrder.created_at.desc())
+        )
+        .scalars()
+        .all()
+    )
+    if not stale:
+        return
+    target_id = db.execute(
+        select(WorkOrder.id).where(
+            WorkOrder.source_system == source_system,
+            WorkOrder.external_number == record.number,
+        )
+    ).scalar_one_or_none()
+    if target_id is None:
+        target_id, stale = stale[0], stale[1:]
+        db.execute(
+            update(WorkOrder).where(WorkOrder.id == target_id).values(external_number=record.number)
+        )
+    for old_id in stale:
+        for table in _REPOINT_TABLES:
+            try:
+                with db.begin_nested():
+                    db.execute(
+                        text(f"UPDATE {table} SET work_order_id = :new WHERE work_order_id = :old"),
+                        {"new": target_id, "old": old_id},
+                    )
+            except IntegrityError:  # the live row already has its own such link: drop the stale
+                pass
+        db.execute(delete(WorkOrder).where(WorkOrder.id == old_id))
+    logger.info(
+        "import.renumbered_order_absorbed", number=record.number, source_key=record.source_key
+    )
 
 
 def _upsert_work_order(
@@ -580,6 +646,7 @@ def process_work_order_import(db: Session, payload: ImportWorkOrdersRequest) -> 
         chunk_updated = 0
         try:
             for record in chunk:
+                _absorb_renumbered_order(db, payload.source, record)
                 work_order_id, was_inserted = _upsert_work_order(
                     db, payload.source, payload.exported_at, record
                 )

@@ -1753,3 +1753,75 @@ def test_import_accepts_a_phone_longer_than_thirty_characters(
 
     assert client.post(IMPORT_URL, json=payload, headers=auth_headers).status_code == 200
     assert db_session.execute(select(WorkOrder.phone)).scalar_one() == phone
+
+
+def _guid_payload(batch: str, number: str, amount: int, key: str = "g-1") -> dict:
+    return {
+        "source": "alpha-auto",
+        "branch": "kahovka",
+        "entity": "work_orders",
+        "exported_at": "2026-09-16T10:00:00",
+        "batch_id": batch,
+        "records": [
+            {
+                "number": number,
+                "source_key": key,
+                "date": "2026-09-16T09:00:00",
+                "customer": "Test Customer",
+                "car": "VW TIGUAN",
+                "amount": amount,
+            }
+        ],
+    }
+
+
+def test_renumbered_order_overwrites_the_old_number_instead_of_a_phantom(
+    client, db_session, auth_headers
+) -> None:
+    """1C renamed ПМ00000198 to КХ00000898 keeping its GUID: one row, the new number."""
+    first = client.post(IMPORT_URL, json=_guid_payload("b1", "PM198", 122000), headers=auth_headers)
+    old_id = db_session.execute(
+        select(WorkOrder.id).where(WorkOrder.external_number == "PM198")
+    ).scalar_one()
+    assert first.json()["inserted"] == 1
+
+    second = client.post(
+        IMPORT_URL, json=_guid_payload("b2", "KH898", 270520), headers=auth_headers
+    )
+    assert second.json()["inserted"] == 0 and second.json()["updated"] == 1
+
+    db_session.expire_all()
+    rows = db_session.execute(select(WorkOrder)).scalars().all()
+    assert [(r.external_number, r.id, r.amount) for r in rows] == [
+        ("KH898", old_id, Decimal("270520"))
+    ]
+
+
+def test_renumbered_order_merges_a_stale_phantom_into_the_existing_new_row(
+    client, db_session, auth_headers
+) -> None:
+    client.post(IMPORT_URL, json=_guid_payload("b1", "PM198", 122000), headers=auth_headers)
+    # the new number was already imported as a separate row (before this fix existed)
+    other = _guid_payload("b2", "KH898", 270520, key="g-other")
+    client.post(IMPORT_URL, json=other, headers=auth_headers)
+    db_session.execute(
+        WorkOrder.__table__.update()
+        .where(WorkOrder.external_number == "KH898")
+        .values(source_key="g-1")
+    )
+    db_session.commit()
+
+    client.post(IMPORT_URL, json=_guid_payload("b3", "KH898", 270520), headers=auth_headers)
+
+    db_session.expire_all()
+    numbers = [r.external_number for r in db_session.execute(select(WorkOrder)).scalars()]
+    assert numbers == ["KH898"]
+
+
+def test_different_orders_with_different_guids_are_not_merged(
+    client, db_session, auth_headers
+) -> None:
+    client.post(IMPORT_URL, json=_guid_payload("b1", "A1", 100, key="k1"), headers=auth_headers)
+    client.post(IMPORT_URL, json=_guid_payload("b2", "A2", 200, key="k2"), headers=auth_headers)
+    db_session.expire_all()
+    assert len(db_session.execute(select(WorkOrder)).scalars().all()) == 2
