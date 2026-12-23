@@ -428,7 +428,7 @@ def test_import_reads_only_the_current_sheet(db_session: Session) -> None:
         finance_import_service.run_import(db_session, content, year=2026, month=9, apply=False)
 
 
-def test_rows_marked_x_are_loaded_apart_and_count_only_in_the_bonus_fund(
+def test_rows_marked_x_are_loaded_apart_and_count_only_in_the_budget(
     db_session: Session,
 ) -> None:
     body, _, _ = _import_world(db_session)
@@ -441,8 +441,8 @@ def test_rows_marked_x_are_loaded_apart_and_count_only_in_the_bonus_fund(
 
     content = _modified(_pnl_workbook(), mark_x)
     report = finance_import_service.run_import(db_session, content, year=2026, month=9, apply=True)
-    assert report["bonus_cells"] == 1
-    assert report["bonus_total"] == Decimal("777")
+    assert report["budget_cells"] == 1
+    assert report["budget_total"] == Decimal("777")
 
     advert_id = next(
         i.id for i in finance_service.list_cost_items(db_session) if i.name == "Реклама"
@@ -450,22 +450,22 @@ def test_rows_marked_x_are_loaded_apart_and_count_only_in_the_bonus_fund(
     rows = (
         db_session.query(CostExpense)
         .filter(CostExpense.cost_item_id == advert_id)
-        .order_by(CostExpense.bonus_only)
+        .order_by(CostExpense.budget_only)
         .all()
     )
-    assert [(r.bonus_only, r.amount) for r in rows if r.workshop_id == body.id] == [
+    assert [(r.budget_only, r.amount) for r in rows if r.workshop_id == body.id] == [
         (False, Decimal("100")),  # the ordinary "Реклама" row stays as it was
         (True, Decimal("777")),
     ]
-    # the Бюджет total leaves the X amount out, the Бонусный фонд one counts it
+    # the Бюджет total counts the X amount, the Бонусный фонд one leaves it out
     budget_total = finance_service.monthly_expense_totals(db_session, 2026)
-    bonus_total = finance_service.monthly_expense_totals(db_session, 2026, include_bonus_only=True)
-    assert bonus_total[(body.id, 9)] - budget_total[(body.id, 9)] == Decimal("777")
-    # Расходы list: a separate row marked bonus_only for that item
+    bonus_total = finance_service.monthly_expense_totals(db_session, 2026, exclude_budget_only=True)
+    assert budget_total[(body.id, 9)] - bonus_total[(body.id, 9)] == Decimal("777")
+    # Расходы list: a separate row marked budget_only for that item
     year = finance_service.get_expenses_year(db_session, 2026)
     advert = next(i for i in year["items"] if i.name == "Реклама")
     ws = next(w for w in year["workshops"] if w["workshop_id"] == body.id)
-    flags = [r["bonus_only"] for r in ws["rows"] if r["cost_item_id"] == advert.id]
+    flags = [r["budget_only"] for r in ws["rows"] if r["cost_item_id"] == advert.id]
     assert flags == [False, True]
-    assert ws["bonus_totals"][8] == Decimal("777")
-    assert ws["totals"][8] == budget_total[(body.id, 9)]
+    assert ws["budget_totals"][8] == Decimal("777")
+    assert ws["totals"][8] == bonus_total[(body.id, 9)]  # без X

@@ -96,10 +96,10 @@ export function ExpensesImportDialog({
             Загружено: <strong>{loaded.cells}</strong> значений на сумму <strong>{money(loaded.total)}</strong> —{" "}
             {MONTH_NAMES[loaded.month - 1]} {loaded.year}.
           </p>
-          {loaded.bonus_cells > 0 && (
+          {loaded.budget_cells > 0 && (
             <p>
-              Из них строки «X» — только для Бонусного фонда: <strong>{loaded.bonus_cells}</strong> значений на сумму{" "}
-              <strong>{money(loaded.bonus_total)}</strong> (в Бюджет не попадают).
+              Из них строки «X» — только для Бюджета: <strong>{loaded.budget_cells}</strong> значений на сумму{" "}
+              <strong>{money(loaded.budget_total)}</strong> (в Бонусный фонд не попадают).
             </p>
           )}
           {loaded.missing_items.length > 0 && (
@@ -175,10 +175,10 @@ export function ExpensesImportDialog({
             <strong>{report.rows}</strong> статьям на сумму <strong>{money(report.total)}</strong> —{" "}
             {MONTH_NAMES[report.month - 1]} {report.year}.
           </p>
-          {report.bonus_cells > 0 && (
+          {report.budget_cells > 0 && (
             <p>
-              Из них строки «X» — только для Бонусного фонда: <strong>{report.bonus_cells}</strong> значений на сумму{" "}
-              <strong>{money(report.bonus_total)}</strong> (в Бюджет не попадут).
+              Из них строки «X» — только для Бюджета: <strong>{report.budget_cells}</strong> значений на сумму{" "}
+              <strong>{money(report.budget_total)}</strong> (в Бонусный фонд не попадут).
             </p>
           )}
           <ul>

@@ -307,7 +307,7 @@ def get_bonus_fund_year(
         .join(Department, Department.id == Workshop.department_id)
         .order_by(Department.name, Workshop.workshop_type)
     ).all()
-    expense_totals = finance_service.monthly_expense_totals(db, year, include_bonus_only=True)
+    expense_totals = finance_service.monthly_expense_totals(db, year, exclude_budget_only=True)
     entries = {
         (entry.workshop_id, entry.month): entry
         for entry in db.scalars(select(BonusFundEntry).where(BonusFundEntry.year == year))

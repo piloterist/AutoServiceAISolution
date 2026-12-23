@@ -10,7 +10,7 @@
   system computes revenue itself), so they bring nothing; rows marked "V" in
   column C are a breakdown of the row above (already inside its figure, and
   excluded from the sheet's own totals); rows marked "X" ARE loaded, but flagged
-  bonus_only: they count in the Бонусный фонд and never in the Бюджет
+  budget_only: they count in the Бюджет and never in the Бонусный фонд
   (product ask, 2026-12-23); the table ends at the "Итого" row.
 
 Only ONE sheet is read: the workbook's current (active) sheet; every other sheet is
@@ -73,7 +73,7 @@ class ParsedRow:
     name: str
     row: int
     values: dict[int, Decimal]  # "Расход" column -> amount
-    bonus_only: bool = False  # the row is marked "X" in column C
+    budget_only: bool = False  # the row is marked "X" in column C
 
 
 @dataclass
@@ -151,7 +151,7 @@ def parse_workbook(content: bytes, year: int, month: int) -> ParsedSheet:
             break
         if not name or marker == "V":
             continue
-        bonus_only = marker == "X"
+        budget_only = marker == "X"
         values: dict[int, Decimal] = {}
         for group in groups:
             raw = sheet.cell(row=row_number, column=group.column).value
@@ -168,7 +168,7 @@ def parse_workbook(content: bytes, year: int, month: int) -> ParsedSheet:
                     name=re.sub(r"\s+", " ", name),
                     row=row_number,
                     values=values,
-                    bonus_only=bonus_only,
+                    budget_only=budget_only,
                 )
             )
     return ParsedSheet(title=sheet.title, groups=groups, rows=rows, warnings=warnings)
@@ -227,10 +227,10 @@ def run_import(db: Session, content: bytes, *, year: int, month: int, apply: boo
         for column, amount in row.values.items():
             workshop = column_workshop.get(column)
             if workshop is not None:
-                plan.append((item.id, workshop, amount, row.bonus_only))
+                plan.append((item.id, workshop, amount, row.budget_only))
 
     total = sum((amount for _, _, amount, _ in plan), Decimal("0"))
-    bonus_total = sum((amount for _, _, amount, bonus in plan if bonus), Decimal("0"))
+    budget_total = sum((amount for _, _, amount, budget in plan if budget), Decimal("0"))
     report = {
         "applied": False,
         "year": year,
@@ -240,8 +240,8 @@ def run_import(db: Session, content: bytes, *, year: int, month: int, apply: boo
         "rows": len(parsed.rows),
         "cells": len(plan),
         "total": total,
-        "bonus_cells": sum(1 for *_, bonus in plan if bonus),
-        "bonus_total": bonus_total,
+        "budget_cells": sum(1 for *_, budget in plan if budget),
+        "budget_total": budget_total,
         "missing_items": missing_names,
         "skipped_inactive": inactive,
         "warnings": parsed.warnings
@@ -257,7 +257,7 @@ def run_import(db: Session, content: bytes, *, year: int, month: int, apply: boo
         raise FinanceInvalid("В файле нет значений, которые можно загрузить")
 
     try:
-        for item_id, workshop, amount, bonus_only in plan:
+        for item_id, workshop, amount, budget_only in plan:
             finance_service.set_cell(
                 db,
                 cost_item_id=item_id,
@@ -265,7 +265,7 @@ def run_import(db: Session, content: bytes, *, year: int, month: int, apply: boo
                 year=year,
                 month=month,
                 amount=amount,
-                bonus_only=bonus_only,
+                budget_only=budget_only,
             )
         db.commit()
     except Exception:

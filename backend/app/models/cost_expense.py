@@ -30,7 +30,7 @@ class CostExpense(Base):
             "workshop_id",
             "year",
             "month",
-            "bonus_only",
+            "budget_only",
             name="uq_cost_expense_cell",
         ),
     )
@@ -51,8 +51,8 @@ class CostExpense(Base):
     year: Mapped[int] = mapped_column(Integer, nullable=False)
     month: Mapped[int] = mapped_column(Integer, nullable=False)  # 1-12
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
-    # Loaded from a P&L row marked "X": counts only in the Бонусный фонд, never in the Бюджет.
-    bonus_only: Mapped[bool] = mapped_column(
+    # Loaded from a P&L row marked "X": counts in the Бюджет only, never in the Бонусный фонд.
+    budget_only: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
 

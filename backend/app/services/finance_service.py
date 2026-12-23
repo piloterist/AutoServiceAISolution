@@ -116,14 +116,14 @@ def get_expenses_year(db: Session, year: int) -> dict:
     """Items (active ones, plus inactive ones that hold amounts this year),
     and per workshop the 12 monthly amounts of each item and the totals."""
     amounts: dict[tuple[uuid.UUID, uuid.UUID, int], Decimal] = {}
-    bonus_amounts: dict[tuple[uuid.UUID, uuid.UUID, int], Decimal] = {}
+    budget_amounts: dict[tuple[uuid.UUID, uuid.UUID, int], Decimal] = {}
     for expense in db.scalars(select(CostExpense).where(CostExpense.year == year)):
-        target = bonus_amounts if expense.bonus_only else amounts
+        target = budget_amounts if expense.budget_only else amounts
         target[(expense.workshop_id, expense.cost_item_id, expense.month)] = expense.amount
     used_item_ids = {item_id for (_, item_id, _) in amounts} | {
-        item_id for (_, item_id, _) in bonus_amounts
+        item_id for (_, item_id, _) in budget_amounts
     }
-    bonus_item_ids = {item_id for (_, item_id, _) in bonus_amounts}
+    budget_item_ids = {item_id for (_, item_id, _) in budget_amounts}
 
     items = [item for item in list_cost_items(db) if item.is_active or item.id in used_item_ids]
 
@@ -137,47 +137,48 @@ def get_expenses_year(db: Session, year: int) -> dict:
     for workshop, department_name in workshops:
         rows = []
         totals = [ZERO] * 12
-        bonus_totals = [ZERO] * 12
+        budget_totals = [ZERO] * 12
         for item in items:
             months = [amounts.get((workshop.id, item.id, month), ZERO) for month in range(1, 13)]
             for index, value in enumerate(months):
                 totals[index] += value
-            rows.append({"cost_item_id": item.id, "bonus_only": False, "months": months})
-            if item.id in bonus_item_ids:
-                bonus_months = [
-                    bonus_amounts.get((workshop.id, item.id, month), ZERO) for month in range(1, 13)
+            rows.append({"cost_item_id": item.id, "budget_only": False, "months": months})
+            if item.id in budget_item_ids:
+                budget_months = [
+                    budget_amounts.get((workshop.id, item.id, month), ZERO)
+                    for month in range(1, 13)
                 ]
-                for index, value in enumerate(bonus_months):
-                    bonus_totals[index] += value
-                rows.append({"cost_item_id": item.id, "bonus_only": True, "months": bonus_months})
+                for index, value in enumerate(budget_months):
+                    budget_totals[index] += value
+                rows.append({"cost_item_id": item.id, "budget_only": True, "months": budget_months})
         result.append(
             {
                 "workshop_id": workshop.id,
                 "workshop_label": f"{department_name} — {workshop.workshop_type}",
                 "rows": rows,
                 "totals": totals,
-                "bonus_totals": bonus_totals,
+                "budget_totals": budget_totals,
             }
         )
     return {
         "year": year,
         "items": items,
-        "bonus_item_ids": sorted(bonus_item_ids, key=str),
+        "budget_item_ids": sorted(budget_item_ids, key=str),
         "workshops": result,
     }
 
 
 def monthly_expense_totals(
-    db: Session, year: int, *, include_bonus_only: bool = False
+    db: Session, year: int, *, exclude_budget_only: bool = False
 ) -> dict[tuple[uuid.UUID, int], Decimal]:
     """(workshop_id, month) -> sum over every cost item - what the Бюджет
-    "Расходы" row shows. The amounts loaded from rows marked "X" (bonus_only) are left
-    out of it; the Бонусный фонд passes include_bonus_only=True."""
+    "Расходы" row shows, including the amounts loaded from rows marked "X" (budget_only).
+    The Бонусный фонд leaves those out: it passes exclude_budget_only=True."""
     query = select(CostExpense.workshop_id, CostExpense.month, func.sum(CostExpense.amount)).where(
         CostExpense.year == year
     )
-    if not include_bonus_only:
-        query = query.where(CostExpense.bonus_only.is_(False))
+    if exclude_budget_only:
+        query = query.where(CostExpense.budget_only.is_(False))
     rows = db.execute(query.group_by(CostExpense.workshop_id, CostExpense.month)).all()
     return {(workshop_id, month): Decimal(total or 0) for workshop_id, month, total in rows}
 
@@ -190,7 +191,7 @@ def set_expense(
     year: int,
     month: int,
     amount: Decimal,
-    bonus_only: bool = False,
+    budget_only: bool = False,
 ) -> None:
     item = db.get(CostItem, cost_item_id)
     if item is None:
@@ -206,7 +207,7 @@ def set_expense(
         year=year,
         month=month,
         amount=amount,
-        bonus_only=bonus_only,
+        budget_only=budget_only,
     )
     db.commit()
 
@@ -219,7 +220,7 @@ def set_cell(
     year: int,
     month: int,
     amount: Decimal,
-    bonus_only: bool = False,
+    budget_only: bool = False,
 ) -> None:
     """Writes one cell WITHOUT committing (the import writes many in one
     transaction); zero clears it. The caller has checked the item is active."""
@@ -229,7 +230,7 @@ def set_cell(
             CostExpense.workshop_id == workshop_id,
             CostExpense.year == year,
             CostExpense.month == month,
-            CostExpense.bonus_only.is_(bonus_only),
+            CostExpense.budget_only.is_(budget_only),
         )
     )
     if amount == 0:
@@ -243,7 +244,7 @@ def set_cell(
                 year=year,
                 month=month,
                 amount=amount,
-                bonus_only=bonus_only,
+                budget_only=budget_only,
             )
         )
     else:
