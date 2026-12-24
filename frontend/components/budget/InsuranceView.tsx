@@ -18,6 +18,15 @@ function formatCell(value: string | number | null, format: string | null): strin
 
 const isNumeric = (format: string | null) => format === "number" || format === "money" || format === "int";
 
+const cellClass = (format: string | null, value: string | number | null) => {
+  if (isNumeric(format)) return "insurance-num";
+  if (format === "date") {
+    // несколько дат через запятую (счета/поступления) - переносим по датам, одну дату не рвём
+    return typeof value === "string" && value.includes(",") ? "insurance-multi" : "insurance-date";
+  }
+  return undefined;
+};
+
 /** Финансы -> Страховые (product ask, 2026-12-24): аналитический отчёт по страховым ЗН, который
  * раньше собирала Excel-программа «Свод по страховым ЗН». Считается онлайн по данным ESP (backend
  * services/insurance_report_service.py), подзакладки - листы отчёта. */
@@ -100,7 +109,7 @@ export function InsuranceView() {
                           className={sheet.row_colors ? `insurance-row--${sheet.row_colors[index]}` : undefined}
                         >
                           {row.map((value, col) => (
-                            <td key={col} className={isNumeric(sheet.formats[col]) ? "insurance-num" : undefined}>
+                            <td key={col} className={cellClass(sheet.formats[col], value)}>
                               {formatCell(value, sheet.formats[col])}
                             </td>
                           ))}

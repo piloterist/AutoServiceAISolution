@@ -6861,8 +6861,15 @@ main:has(.cockpit-page) {
 }
 
 .insurance-table {
-  min-width: 0;
-  white-space: nowrap;
+  table-layout: auto;
+  width: max-content;
+  min-width: 100%;
+}
+
+.insurance-table th,
+.insurance-table td {
+  padding: 0.4rem 0.5rem;
+  vertical-align: top;
 }
 
 .insurance-table th {
@@ -6870,10 +6877,29 @@ main:has(.cockpit-page) {
   top: 0;
   z-index: 1;
   background: var(--surface, #fff);
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.insurance-table td {
+  white-space: normal;
+  max-width: 16rem;
+  overflow-wrap: anywhere;
+}
+
+.insurance-table td.insurance-num,
+.insurance-table td.insurance-date {
+  white-space: nowrap;
+}
+
+.insurance-table td.insurance-multi {
+  overflow-wrap: normal;
+  min-width: 7rem;
 }
 
 .insurance-num {
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .insurance-row--green td {
