@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { InsuranceReport, InsuranceSheet } from "@/lib/backend-api";
 
@@ -16,7 +16,55 @@ function formatCell(value: string | number | null, format: string | null): strin
   return String(value);
 }
 
-const isNumeric = (format: string | null) => format === "number" || format === "money" || format === "int";
+const isNumericFormat = (format: string | null) => format === "number" || format === "money" || format === "int";
+const isNumeric = isNumericFormat;
+
+/** Фильтр колонки: значения через запятую (ИЛИ). Для чисел - ещё >100, <100, >=, <=, !0, =5 (число
+ * без знака ищется как часть отображаемого значения: «125» найдёт «125 000,00»). Для текста и дат -
+ * часть строки без учёта регистра. */
+type NumToken = { op: ">" | "<" | ">=" | "<=" | "!" | "="; value: number };
+
+function parseNumToken(segment: string): NumToken | null {
+  const m = segment.match(/^(>=|<=|>|<|!|=)\s*(-?\d+(?:[.,]\d+)?)$/);
+  if (!m) return null;
+  const value = Number(m[2].replace(",", "."));
+  return Number.isNaN(value) ? null : { op: m[1] as NumToken["op"], value };
+}
+
+function matchesNum(raw: number, tok: NumToken): boolean {
+  switch (tok.op) {
+    case ">":
+      return raw > tok.value;
+    case "<":
+      return raw < tok.value;
+    case ">=":
+      return raw >= tok.value;
+    case "<=":
+      return raw <= tok.value;
+    case "!":
+      return Math.abs(raw - tok.value) > 0.004;
+    default:
+      return Math.abs(raw - tok.value) <= 0.004;
+  }
+}
+
+function matchesFilter(raw: string, value: string | number | null, format: string | null): boolean {
+  const segments = raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (segments.length === 0) return true;
+  const shown = formatCell(value, format).toLowerCase();
+  const numeric = isNumericFormat(format);
+  const num = typeof value === "number" ? value : value === null || value === "" ? 0 : Number(value);
+  return segments.some((seg) => {
+    if (numeric) {
+      const tok = parseNumToken(seg);
+      if (tok) return matchesNum(Number.isNaN(num) ? 0 : num, tok);
+    }
+    return shown.includes(seg.toLowerCase());
+  });
+}
 
 const cellClass = (format: string | null, value: string | number | null) => {
   if (isNumeric(format)) return "insurance-num";
@@ -35,6 +83,7 @@ export function InsuranceView() {
   const [active, setActive] = useState<string>("svod");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [filters, setFilters] = useState<Record<string, string[]>>({});
 
   const load = useCallback((fresh: boolean) => {
     setLoading(true);
@@ -51,6 +100,24 @@ export function InsuranceView() {
   useEffect(() => load(false), [load]);
 
   const sheet: InsuranceSheet | undefined = report?.sheets.find((s) => s.key === active) ?? report?.sheets[0];
+  const sheetFilters = useMemo(() => (sheet ? (filters[sheet.key] ?? []) : []), [filters, sheet]);
+  const visibleRows = useMemo(() => {
+    if (!sheet) return [];
+    const indexed = sheet.rows.map((row, index) => ({ row, index }));
+    const active = sheetFilters.some((f) => f && f.trim());
+    if (!active) return indexed;
+    return indexed.filter(({ row }) =>
+      row.every((value, col) => matchesFilter(sheetFilters[col] ?? "", value, sheet.formats[col])),
+    );
+  }, [sheet, sheetFilters]);
+  const setFilter = (col: number, value: string) => {
+    if (!sheet) return;
+    setFilters((prev) => {
+      const next = [...(prev[sheet.key] ?? [])];
+      next[col] = value;
+      return { ...prev, [sheet.key]: next };
+    });
+  };
   const builtAt = report ? new Date(report.built_at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : null;
 
   return (
@@ -89,7 +156,18 @@ export function InsuranceView() {
 
           {sheet && (
             <>
-              <p className="admin-hint">{sheet.description}</p>
+              <p className="admin-hint">
+                {sheet.description}
+                {visibleRows.length !== sheet.rows.length ? ` Показано ${visibleRows.length} из ${sheet.rows.length}.` : ""}
+                {sheetFilters.some((f) => f && f.trim()) && (
+                  <>
+                    {" "}
+                    <button type="button" className="admin-btn" onClick={() => setFilters((p) => ({ ...p, [sheet.key]: [] }))}>
+                      Сбросить фильтры
+                    </button>
+                  </>
+                )}
+              </p>
               {sheet.rows.length === 0 ? (
                 <p className="admin-hint">На этом листе сейчас нет строк.</p>
               ) : (
@@ -97,13 +175,28 @@ export function InsuranceView() {
                   <table className="budget-table insurance-table">
                     <thead>
                       <tr>
-                        {sheet.headers.map((h) => (
-                          <th key={h}>{h}</th>
+                        {sheet.headers.map((h, col) => (
+                          <th key={h}>
+                            <div>{h}</div>
+                            <input
+                              type="text"
+                              className="insurance-filter"
+                              value={sheetFilters[col] ?? ""}
+                              onChange={(event) => setFilter(col, event.target.value)}
+                              placeholder="Фильтр"
+                              title={
+                                isNumericFormat(sheet.formats[col])
+                                  ? "Через запятую: несколько значений ИЛИ. Можно >100, <100, >=, <=, !0, =5"
+                                  : "Через запятую: несколько значений ИЛИ"
+                              }
+                              aria-label={`Фильтр по полю ${h}`}
+                            />
+                          </th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
-                      {sheet.rows.map((row, index) => (
+                      {visibleRows.map(({ row, index }) => (
                         <tr
                           key={index}
                           className={sheet.row_colors ? `insurance-row--${sheet.row_colors[index]}` : undefined}

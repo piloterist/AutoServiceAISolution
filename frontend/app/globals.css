@@ -6892,6 +6892,17 @@ main:has(.cockpit-page) {
   white-space: nowrap;
 }
 
+.insurance-filter {
+  display: block;
+  width: 100%;
+  min-width: 4.5rem;
+  margin-top: 0.25rem;
+  padding: 0.15rem 0.3rem;
+  font-size: 0.8rem;
+  font-weight: normal;
+  box-sizing: border-box;
+}
+
 .insurance-table td.insurance-multi {
   overflow-wrap: normal;
   min-width: 7rem;
