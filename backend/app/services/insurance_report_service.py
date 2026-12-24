@@ -1007,7 +1007,12 @@ def build_profitability(svod_rows: list, receipts: dict) -> list:
                 elif blue_since_last_green and is_receipt_month:
                     bonus_fund = round(receipts_by_month[(year, month)]["sum"], 2)
                 else:
-                    bonus_fund = round(profit_loss - previous_green_profit_loss, 2)
+                    # Вычитается только УЖЕ ВЫПЛАЧЕННЫЙ бонус: отрицательная прибыль прошлого периода
+                    # (убыток, пока внутренний ЗН не покрыт) не выплачивалась, поэтому не вычитается
+                    # (иначе «минус на минус» завышал бы бонус следующего месяца). Правка 24.12.2026;
+                    # в исходной Excel-программе здесь стояло profit_loss - previous_green_profit_loss.
+                    paid_before = max(previous_green_profit_loss, 0.0)
+                    bonus_fund = round(profit_loss - paid_before, 2)
                 previous_green_profit_loss = profit_loss
                 blue_since_last_green = False
             else:

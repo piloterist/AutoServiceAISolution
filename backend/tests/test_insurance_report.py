@@ -199,3 +199,46 @@ def test_dates_are_shown_in_moscow_time(db_session: Session) -> None:
     svod = _sheets(db_session)["svod"]
     h = svod["headers"]
     assert svod["rows"][0][h.index("Дата заказ-наряда")] == date(2026, 9, 2).isoformat()
+
+
+def test_bonus_fund_does_not_subtract_unpaid_negative_bonus(db_session: Session) -> None:
+    """ПМ00000023 (24.12.2026): первое поступление в июле не покрывает внутренний ЗН (прибыль <0, бонус
+    не выплачивается), в октябре приходит остальное. Бонус октября = прибыль октября, а не прибыль минус
+    (отрицательная) прибыль июля."""
+    external = _order(
+        external_number="ПМ9",
+        repair_type="Страховой",
+        car_key="CAR9",
+        vehicle_description="AUDI № А009АА77 VIN CAR9",
+        payer_name="АО «Страховая»",
+        amount=Decimal("100000"),
+        closed_date=datetime(2026, 6, 20, 9, tzinfo=UTC),
+    )
+    internal = _order(
+        external_number="ЭП9",
+        is_internal=True,
+        repair_type="Текущий",
+        car_key="CAR9",
+        vehicle_description="AUDI № А009АА77 VIN CAR9",
+        amount=Decimal("40000"),
+        document_date=datetime(2026, 5, 25, 10, tzinfo=UTC),
+        closed_date=datetime(2026, 6, 30, 9, tzinfo=UTC),
+    )
+    db_session.add_all([external, internal])
+    db_session.flush()
+    db_session.add_all(
+        [
+            _pay(external, "10000", datetime(2026, 7, 5, 9, tzinfo=UTC), "d1"),
+            _pay(external, "90000", datetime(2026, 10, 22, 9, tzinfo=UTC), "d2"),
+        ]
+    )
+    db_session.commit()
+
+    profit = _sheets(db_session)["profitability"]
+    h = profit["headers"]
+    by_month = {
+        row[h.index("Месяц")]: row for row in profit["rows"] if row[h.index("Тип заказ наряда")] == "Внешний"
+    }
+    assert by_month["Июль"][h.index("Бонусный фонд")] == -30000  # 10 000 - 40 000
+    assert by_month["Октябрь"][h.index("Прибыль/Убыток")] == 60000
+    assert by_month["Октябрь"][h.index("Бонусный фонд")] == 60000  # а не 90 000
