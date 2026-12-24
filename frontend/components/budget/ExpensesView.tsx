@@ -270,10 +270,10 @@ export function ExpensesView() {
                     {budgetOnly && (
                       <span
                         className="expenses-budget-badge"
-                        title="Строка помечена X в файле: учитывается только в Бюджете, в Бонусный фонд не идёт"
+                        title="Строка помечена X в файле: учитывается только на листе «Прибыль», в Бонусный фонд не идёт"
                       >
                         {" "}
-                        · только Бюджет
+                        · только Прибыль
                       </span>
                     )}
                     {!item.is_active && <span className="expenses-inactive"> (неактивна)</span>}
@@ -306,7 +306,7 @@ export function ExpensesView() {
               </tr>
               {hasBudgetRows && (
                 <tr className="expenses-total-row expenses-row-budget">
-                  <td className="expenses-td-item">Итого (Бюджет, вместе с «X»)</td>
+                  <td className="expenses-td-item">Итого (Прибыль, вместе с «X»)</td>
                   {MONTH_LABELS.flatMap((label, monthIdx) =>
                     data.workshops.map((ws, wsIdx) => (
                       <td key={`${label}-${ws.workshop_id}`} className={cellClass(monthIdx + 1, wsIdx)}>

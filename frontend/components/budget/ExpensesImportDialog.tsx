@@ -98,7 +98,7 @@ export function ExpensesImportDialog({
           </p>
           {loaded.budget_cells > 0 && (
             <p>
-              Из них строки «X» — только для Бюджета: <strong>{loaded.budget_cells}</strong> значений на сумму{" "}
+              Из них строки «X» — только для листа «Прибыль»: <strong>{loaded.budget_cells}</strong> значений на сумму{" "}
               <strong>{money(loaded.budget_total)}</strong> (в Бонусный фонд не попадают).
             </p>
           )}
@@ -177,7 +177,7 @@ export function ExpensesImportDialog({
           </p>
           {report.budget_cells > 0 && (
             <p>
-              Из них строки «X» — только для Бюджета: <strong>{report.budget_cells}</strong> значений на сумму{" "}
+              Из них строки «X» — только для листа «Прибыль»: <strong>{report.budget_cells}</strong> значений на сумму{" "}
               <strong>{money(report.budget_total)}</strong> (в Бонусный фонд не попадут).
             </p>
           )}

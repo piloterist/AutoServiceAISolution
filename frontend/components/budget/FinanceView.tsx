@@ -12,7 +12,7 @@ import { ReceivablesAgingView } from "./ReceivablesAgingView";
 type TabKey = "budgets" | "bonus" | "expenses" | "receivables";
 
 const TABS: { key: TabKey; label: string }[] = [
-  { key: "budgets", label: "Бюджеты" },
+  { key: "budgets", label: "Прибыль" },
   { key: "bonus", label: "Бонусный фонд" },
   { key: "expenses", label: "Расходы" },
   { key: "receivables", label: "Дебиторская задолженность" },
