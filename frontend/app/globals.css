@@ -6845,6 +6845,49 @@ main:has(.cockpit-page) {
   font-size: 0.85em;
 }
 
+/* Финансы -> Страховые: отчёт по страховым ЗН. */
+.insurance-subtabs {
+  flex-wrap: wrap;
+}
+
+.insurance-count {
+  color: var(--text-muted);
+  font-size: 0.8em;
+}
+
+.insurance-scroll {
+  overflow: auto;
+  max-height: 70vh;
+}
+
+.insurance-table {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.insurance-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface, #fff);
+}
+
+.insurance-num {
+  text-align: right;
+}
+
+.insurance-row--green td {
+  background: rgba(198, 239, 206, 0.55);
+}
+
+.insurance-row--red td {
+  background: rgba(255, 199, 206, 0.55);
+}
+
+.insurance-row--blue td {
+  background: rgba(189, 215, 238, 0.65);
+}
+
 /* Строки из импорта с пометкой X: только Бюджет, в Бонусный фонд не идут. */
 .expenses-row-budget td {
   background: rgba(124, 92, 255, 0.07);

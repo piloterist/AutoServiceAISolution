@@ -14,6 +14,7 @@ from app.api.v1.endpoints import (
     crm_tasks,
     finance,
     import_work_orders,
+    insurance,
     leads,
     mirror,
     planner,
@@ -40,6 +41,7 @@ api_router.include_router(bonus_fund.router)
 api_router.include_router(receivables.router)
 api_router.include_router(cash.router)
 api_router.include_router(finance.router)
+api_router.include_router(insurance.router)
 api_router.include_router(bays.router)
 api_router.include_router(cameras.router)
 api_router.include_router(repair_requests.router)

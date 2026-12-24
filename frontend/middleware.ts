@@ -16,6 +16,7 @@ function tabForPath(pathname: string): NavTabKey | null {
   if (pathname === "/api/planner" || pathname.startsWith("/api/planner/")) return "/planner";
   if (pathname === "/api/cash" || pathname.startsWith("/api/cash/")) return "/cash";
   if (pathname === "/api/expenses" || pathname.startsWith("/api/expenses/")) return "/budget";
+  if (pathname === "/api/insurance" || pathname.startsWith("/api/insurance/")) return "/budget";
   if (pathname === "/api/bays" || pathname.startsWith("/api/bays/")) return "/bays";
   if (pathname === "/api/errors" || pathname.startsWith("/api/errors/")) return "/errors";
   return null;

@@ -2518,6 +2518,37 @@ export function setExpense(payload: {
   return backendPut<void>("/api/v1/finance/expenses", payload);
 }
 
+// ---- Финансы: Страховые (аналитический отчёт по страховым ЗН, считается онлайн) ----------------
+
+/** Один лист отчёта = одна подзакладка. formats[i] - тип столбца i: date | int | number | money | null. */
+export type InsuranceSheet = {
+  key: string;
+  title: string;
+  description: string;
+  headers: string[];
+  formats: (string | null)[];
+  rows: (string | number | null)[][];
+  /** Только «Прибыльность»: цвет блока каждой строки (green | red | blue). */
+  row_colors?: string[];
+};
+export type InsuranceReport = { built_at: string; sheets: InsuranceSheet[] };
+
+export function getInsuranceReport(fresh = false): Promise<InsuranceReport> {
+  return backendGet<InsuranceReport>("/api/v1/insurance/report", fresh ? { fresh: "true" } : undefined);
+}
+
+/** Отчёт книгой Excel (сырые байты). */
+export async function downloadInsuranceReport(): Promise<ArrayBuffer> {
+  const res = await fetch(new URL("/api/v1/insurance/report.xlsx", API_URL), {
+    headers: { Authorization: `Bearer ${backendToken()}` },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Backend request failed: ${res.status} ${await res.text()}`);
+  }
+  return res.arrayBuffer();
+}
+
 export type ExpensesImportReport = {
   applied: boolean;
   year: number;

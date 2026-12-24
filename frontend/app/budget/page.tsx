@@ -43,7 +43,13 @@ export default async function FinancePage({
           initialBonusFund={bonusFund}
           initialReceivables={receivables}
           initialTab={
-            tab === "receivables" ? "receivables" : tab === "bonus" ? "bonus" : "budgets"
+            tab === "receivables"
+              ? "receivables"
+              : tab === "bonus"
+                ? "bonus"
+                : tab === "insurance"
+                  ? "insurance"
+                  : "budgets"
           }
         />
       )}
