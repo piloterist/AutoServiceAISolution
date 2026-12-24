@@ -110,6 +110,19 @@ export function InsuranceView() {
       row.every((value, col) => matchesFilter(sheetFilters[col] ?? "", value, sheet.formats[col])),
     );
   }, [sheet, sheetFilters]);
+  // Итоги по числовым колонкам (суммы; «int» - годы/направления - не суммируем) по видимым строкам.
+  const totals = useMemo(() => {
+    if (!sheet) return [] as (number | null)[];
+    return sheet.formats.map((format, col) => {
+      if (format !== "number" && format !== "money") return null;
+      let sum = 0;
+      for (const { row } of visibleRows) {
+        const v = row[col];
+        if (typeof v === "number") sum += v;
+      }
+      return Math.round(sum * 100) / 100;
+    });
+  }, [sheet, visibleRows]);
   const setFilter = (col: number, value: string) => {
     if (!sheet) return;
     setFilters((prev) => {
@@ -191,6 +204,13 @@ export function InsuranceView() {
                               }
                               aria-label={`Фильтр по полю ${h}`}
                             />
+                            <div className="insurance-total">
+                              {totals[col] !== null && totals[col] !== undefined
+                                ? formatCell(totals[col], "number")
+                                : col === 0
+                                  ? `Итого, строк: ${visibleRows.length}`
+                                  : "\u00a0"}
+                            </div>
                           </th>
                         ))}
                       </tr>
