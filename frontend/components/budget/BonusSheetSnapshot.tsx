@@ -16,13 +16,24 @@ function formatCell(value: string | number | null, format: string | null): strin
   return String(value);
 }
 
-// Ширина отдельных колонок в окне расчёта (классы задаются в globals.css).
-function colClass(header: string): string | undefined {
-  if (header === "Месяц") return "bonus-col-month";
-  if (header === "Дата закрытия заказ-наряда") return "bonus-col-narrow bonus-col-date";
-  if (header === "Сумма внешнего заказ наряда" || header === "Сумма внутренних заказ наряда") return "bonus-col-narrow";
-  return undefined;
-}
+// Ширина колонок в окне расчёта, % от ширины таблицы (table-layout: fixed). Автомобиль занимает остаток.
+const COL_WIDTH: Record<string, number> = {
+  Год: 2.5,
+  Месяц: 3.5,
+  "Дата поступления": 5,
+  "Номер заказ наряда": 6,
+  "Дата заказ наряда": 5,
+  "Дата закрытия заказ-наряда": 6,
+  "Статус заказ наряда": 6,
+  "Сумма заказ наряда": 6,
+  "Дата счета": 5,
+  "Сумма счета": 6,
+  "Сумма внешнего заказ наряда": 9,
+  "Сумма внутренних заказ наряда": 9,
+  "Сумма поступления": 6,
+  "Прибыль/Убыток": 6,
+  "Бонусный фонд": 6,
+};
 
 /** Лист, замороженный в версии расчёта бонуса («Прибыльность» на момент расчёта): только чтение.
  * Строки расчётного месяца подсвечены, по умолчанию показаны только они (можно показать весь лист). */
@@ -81,8 +92,10 @@ export function BonusSheetSnapshot({
         <table className="budget-table insurance-table">
           <thead>
             <tr>
-              <th className="bonus-exclude-col">Исключить</th>
-              {sheet.headers.map((h, col) => (hiddenCols.has(col) ? null : <th key={col} className={colClass(h)}>{h}</th>))}
+              <th className="bonus-exclude-col" style={{ width: "3%" }}>Исключить</th>
+              {sheet.headers.map((h, col) => (hiddenCols.has(col) ? null : <th key={col} style={COL_WIDTH[h] ? { width: `${COL_WIDTH[h]}%` } : undefined}>
+                    {h}
+                  </th>))}
             </tr>
           </thead>
           <tbody>
