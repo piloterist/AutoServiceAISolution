@@ -6845,6 +6845,35 @@ main:has(.cockpit-page) {
   font-size: 0.85em;
 }
 
+/* Финансы -> Расчет бонусов. */
+.bonus-calc-table .bonus-calc-row--expandable {
+  cursor: pointer;
+}
+
+.bonus-calc-table .bonus-calc-history td {
+  background: var(--surface2);
+  color: var(--text-muted);
+}
+
+.bonus-calc-table .bonus-calc-history td:first-child {
+  padding-left: 1.5rem;
+}
+
+.bonus-calc-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.bonus-calc-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.bonus-calc-detail h3 {
+  margin: 0.75rem 0 0.4rem;
+  font-size: 1rem;
+}
+
 /* Финансы -> Страховые: отчёт по страховым ЗН. */
 .insurance-subtabs {
   flex-wrap: wrap;

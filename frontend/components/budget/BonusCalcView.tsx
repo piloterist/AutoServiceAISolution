@@ -1,11 +1,381 @@
 "use client";
 
-/** Финансы -> Расчет бонусов (product ask, 2026-12-25). Вкладка доступна ролям с галкой
- * «Расчет бонусов» (Настройки -> Права доступа); содержимое будет добавлено позже. */
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import { AdminModal } from "@/components/settings/AdminModal";
+import type { BonusCalcDetail, BonusCalcGroupKey, BonusCalcRow } from "@/lib/backend-api";
+
+const GROUPS: { key: BonusCalcGroupKey; label: string }[] = [
+  { key: "manager", label: "Управляющий" },
+  { key: "insurance", label: "Страховщик" },
+  { key: "receptionist", label: "Приемщики" },
+];
+
+const MONTHS = [
+  "Январь",
+  "Февраль",
+  "Март",
+  "Апрель",
+  "Май",
+  "Июнь",
+  "Июль",
+  "Август",
+  "Сентябрь",
+  "Октябрь",
+  "Ноябрь",
+  "Декабрь",
+];
+
+const money = (value: number | null) =>
+  value === null || value === undefined
+    ? "—"
+    : value.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const dateTime = (iso: string) =>
+  new Date(iso).toLocaleString("ru-RU", {
+    timeZone: "Europe/Moscow",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+/** Прошлый месяц (по умолчанию в окне «Рассчитать бонус»). */
+function previousMonth(): { year: number; month: number } {
+  const now = new Date();
+  return now.getMonth() === 0
+    ? { year: now.getFullYear() - 1, month: 12 }
+    : { year: now.getFullYear(), month: now.getMonth() };
+}
+
+type Period = { key: string; latest: BonusCalcRow; older: BonusCalcRow[] };
+
+/** Финансы -> Расчет бонусов (product ask, 2026-12-25). Три закладки (Управляющий / Страховщик /
+ * Приемщики), в каждой список расчётов по месяцам: свежая версия строкой, предыдущие версии
+ * раскрываются по клику. «Рассчитать бонус» создаёт новую версию за выбранный месяц, «Показать расчет»
+ * открывает слепок цифр и формулы, «Утвердить» ставит «Выплачено». */
 export function BonusCalcView() {
+  const [group, setGroup] = useState<BonusCalcGroupKey>("manager");
+  const [rows, setRows] = useState<BonusCalcRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+
+  const [calcOpen, setCalcOpen] = useState(false);
+  const [calcYear, setCalcYear] = useState(() => previousMonth().year);
+  const [calcMonth, setCalcMonth] = useState(() => previousMonth().month);
+  const [calculating, setCalculating] = useState(false);
+
+  const [detail, setDetail] = useState<BonusCalcDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [approvingId, setApprovingId] = useState<string | null>(null);
+
+  const load = useCallback((key: BonusCalcGroupKey) => {
+    setLoading(true);
+    setError(null);
+    fetch(`/api/bonus-calc/groups/${key}`, { cache: "no-store" })
+      .then(async (res) => {
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+        setRows(body.rows as BonusCalcRow[]);
+      })
+      .catch((err: Error) => setError(err.message || "Не удалось загрузить расчёты"))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    setExpanded(new Set());
+    load(group);
+  }, [group, load]);
+
+  const periods: Period[] = useMemo(() => {
+    const byPeriod = new Map<string, BonusCalcRow[]>();
+    for (const row of rows) {
+      const key = `${row.year}-${row.month}`;
+      byPeriod.set(key, [...(byPeriod.get(key) ?? []), row]);
+    }
+    // rows приходят от свежих периодов к старым, внутри периода - старшая версия первой
+    return [...byPeriod.entries()].map(([key, list]) => ({ key, latest: list[0], older: list.slice(1) }));
+  }, [rows]);
+
+  const toggle = (key: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  const runCalculation = async () => {
+    setCalculating(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/bonus-calc/groups/${group}/calculate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ year: calcYear, month: calcMonth }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+      setCalcOpen(false);
+      load(group);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось выполнить расчёт");
+      setCalcOpen(false);
+    } finally {
+      setCalculating(false);
+    }
+  };
+
+  const showDetail = async (id: string) => {
+    setDetailLoading(true);
+    setDetail(null);
+    try {
+      const res = await fetch(`/api/bonus-calc/items/${id}`, { cache: "no-store" });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+      setDetail(body as BonusCalcDetail);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось открыть расчёт");
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const approve = async (id: string) => {
+    setApprovingId(id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/bonus-calc/items/${id}/approve`, { method: "POST" });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+      setRows((prev) => prev.map((r) => (r.id === id ? (body as BonusCalcRow) : r)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось утвердить");
+    } finally {
+      setApprovingId(null);
+    }
+  };
+
+  const renderRow = (row: BonusCalcRow, opts: { history?: boolean; periodKey?: string; hasHistory?: boolean }) => (
+    <tr
+      key={row.id}
+      className={[
+        opts.history ? "bonus-calc-history" : "bonus-calc-row",
+        opts.hasHistory ? "bonus-calc-row--expandable" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      onClick={opts.periodKey && opts.hasHistory ? () => toggle(opts.periodKey as string) : undefined}
+    >
+      <td>{row.year}</td>
+      <td>
+        {opts.hasHistory ? (expanded.has(opts.periodKey as string) ? "▾ " : "▸ ") : ""}
+        {row.month_name}
+      </td>
+      <td className="bonus-calc-num">{money(row.bonus_fund)}</td>
+      <td className="bonus-calc-num">{money(row.bonus)}</td>
+      <td>{row.version}</td>
+      <td>
+        {dateTime(row.calculated_at)}
+        {row.calculated_by ? <span className="admin-hint"> · {row.calculated_by}</span> : null}
+      </td>
+      <td>
+        <input
+          type="checkbox"
+          checked={row.paid}
+          readOnly
+          disabled
+          title={row.paid && row.paid_at ? `Выплачено ${dateTime(row.paid_at)}${row.paid_by ? `, ${row.paid_by}` : ""}` : undefined}
+          aria-label="Выплачено"
+        />
+      </td>
+      <td className="bonus-calc-actions" onClick={(event) => event.stopPropagation()}>
+        <button type="button" className="admin-btn" onClick={() => showDetail(row.id)}>
+          Показать расчет
+        </button>{" "}
+        <button
+          type="button"
+          className="admin-btn admin-btn-primary"
+          disabled={row.paid || approvingId === row.id}
+          onClick={() => approve(row.id)}
+        >
+          Утвердить
+        </button>
+      </td>
+    </tr>
+  );
+
   return (
     <div className="card budget-card">
-      <p className="admin-hint">Раздел «Расчет бонусов» в разработке.</p>
+      <div className="admin-tabs planner-workshop-type-tabs">
+        {GROUPS.map((g) => (
+          <button
+            key={g.key}
+            type="button"
+            className={g.key === group ? "admin-tab admin-tab--on" : "admin-tab"}
+            onClick={() => setGroup(g.key)}
+          >
+            {g.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="budget-toolbar">
+        <button
+          type="button"
+          className="admin-btn admin-btn-primary"
+          onClick={() => {
+            const prev = previousMonth();
+            setCalcYear(prev.year);
+            setCalcMonth(prev.month);
+            setCalcOpen(true);
+          }}
+        >
+          Рассчитать бонус
+        </button>
+        {loading && <span className="admin-hint">Загрузка…</span>}
+      </div>
+
+      {error && <p className="admin-form-error">{error}</p>}
+
+      <table className="data-table admin-data-table bonus-calc-table">
+        <thead>
+          <tr>
+            <th>Год</th>
+            <th>Месяц</th>
+            <th>Бонусный фонд</th>
+            <th>Бонус</th>
+            <th>Версия</th>
+            <th>Дата и время</th>
+            <th>Выплачено</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {periods.flatMap((p) => [
+            renderRow(p.latest, { periodKey: p.key, hasHistory: p.older.length > 0 }),
+            ...(expanded.has(p.key) ? p.older.map((row) => renderRow(row, { history: true })) : []),
+          ])}
+          {!loading && periods.length === 0 && (
+            <tr>
+              <td colSpan={8} className="admin-empty-row">
+                Расчётов пока нет. Нажмите «Рассчитать бонус».
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+
+      <AdminModal open={calcOpen} title="Рассчитать бонус" onClose={() => setCalcOpen(false)}>
+        <div className="admin-form">
+          <label className="admin-field">
+            <span>Год</span>
+            <input
+              type="number"
+              min={2020}
+              max={2100}
+              value={calcYear}
+              onChange={(event) => setCalcYear(Number(event.target.value))}
+            />
+          </label>
+          <label className="admin-field">
+            <span>Месяц</span>
+            <select value={calcMonth} onChange={(event) => setCalcMonth(Number(event.target.value))}>
+              {MONTHS.map((name, index) => (
+                <option key={name} value={index + 1}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="settings-description">
+            Расчёт «{GROUPS.find((g) => g.key === group)?.label}» за выбранный месяц создаст новую версию строки
+            (первую, если за этот месяц расчёта ещё не было).
+          </p>
+        </div>
+        <div className="admin-form-actions">
+          <span className="admin-form-actions-spacer" />
+          <button type="button" className="admin-btn" onClick={() => setCalcOpen(false)} disabled={calculating}>
+            Отмена
+          </button>
+          <button type="button" className="admin-btn admin-btn-primary" onClick={runCalculation} disabled={calculating}>
+            {calculating ? "Расчёт…" : "ОК"}
+          </button>
+        </div>
+      </AdminModal>
+
+      <AdminModal
+        open={detail !== null || detailLoading}
+        wide
+        title={
+          detail
+            ? `Расчет: ${GROUPS.find((g) => g.key === detail.group_key)?.label}, ${detail.month_name} ${detail.year}, версия ${detail.version}`
+            : "Расчет"
+        }
+        onClose={() => {
+          setDetail(null);
+          setDetailLoading(false);
+        }}
+      >
+        {detailLoading && <p className="admin-hint">Загрузка…</p>}
+        {detail && (
+          <div className="bonus-calc-detail">
+            <h3>Исходные цифры (слепок на момент расчёта)</h3>
+            <table className="data-table admin-data-table">
+              <tbody>
+                {detail.snapshot.map((item, index) => (
+                  <tr key={index}>
+                    <td>{item.title}</td>
+                    <td className="bonus-calc-num">
+                      {typeof item.value === "number" ? money(item.value) : (item.value ?? "—")}
+                    </td>
+                    <td className="admin-hint">{item.note ?? ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <h3>Формулы и расчёт</h3>
+            <table className="data-table admin-data-table">
+              <thead>
+                <tr>
+                  <th>Показатель</th>
+                  <th>Формула</th>
+                  <th>Подстановка</th>
+                  <th>Результат</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.formulas.map((item, index) => (
+                  <tr key={index}>
+                    <td>{item.title}</td>
+                    <td>{item.formula}</td>
+                    <td>{item.calc}</td>
+                    <td className="bonus-calc-num">{item.result}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="admin-hint">
+              Бонусный фонд {money(detail.bonus_fund)} · Бонус {money(detail.bonus)}
+            </p>
+          </div>
+        )}
+        <div className="admin-form-actions">
+          <span className="admin-form-actions-spacer" />
+          <button
+            type="button"
+            className="admin-btn"
+            onClick={() => {
+              setDetail(null);
+              setDetailLoading(false);
+            }}
+          >
+            Закрыть
+          </button>
+        </div>
+      </AdminModal>
     </div>
   );
 }

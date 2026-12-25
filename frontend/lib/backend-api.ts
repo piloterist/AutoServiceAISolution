@@ -3259,3 +3259,61 @@ export function updateTelephonyCall(
 ): Promise<CallUpdateResult> {
   return backendPatch<CallUpdateResult>(`/api/v1/telephony/calls/${callId}`, body, actorHeaders(actor));
 }
+
+// ---- Финансы -> Расчет бонусов ------------------------------------------------------------
+
+export type BonusCalcGroupKey = "manager" | "insurance" | "receptionist";
+
+export type BonusCalcRow = {
+  id: string;
+  group_key: BonusCalcGroupKey;
+  year: number;
+  month: number;
+  month_name: string;
+  version: number;
+  bonus_fund: number | null;
+  bonus: number | null;
+  calculated_at: string;
+  calculated_by: string | null;
+  paid: boolean;
+  paid_at: string | null;
+  paid_by: string | null;
+};
+
+export type BonusCalcDetail = BonusCalcRow & {
+  /** Слепок исходных цифр на момент расчёта. */
+  snapshot: { title: string; value: string | number | null; note?: string }[];
+  /** Формулы с подстановкой цифр. */
+  formulas: { title: string; formula: string; calc: string; result: string }[];
+};
+
+export function getBonusCalcGroup(
+  group: BonusCalcGroupKey,
+): Promise<{ group_key: BonusCalcGroupKey; title: string; rows: BonusCalcRow[] }> {
+  return backendGet(`/api/v1/bonus-calc/groups/${group}`);
+}
+
+export function calculateBonus(
+  group: BonusCalcGroupKey,
+  year: number,
+  month: number,
+  actorName: string,
+): Promise<BonusCalcRow> {
+  return backendPost(
+    `/api/v1/bonus-calc/groups/${group}/calculate`,
+    { year, month },
+    { "X-Actor-Name": encodeURIComponent(actorName) },
+  );
+}
+
+export function getBonusCalcItem(id: string): Promise<BonusCalcDetail> {
+  return backendGet(`/api/v1/bonus-calc/items/${id}`);
+}
+
+export function approveBonusCalc(id: string, actorName: string): Promise<BonusCalcRow> {
+  return backendPost(
+    `/api/v1/bonus-calc/items/${id}/approve`,
+    {},
+    { "X-Actor-Name": encodeURIComponent(actorName) },
+  );
+}
