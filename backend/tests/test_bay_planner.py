@@ -1415,6 +1415,12 @@ def test_a_car_without_plates_drops_the_false_plate_and_its_work_order(
     assert (job.plate, job.work_order_id, job.car_description) == (None, None, None)
     issue = db_session.scalars(select(BayIssue).where(BayIssue.resolved_at.is_(None))).one()
     assert issue.plate is None and "без номера" in issue.message
+
+    # «Без номера» не снимает ошибку с карточки бокса, пока в плане не привязан заказ-наряд.
+    url = f"/api/v1/bays?workshop_id={workshop.id}"
+    bays = client.get(url, headers=auth_headers).json()["bays"]
+    [card] = [b for b in bays if b["id"] == str(bay_id)]
+    assert (card["no_plate"], card["state"]) == (True, "review")
     log = db_session.scalars(
         select(ScheduleAuditLog).order_by(ScheduleAuditLog.created_at.desc())
     ).first()

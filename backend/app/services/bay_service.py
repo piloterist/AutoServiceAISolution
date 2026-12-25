@@ -45,6 +45,7 @@ from app.models.bay import (
 from app.models.employee import Employee
 from app.models.work_order import WorkOrder
 from app.models.workshop import Workshop
+from app.models.workshop_job import WorkshopJob
 from app.services import file_store, telephony_settings_service, yandex_disk_client
 from app.services.yandex_disk_client import YaDiskError
 
@@ -453,6 +454,18 @@ def list_bay_cards(db: Session, workshop_id: uuid.UUID | None = None) -> list[di
             no_plate = bool(entry and entry.note and NO_PLATE_NOTE in entry.note)
             if entry is not None and entry.work_order_id is not None:
                 work_order = db.get(WorkOrder, entry.work_order_id)
+            elif no_plate and bay.kind != BAY_KIND_GATE:
+                # «Без номера» не снимает ошибку: пока в записи планировщика не привязан
+                # заказ-наряд, карточка бокса остаётся в состоянии проверки.
+                job = (
+                    db.get(WorkshopJob, open_interval.workshop_job_id)
+                    if open_interval.workshop_job_id
+                    else None
+                )
+                if job is not None and job.work_order_id is not None:
+                    work_order = db.get(WorkOrder, job.work_order_id)
+                else:
+                    state = "review"
             elif plate and not no_plate and bay.kind != BAY_KIND_GATE:
                 owner = employee_for_plate(db, plate)
                 if owner is not None:
