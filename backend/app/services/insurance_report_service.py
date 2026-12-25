@@ -814,7 +814,13 @@ def build_profitability(svod_rows: list, receipts: dict) -> list:
     refused = _norm_header(STATUS_REFUSED)
 
     for key, rows in car_groups.items():
-        ext_rows = [r for r in rows if r[I_TYPE] == "Внешний"]
+        # Отказные внешние ЗН на листе «Прибыльность» не выводятся и не учитываются (ни суммы, ни
+        # поступления, ни счета): ценности не представляют (25.12.2026).
+        ext_rows = [
+            r
+            for r in rows
+            if r[I_TYPE] == "Внешний" and _norm_header(r[I_STATUS_EXTERNAL]) != refused
+        ]
         int_rows = [r for r in rows if r[I_TYPE] == "Внутренний"]
         if not ext_rows:
             continue
@@ -866,10 +872,13 @@ def build_profitability(svod_rows: list, receipts: dict) -> list:
             if om > first_month:
                 late_open_month[id(r)] = om
 
-        blue_months = {
+        # Месяцы закрытия «поздних» ЗН (синие блоки): входят в диапазон месяцев и в общую цепочку.
+        blue_close_months = {
             (r[I_CLOSED_DATE].year, r[I_CLOSED_DATE].month)
             for r in int_sorted
-            if id(r) in late_open_month and r[I_CLOSED_DATE] is not None
+            if id(r) in late_open_month
+            and r[I_CLOSED_DATE] is not None
+            and _norm_header(r[I_STATUS_INTERNAL]) != refused
         }
 
         def order_rows_for(
@@ -956,9 +965,7 @@ def build_profitability(svod_rows: list, receipts: dict) -> list:
             for r in int_sorted
             if r[I_CLOSED_DATE] is not None and id(r) not in late_open_month
         ]
-        last_month = (
-            max([last_receipt_month] + close_months) if close_months else last_receipt_month
-        )
+        last_month = max([last_receipt_month] + close_months + list(blue_close_months))
 
         months_range = []
         y, m = first_month
@@ -970,17 +977,58 @@ def build_profitability(svod_rows: list, receipts: dict) -> list:
         previous_green_profit_loss = None
         prev_color_green = None
         last_receipt_date = None
-        blue_since_last_green = False
 
         for year, month in months_range:
-            if (year, month) in blue_months:
-                blue_since_last_green = True
             is_receipt_month = (year, month) in receipts_by_month
             if is_receipt_month:
                 running_total += receipts_by_month[(year, month)]["sum"]
                 last_receipt_date = min(receipts_by_month[(year, month)]["dates"])
             receipt_date = last_receipt_date
             end_date = _last_day_of_month(year, month)
+
+            # Синий блок: в этом месяце закрылся «поздний» внутренний ЗН. Снимок = накопленные
+            # поступления минус все внутренние ЗН, учтённые к концу месяца (поздние - только
+            # закрытые к этому месяцу). Бонус = снимок минус уже выплаченный (положительный)
+            # бонус прошлого периода. Блок входит в общую цепочку: следующие периоды вычитают
+            # именно его снимок (правка 25.12.2026, Mazda М690ХХ790: окт -254 238,54, ноя 626 385).
+            if (year, month) in blue_close_months:
+                blue_ext_total, blue_int_visible = block_totals(year, month)
+                still_open_late = sum(
+                    r[I_TOTAL]
+                    for r in int_sorted
+                    if id(r) in late_open_month
+                    and _norm_header(r[I_STATUS_INTERNAL]) != refused
+                    and late_open_month[id(r)] <= (year, month)
+                    and not (
+                        r[I_CLOSED_DATE] is not None
+                        and (r[I_CLOSED_DATE].year, r[I_CLOSED_DATE].month) <= (year, month)
+                    )
+                )
+                blue_int_total = round(blue_int_visible - still_open_late, 2)
+                blue_snapshot = round(running_total - blue_int_total, 2)
+                blue_paid_before = max(previous_green_profit_loss or 0.0, 0.0)
+                blue_bonus = round(blue_snapshot - blue_paid_before, 2)
+                previous_green_profit_loss = blue_snapshot
+                blue_rows = build_block_rows(
+                    year,
+                    month,
+                    receipt_date,
+                    running_total,
+                    blue_ext_total,
+                    blue_int_total,
+                    blue_snapshot,
+                    blue_bonus,
+                )
+                blue_sort_date = (
+                    receipt_date if receipt_date is not None else datetime.date(year, month, 1)
+                )
+                all_blocks.append(
+                    {
+                        "sort_key": (year, month, blue_sort_date, key),
+                        "rows": blue_rows,
+                        "color": "blue",
+                    }
+                )
 
             relevant_int_rows = [
                 r
@@ -1004,17 +1052,14 @@ def build_profitability(svod_rows: list, receipts: dict) -> list:
             if block_is_green:
                 if previous_green_profit_loss is None:
                     bonus_fund = profit_loss
-                elif blue_since_last_green and is_receipt_month:
-                    bonus_fund = round(receipts_by_month[(year, month)]["sum"], 2)
                 else:
-                    # Вычитается только УЖЕ ВЫПЛАЧЕННЫЙ бонус: отрицательная прибыль прошлого периода
-                    # (убыток, пока внутренний ЗН не покрыт) не выплачивалась, поэтому не вычитается
-                    # (иначе «минус на минус» завышал бы бонус следующего месяца). Правка 24.12.2026;
-                    # в исходной Excel-программе здесь стояло profit_loss - previous_green_profit_loss.
+                    # Вычитается только УЖЕ ВЫПЛАЧЕННЫЙ бонус: отрицательная прибыль прошлого
+                    # периода (убыток, пока внутренний ЗН не покрыт) не выплачивалась, поэтому не
+                    # вычитается (иначе «минус на минус» завышал бы бонус следующего месяца).
+                    # Правка 24.12.2026; в Excel-программе было profit_loss - previous_profit_loss.
                     paid_before = max(previous_green_profit_loss, 0.0)
                     bonus_fund = round(profit_loss - paid_before, 2)
                 previous_green_profit_loss = profit_loss
-                blue_since_last_green = False
             else:
                 bonus_fund = None
 
@@ -1037,9 +1082,9 @@ def build_profitability(svod_rows: list, receipts: dict) -> list:
                 }
             )
 
-        # Особые блоки «позднего» внутреннего ЗН: период открытия - красный (пока не закрыт),
-        # период закрытия - синий, бонусный фонд = минус сумма этого ЗН. Открытие и закрытие в
-        # одном месяце - сразу синий. В обычную цепочку зелёных периодов они не входят.
+        # Особые блоки «позднего» внутреннего ЗН: период открытия - красный (пока не закрыт, бонус
+        # пустой). Синий блок периода закрытия строится в основном цикле выше (он входит в общую
+        # цепочку бонуса). Открытие и закрытие в одном месяце - красный не нужен.
         for r in int_sorted:
             if id(r) not in late_open_month or _norm_header(r[I_STATUS_INTERNAL]) == refused:
                 continue
@@ -1068,27 +1113,6 @@ def build_profitability(svod_rows: list, receipts: dict) -> list:
                 sort_date = disp_date if disp_date is not None else datetime.date(oy, om, 1)
                 all_blocks.append(
                     {"sort_key": (oy, om, sort_date, key), "rows": block_rows, "color": "red"}
-                )
-
-            if close_month is not None:
-                cy, cm = close_month
-                cumulative, disp_date = receipts_as_of(cy, cm)
-                block_ext_total, block_int_total = block_totals(cy, cm)
-                profit_loss = round(cumulative - block_int_total, 2)
-                bonus_fund = round(-r[I_TOTAL], 2)
-                block_rows = build_block_rows(
-                    cy,
-                    cm,
-                    disp_date,
-                    cumulative,
-                    block_ext_total,
-                    block_int_total,
-                    profit_loss,
-                    bonus_fund,
-                )
-                sort_date = disp_date if disp_date is not None else datetime.date(cy, cm, 1)
-                all_blocks.append(
-                    {"sort_key": (cy, cm, sort_date, key), "rows": block_rows, "color": "blue"}
                 )
 
     all_blocks.sort(key=lambda b: b["sort_key"])

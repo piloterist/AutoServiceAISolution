@@ -202,9 +202,9 @@ def test_dates_are_shown_in_moscow_time(db_session: Session) -> None:
 
 
 def test_bonus_fund_does_not_subtract_unpaid_negative_bonus(db_session: Session) -> None:
-    """ПМ00000023 (24.12.2026): первое поступление в июле не покрывает внутренний ЗН (прибыль <0, бонус
-    не выплачивается), в октябре приходит остальное. Бонус октября = прибыль октября, а не прибыль минус
-    (отрицательная) прибыль июля."""
+    """ПМ00000023 (24.12.2026): первое поступление в июле не покрывает внутренний ЗН (прибыль <0,
+    бонус не выплачивается), в октябре приходит остальное. Бонус октября = прибыль октября, а не
+    прибыль минус (отрицательная) прибыль июля."""
     external = _order(
         external_number="ПМ9",
         repair_type="Страховой",
@@ -237,8 +237,112 @@ def test_bonus_fund_does_not_subtract_unpaid_negative_bonus(db_session: Session)
     profit = _sheets(db_session)["profitability"]
     h = profit["headers"]
     by_month = {
-        row[h.index("Месяц")]: row for row in profit["rows"] if row[h.index("Тип заказ наряда")] == "Внешний"
+        row[h.index("Месяц")]: row
+        for row in profit["rows"]
+        if row[h.index("Тип заказ наряда")] == "Внешний"
     }
     assert by_month["Июль"][h.index("Бонусный фонд")] == -30000  # 10 000 - 40 000
     assert by_month["Октябрь"][h.index("Прибыль/Убыток")] == 60000
     assert by_month["Октябрь"][h.index("Бонусный фонд")] == 60000  # а не 90 000
+
+
+def test_bonus_fund_late_internal_orders_follow_cumulative_receipts_minus_all_internals(
+    db_session: Session,
+) -> None:
+    """Mazda М690ХХ790 (25.12.2026): в январе пришло 1 161,46, в сентябре и октябре закрылись
+    «поздние» внутренние ЗН (240 400 и 15 000), в ноябре пришли остальные деньги. Бонус месяца =
+    накопленные оплаты минус внутренние ЗН к концу месяца (минус выплаченный плюсовой бонус)."""
+    car = "AUDI № А010АА77 VIN CAR10"
+    external = _order(
+        external_number="ПМ10",
+        repair_type="Страховой",
+        car_key="CAR10",
+        vehicle_description=car,
+        payer_name="АО «Страховая»",
+        amount=Decimal("881785"),
+        document_date=datetime(2026, 9, 18, 10, tzinfo=UTC),
+        closed_date=datetime(2026, 12, 24, 9, tzinfo=UTC),
+    )
+    internal_a = _order(
+        external_number="ЭП10А",
+        is_internal=True,
+        repair_type="Текущий",
+        car_key="CAR10",
+        vehicle_description=car,
+        amount=Decimal("240400"),
+        document_date=datetime(2026, 9, 16, 10, tzinfo=UTC),
+        closed_date=datetime(2026, 9, 30, 9, tzinfo=UTC),
+    )
+    internal_b = _order(
+        external_number="ЭП10Б",
+        is_internal=True,
+        repair_type="Текущий",
+        car_key="CAR10",
+        vehicle_description=car,
+        amount=Decimal("15000"),
+        document_date=datetime(2026, 9, 15, 10, tzinfo=UTC),
+        closed_date=datetime(2026, 10, 15, 9, tzinfo=UTC),
+    )
+    db_session.add_all([external, internal_a, internal_b])
+    db_session.flush()
+    db_session.add_all(
+        [
+            _pay(external, "1161.46", datetime(2026, 1, 15, 9, tzinfo=UTC), "m1"),
+            _pay(external, "880623.54", datetime(2026, 11, 24, 9, tzinfo=UTC), "m2"),
+        ]
+    )
+    db_session.commit()
+
+    profit = _sheets(db_session)["profitability"]
+    h = profit["headers"]
+    bonus = {
+        row[h.index("Месяц")]: row[h.index("Бонусный фонд")]
+        for row in profit["rows"]
+        if row[h.index("Бонусный фонд")] is not None
+    }
+    assert bonus["Январь"] == 1161.46
+    assert bonus["Сентябрь"] == -240400  # (1 161,46 - 240 400) - выплаченные 1 161,46
+    assert bonus["Октябрь"] == -254238.54  # 1 161,46 - 255 400, отрицательное не вычитается
+    assert bonus["Ноябрь"] == 626385  # 881 785 - 255 400
+
+
+def test_refused_external_orders_are_not_shown_on_profitability(db_session: Session) -> None:
+    """Отказной внешний ЗН не выводится на лист «Прибыльность» и не даёт ни сумм, ни поступлений."""
+    car = "MAZDA № А011АА77 VIN CAR11"
+    refused = _order(
+        external_number="ПМ11-ОТК",
+        repair_type="Страховой",
+        car_key="CAR11",
+        vehicle_description=car,
+        payer_name="АО «Страховая»",
+        amount=Decimal("0"),
+        status="Отказ",
+    )
+    real = _order(
+        external_number="ПМ11",
+        repair_type="Страховой",
+        car_key="CAR11",
+        vehicle_description=car,
+        payer_name="АО «Страховая»",
+        amount=Decimal("50000"),
+        closed_date=datetime(2026, 9, 20, 9, tzinfo=UTC),
+    )
+    db_session.add_all([refused, real])
+    db_session.flush()
+    db_session.add_all(
+        [
+            _pay(refused, "1000", datetime(2026, 1, 15, 9, tzinfo=UTC), "r1"),
+            _pay(real, "50000", datetime(2026, 10, 22, 9, tzinfo=UTC), "r2"),
+        ]
+    )
+    db_session.commit()
+
+    profit = _sheets(db_session)["profitability"]
+    h = profit["headers"]
+    numbers = {row[h.index("Номер заказ наряда")] for row in profit["rows"]}
+    assert "ПМ11-ОТК" not in numbers
+    assert numbers == {"ПМ11"}
+    assert [row[h.index("Месяц")] for row in profit["rows"]] == [
+        "Октябрь"
+    ]  # январь отказного не виден
+    assert profit["rows"][0][h.index("Сумма поступления")] == 50000
