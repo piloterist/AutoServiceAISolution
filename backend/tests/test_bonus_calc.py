@@ -63,7 +63,8 @@ def test_invalid_period_and_group_are_rejected(client, auth_headers) -> None:
 
 
 def _fake_profit_sheet(rows):
-    headers = ["Год", "Месяц", "Автомобиль", "Бонусный фонд"]
+    headers = ["Год", "Месяц", "Автомобиль", "Прибыль/Убыток", "Бонусный фонд"]
+    rows = [[*row[:3], row[3], row[3]] for row in rows]  # прибыль = бонус, пустая у строк без цифр
     return {
         "built_at": "2026-12-25T10:00:00+00:00",
         "sheets": [
@@ -71,7 +72,7 @@ def _fake_profit_sheet(rows):
                 "key": "profitability",
                 "title": "Прибыльность",
                 "headers": headers,
-                "formats": [None, None, None, "money"],
+                "formats": [None, None, None, "money", "money"],
                 "rows": rows,
                 "row_colors": ["green"] * len(rows),
             }
@@ -198,3 +199,97 @@ def test_settings_validation(client, auth_headers) -> None:
         ).status_code
         == 422
     )
+
+
+# ---- «Страховщик»: исключение блоков листа «Прибыльность», предпросмотр и сохранение -------------
+
+
+def _fake_blocks_sheet():
+    """Лист: ноябрь - два блока (A: 1 000 000, B: 600 000), у каждого вторая строка без цифр."""
+    headers = ["Год", "Месяц", "Автомобиль", "Прибыль/Убыток", "Бонусный фонд"]
+    rows = [
+        [2026, "Октябрь", "X", 5.0, 5.0],  # другой месяц
+        [2026, "Ноябрь", "A", 1000000.0, 1000000.0],
+        [2026, "Ноябрь", "A (внутр.)", None, None],
+        [2026, "Ноябрь", "B", 600000.0, 600000.0],
+        [2026, "Ноябрь", "B (внутр.)", None, None],
+    ]
+    return {
+        "built_at": "2026-12-25T10:00:00+00:00",
+        "sheets": [
+            {
+                "key": "profitability",
+                "title": "Прибыльность",
+                "headers": headers,
+                "formats": [None, None, None, "money", "money"],
+                "rows": rows,
+                "row_colors": ["green"] * len(rows),
+            }
+        ],
+    }
+
+
+def test_preview_does_not_save_and_exclusion_changes_the_base(
+    client, auth_headers, monkeypatch
+) -> None:
+    from app.services import insurance_report_service
+
+    monkeypatch.setattr(
+        insurance_report_service, "get_report", lambda db, fresh=False: _fake_blocks_sheet()
+    )
+
+    def preview(excluded):
+        response = client.post(
+            f"{URL}/groups/insurance/preview",
+            headers=auth_headers,
+            json={"year": 2026, "month": 11, "excluded": excluded},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    full = preview([])
+    assert full["base"] == 1600000 and full["blocks"] == 2
+    assert len(full["sheet"]["rows"]) == 4  # только строки ноября
+    assert full["sheet"]["block_ids"] == [0, 0, 1, 1]  # у каждой строки - номер её блока
+    assert [t["amount"] for t in full["tiers"]] == [127500, 5000, 0]
+
+    without_b = preview([1])
+    assert without_b["base"] == 1000000 and without_b["excluded"] == [1]
+    assert without_b["bonus"] == 85000
+
+    # предпросмотр версию не создаёт
+    assert client.get(f"{URL}/groups/insurance", headers=auth_headers).json()["rows"] == []
+
+
+def test_save_keeps_exclusions_and_detects_changed_sheet(client, auth_headers, monkeypatch) -> None:
+    from app.services import insurance_report_service
+
+    sheet = {"current": _fake_blocks_sheet()}
+    monkeypatch.setattr(
+        insurance_report_service, "get_report", lambda db, fresh=False: sheet["current"]
+    )
+    shown = client.post(
+        f"{URL}/groups/insurance/preview",
+        headers=auth_headers,
+        json={"year": 2026, "month": 11, "excluded": [1]},
+    ).json()
+
+    saved = client.post(
+        f"{URL}/groups/insurance/calculate",
+        headers={**auth_headers, "X-Actor-Name": "%D0%98%D0%B2%D0%B0%D0%BD"},
+        json={"year": 2026, "month": 11, "excluded": [1], "signature": shown["signature"]},
+    )
+    assert saved.status_code == 201, saved.text
+    body = saved.json()
+    assert body["bonus_fund"] == 1000000  # блок B исключён
+    assert body["details"]["excluded"] == [1]
+    assert len(body["details"]["sheet"]["rows"]) == 5  # в версии лист хранится целиком
+
+    # данные листа изменились после предпросмотра: сохранять расчёт по старым цифрам нельзя
+    sheet["current"]["sheets"][0]["rows"][1][4] = 999.0
+    stale = client.post(
+        f"{URL}/groups/insurance/calculate",
+        headers=auth_headers,
+        json={"year": 2026, "month": 11, "excluded": [1], "signature": shown["signature"]},
+    )
+    assert stale.status_code == 409

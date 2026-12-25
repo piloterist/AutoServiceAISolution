@@ -3295,6 +3295,8 @@ export type BonusCalcSheet = {
   formats: (string | null)[];
   rows: (string | number | null)[][];
   row_colors?: string[] | null;
+  /** Номер блока расчётного месяца у каждой строки (на нём галка «Исключить»); null - вне месяца. */
+  block_ids: (number | null)[];
   built_at: string;
 };
 
@@ -3309,6 +3311,11 @@ export type BonusCalcDetails = {
   bonus: number;
   salary: number;
   total: number;
+  /** Исключённые из расчёта блоки (номера из sheet.block_ids). */
+  excluded: number[];
+  blocks: number;
+  /** Подпись данных листа, которые видел пользователь (защита «Сохранить» от устаревших цифр). */
+  signature: string;
   sheet: BonusCalcSheet;
 };
 
@@ -3355,12 +3362,24 @@ export function calculateBonus(
   year: number,
   month: number,
   actorName: string,
+  excluded: number[] = [],
+  signature?: string,
 ): Promise<BonusCalcDetail> {
   return backendPost(
     `/api/v1/bonus-calc/groups/${group}/calculate`,
-    { year, month },
+    { year, month, excluded, signature },
     { "X-Actor-Name": encodeURIComponent(actorName) },
   );
+}
+
+/** Расчёт без сохранения («Рассчитать» до «Сохранить»): цифры формы и строки листа за месяц. */
+export function previewBonus(
+  group: BonusCalcGroupKey,
+  year: number,
+  month: number,
+  excluded: number[],
+): Promise<BonusCalcDetails> {
+  return backendPost(`/api/v1/bonus-calc/groups/${group}/preview`, { year, month, excluded });
 }
 
 export function getBonusCalcItem(id: string): Promise<BonusCalcDetail> {

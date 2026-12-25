@@ -19,6 +19,9 @@ router = APIRouter(
 class CalculateRequest(BaseModel):
     year: int
     month: int
+    # «Страховщик»: исключённые блоки листа «Прибыльность» и подпись данных, что видел пользователь
+    excluded: list[int] = []
+    signature: str | None = None
 
 
 def _actor_name(raw: str | None) -> str | None:
@@ -78,7 +81,27 @@ def calculate(
     x_actor_name: str | None = Header(default=None),
 ) -> dict:
     try:
-        return svc.calculate(db, group_key, payload.year, payload.month, _actor_name(x_actor_name))
+        return svc.calculate(
+            db,
+            group_key,
+            payload.year,
+            payload.month,
+            _actor_name(x_actor_name),
+            {"excluded": payload.excluded, "signature": payload.signature},
+        )
+    except svc.StaleSheetError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except svc.BonusCalcError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+
+
+@router.post("/groups/{group_key}/preview")
+def preview(group_key: str, payload: CalculateRequest, db: Session = Depends(get_db)) -> dict:
+    """Расчёт без сохранения: цифры формы и строки листа «Прибыльность» за месяц."""
+    try:
+        return svc.preview(db, group_key, payload.year, payload.month, payload.excluded)
     except svc.BonusCalcError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)

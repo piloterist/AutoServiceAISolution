@@ -5,7 +5,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminModal } from "@/components/settings/AdminModal";
 import { BonusSheetSnapshot } from "./BonusSheetSnapshot";
 import { BonusSlideForm } from "./BonusSlideForm";
-import type { BonusCalcConfig, BonusCalcDetail, BonusCalcGroupKey, BonusCalcRow } from "@/lib/backend-api";
+import type {
+  BonusCalcConfig,
+  BonusCalcDetail,
+  BonusCalcDetails,
+  BonusCalcGroupKey,
+  BonusCalcRow,
+} from "@/lib/backend-api";
 
 const GROUPS: { key: BonusCalcGroupKey; label: string }[] = [
   { key: "manager", label: "Управляющий" },
@@ -69,8 +75,9 @@ export function BonusCalcView() {
   const [calcYear, setCalcYear] = useState(() => previousMonth().year);
   const [calcMonth, setCalcMonth] = useState(() => previousMonth().month);
   const [calculating, setCalculating] = useState(false);
-  // «Страховщик»: результат расчёта показывается в той же форме (слайд), окно не закрывается.
-  const [calcResult, setCalcResult] = useState<BonusCalcDetail | null>(null);
+  // «Страховщик»: «Рассчитать» показывает результат в форме (слайд) и строки листа «Прибыльность» с галкой
+  // «Исключить»; версия создаётся только по «Сохранить».
+  const [preview, setPreview] = useState<BonusCalcDetails | null>(null);
 
   const [detail, setDetail] = useState<BonusCalcDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -113,6 +120,34 @@ export function BonusCalcView() {
       return next;
     });
 
+  const runPreview = async (excluded: number[]) => {
+    setCalculating(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/bonus-calc/groups/${group}/preview`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ year: calcYear, month: calcMonth, excluded }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+      setPreview(body as BonusCalcDetails);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось выполнить расчёт");
+    } finally {
+      setCalculating(false);
+    }
+  };
+
+  const toggleExcluded = (block: number) => {
+    if (!preview || calculating) return;
+    const next = preview.excluded.includes(block)
+      ? preview.excluded.filter((n) => n !== block)
+      : [...preview.excluded, block];
+    void runPreview(next);
+  };
+
+  /** «Сохранить» (Страховщик) и «ОК» (остальные закладки): создаёт версию расчёта и закрывает окно. */
   const runCalculation = async () => {
     setCalculating(true);
     setError(null);
@@ -120,19 +155,23 @@ export function BonusCalcView() {
       const res = await fetch(`/api/bonus-calc/groups/${group}/calculate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ year: calcYear, month: calcMonth }),
+        body: JSON.stringify({
+          year: calcYear,
+          month: calcMonth,
+          excluded: preview?.excluded ?? [],
+          signature: preview?.signature,
+        }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-      if (group === "insurance") {
-        setCalcResult(body as BonusCalcDetail);
-      } else {
-        setCalcOpen(false);
-      }
+      setCalcOpen(false);
+      setPreview(null);
       load(group);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось выполнить расчёт");
-      setCalcOpen(false);
+      // устаревшие данные листа: окно остаётся открытым, кнопка снова «Рассчитать»
+      const message = err instanceof Error ? err.message : "Не удалось сохранить расчёт";
+      setError(message);
+      if (message.includes("изменились")) setPreview(null);
     } finally {
       setCalculating(false);
     }
@@ -240,7 +279,7 @@ export function BonusCalcView() {
             const prev = previousMonth();
             setCalcYear(prev.year);
             setCalcMonth(prev.month);
-            setCalcResult(null);
+            setPreview(null);
             setCalcOpen(true);
           }}
         >
@@ -295,7 +334,7 @@ export function BonusCalcView() {
               value={calcYear}
               onChange={(event) => {
                 setCalcYear(Number(event.target.value));
-                setCalcResult(null);
+                setPreview(null);
               }}
             />
           </label>
@@ -305,7 +344,7 @@ export function BonusCalcView() {
               value={calcMonth}
               onChange={(event) => {
                 setCalcMonth(Number(event.target.value));
-                setCalcResult(null);
+                setPreview(null);
               }}
             >
               {MONTHS.map((name, index) => (
@@ -322,12 +361,22 @@ export function BonusCalcView() {
         </div>
         {group === "insurance" && (
           <>
-            <BonusSlideForm details={calcResult?.details ?? null} config={config} />
-            {calcResult && (
-              <p className="admin-hint">
-                Создана версия {calcResult.version} за {calcResult.month_name} {calcResult.year}, лист «Прибыльность» на
-                момент расчёта сохранён в версии.
-              </p>
+            {error && <p className="admin-form-error">{error}</p>}
+            <BonusSlideForm details={preview} config={config} />
+            {preview && (
+              <>
+                <p className="admin-hint">
+                  Строки листа «Прибыльность» за {preview.month_name} {preview.year}. Отметьте «Исключить» - блок станет
+                  серым и не войдёт в расчёт. Версия создаётся по кнопке «Сохранить».
+                </p>
+                <BonusSheetSnapshot
+                  sheet={preview.sheet}
+                  year={preview.year}
+                  monthName={preview.month_name}
+                  excluded={preview.excluded}
+                  onToggle={toggleExcluded}
+                />
+              </>
             )}
           </>
         )}
@@ -336,8 +385,13 @@ export function BonusCalcView() {
           <button type="button" className="admin-btn" onClick={() => setCalcOpen(false)} disabled={calculating}>
             {group === "insurance" ? "Закрыть" : "Отмена"}
           </button>
-          <button type="button" className="admin-btn admin-btn-primary" onClick={runCalculation} disabled={calculating}>
-            {calculating ? "Расчёт…" : group === "insurance" ? "Рассчитать" : "ОК"}
+          <button
+            type="button"
+            className="admin-btn admin-btn-primary"
+            onClick={group === "insurance" && !preview ? () => void runPreview([]) : runCalculation}
+            disabled={calculating}
+          >
+            {calculating ? "Расчёт…" : group !== "insurance" ? "ОК" : preview ? "Сохранить" : "Рассчитать"}
           </button>
         </div>
       </AdminModal>
@@ -360,7 +414,12 @@ export function BonusCalcView() {
         {detail?.details && (
           <div className="bonus-calc-detail">
             <BonusSlideForm details={detail.details} />
-            <BonusSheetSnapshot sheet={detail.details.sheet} year={detail.year} monthName={detail.month_name} />
+            <BonusSheetSnapshot
+              sheet={detail.details.sheet}
+              year={detail.year}
+              monthName={detail.month_name}
+              excluded={detail.details.excluded}
+            />
           </div>
         )}
         {detail && !detail.details && (

@@ -22,20 +22,27 @@ export function BonusSheetSnapshot({
   sheet,
   year,
   monthName,
+  excluded = [],
+  onToggle,
 }: {
   sheet: BonusCalcSheet;
   year: number;
   monthName: string;
+  /** Исключённые из расчёта блоки (серые строки). */
+  excluded?: number[];
+  /** Есть - галка «Исключить» работает (форма «Рассчитать»); нет - только показ (версия расчёта). */
+  onToggle?: (block: number) => void;
 }) {
   const [onlyPeriod, setOnlyPeriod] = useState(true);
+  const hasOutside = sheet.block_ids.some((id) => id === null);
   const yearCol = sheet.headers.indexOf("Год");
   const monthCol = sheet.headers.indexOf("Месяц");
   const rows = useMemo(
     () =>
       sheet.rows
         .map((row, index) => ({ row, index, inPeriod: row[yearCol] === year && row[monthCol] === monthName }))
-        .filter((r) => !onlyPeriod || r.inPeriod),
-    [sheet, onlyPeriod, yearCol, monthCol, year, monthName],
+        .filter((r) => !hasOutside || !onlyPeriod || r.inPeriod),
+    [sheet, onlyPeriod, hasOutside, yearCol, monthCol, year, monthName],
   );
   const built = new Date(sheet.built_at).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" });
 
@@ -45,10 +52,12 @@ export function BonusSheetSnapshot({
         <strong>
           {sheet.title} на момент расчёта ({built})
         </strong>
-        <label className="settings-checkbox">
-          <input type="checkbox" checked={onlyPeriod} onChange={(e) => setOnlyPeriod(e.target.checked)} />
-          Только {monthName} {year}
-        </label>
+        {hasOutside && (
+          <label className="settings-checkbox">
+            <input type="checkbox" checked={onlyPeriod} onChange={(e) => setOnlyPeriod(e.target.checked)} />
+            Только {monthName} {year}
+          </label>
+        )}
         <span className="admin-hint">
           Строк: {rows.length} из {sheet.rows.length}
         </span>
@@ -57,6 +66,7 @@ export function BonusSheetSnapshot({
         <table className="budget-table insurance-table">
           <thead>
             <tr>
+              <th className="bonus-exclude-col">Исключить</th>
               {sheet.headers.map((h, col) => (
                 <th key={col}>{h}</th>
               ))}
@@ -68,11 +78,25 @@ export function BonusSheetSnapshot({
                 key={index}
                 className={[
                   sheet.row_colors ? `insurance-row--${sheet.row_colors[index]}` : "",
-                  inPeriod && !onlyPeriod ? "insurance-row--selected" : "",
+                  inPeriod && hasOutside && !onlyPeriod ? "insurance-row--selected" : "",
+                  sheet.block_ids[index] !== null && excluded.includes(sheet.block_ids[index] as number)
+                    ? "bonus-row--excluded"
+                    : "",
                 ]
                   .filter(Boolean)
                   .join(" ")}
               >
+                <td className="bonus-exclude-col">
+                  {sheet.block_ids[index] !== null && (
+                    <input
+                      type="checkbox"
+                      checked={excluded.includes(sheet.block_ids[index] as number)}
+                      disabled={!onToggle}
+                      onChange={() => onToggle?.(sheet.block_ids[index] as number)}
+                      aria-label="Исключить из расчёта"
+                    />
+                  )}
+                </td>
                 {row.map((value, col) => {
                   const format = sheet.formats[col];
                   const numeric = format === "number" || format === "money" || format === "int";

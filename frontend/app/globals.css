@@ -6986,6 +6986,19 @@ main:has(.cockpit-page) {
   max-width: 96vw;
 }
 
+/* Исключённые из расчёта строки листа «Прибыльность» - серые. */
+.insurance-table tbody tr.bonus-row--excluded td {
+  background-color: var(--surface2);
+  background-image: none;
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+
+.bonus-exclude-col {
+  width: 4.5rem;
+  text-align: center;
+}
+
 .bonus-settings input[type="text"] {
   width: 12rem;
   max-width: 100%;

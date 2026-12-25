@@ -12,12 +12,24 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
   try {
     const { group } = await params;
-    const body = (await request.json()) as { year?: number; month?: number };
+    const body = (await request.json()) as {
+      year?: number;
+      month?: number;
+      excluded?: number[];
+      signature?: string;
+    };
     if (!body.year || !body.month) {
       return NextResponse.json({ error: "Укажите год и месяц" }, { status: 400 });
     }
     return NextResponse.json(
-      await calculateBonus(group as BonusCalcGroupKey, Number(body.year), Number(body.month), user.fullName),
+      await calculateBonus(
+        group as BonusCalcGroupKey,
+        Number(body.year),
+        Number(body.month),
+        user.fullName,
+        body.excluded ?? [],
+        body.signature,
+      ),
       { status: 201 },
     );
   } catch (err) {
