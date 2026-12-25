@@ -35,8 +35,8 @@ export function BonusSheetSnapshot({
 }) {
   const [onlyPeriod, setOnlyPeriod] = useState(true);
   const hasOutside = sheet.block_ids.some((id) => id === null);
-  const yearCol = sheet.headers.indexOf("Год");
-  const monthCol = sheet.headers.indexOf("Месяц");
+  // Колонка «Направление» в окне расчёта не нужна.
+  const hiddenCols = new Set(sheet.headers.map((h, i) => (h === "Направление" ? i : -1)).filter((i) => i >= 0));
   // По одной строке на каждую машину - первая строка блока, в которой стоят цифры; строки внутренних ЗН
   // блока не выводятся. Остальные строки листа (вне расчётного месяца) показываются целиком.
   const rows = useMemo(
@@ -69,14 +69,12 @@ export function BonusSheetSnapshot({
           Машин: {rows.filter((r) => r.inPeriod).length}
         </span>
       </div>
-      <div className="insurance-scroll">
+      <div className="insurance-scroll bonus-sheet-scroll">
         <table className="budget-table insurance-table">
           <thead>
             <tr>
               <th className="bonus-exclude-col">Исключить</th>
-              {sheet.headers.map((h, col) => (
-                <th key={col}>{h}</th>
-              ))}
+              {sheet.headers.map((h, col) => (hiddenCols.has(col) ? null : <th key={col}>{h}</th>))}
             </tr>
           </thead>
           <tbody>
@@ -105,6 +103,7 @@ export function BonusSheetSnapshot({
                   )}
                 </td>
                 {row.map((value, col) => {
+                  if (hiddenCols.has(col)) return null;
                   const format = sheet.formats[col];
                   const numeric = format === "number" || format === "money" || format === "int";
                   return (

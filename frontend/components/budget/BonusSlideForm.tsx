@@ -36,6 +36,7 @@ export function BonusSlideForm({
     tier.to === null ? `свыше ${number0(tier.from)} ₽` : `${number0(tier.from)} — ${number0(tier.to)} ₽`;
   return (
     <div className="bonus-slide">
+      <div className="bonus-slide-col bonus-slide-intro">
       <div className="bonus-slide-title">Расчет ежемесячного дохода</div>
       <div className="admin-hint">Бонус считается по прогрессивной шкале, затем складывается с фиксированной частью оклада</div>
 
@@ -46,6 +47,7 @@ export function BonusSlideForm({
             <div className="bonus-tier-rate">{percent(tier.rate)}</div>
           </div>
         ))}
+      </div>
       </div>
 
       <div className="bonus-slide-block">

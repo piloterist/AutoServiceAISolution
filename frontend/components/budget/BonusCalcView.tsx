@@ -325,6 +325,7 @@ export function BonusCalcView() {
         title={group === "insurance" ? "Рассчитать бонус: Страховщик" : "Рассчитать бонус"}
         onClose={() => setCalcOpen(false)}
       >
+        <div className="bonus-calc-layout">
         <div className="admin-form">
           <label className="admin-field">
             <span>Год</span>
@@ -381,6 +382,7 @@ export function BonusCalcView() {
             )}
           </>
         )}
+        </div>
         <div className="admin-form-actions">
           <span className="admin-form-actions-spacer" />
           <button type="button" className="admin-btn" onClick={() => setCalcOpen(false)} disabled={calculating}>
