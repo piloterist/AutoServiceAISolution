@@ -37,12 +37,19 @@ export function BonusSheetSnapshot({
   const hasOutside = sheet.block_ids.some((id) => id === null);
   const yearCol = sheet.headers.indexOf("Год");
   const monthCol = sheet.headers.indexOf("Месяц");
+  // По одной строке на каждую машину - первая строка блока, в которой стоят цифры; строки внутренних ЗН
+  // блока не выводятся. Остальные строки листа (вне расчётного месяца) показываются целиком.
   const rows = useMemo(
     () =>
       sheet.rows
-        .map((row, index) => ({ row, index, inPeriod: row[yearCol] === year && row[monthCol] === monthName }))
-        .filter((r) => !hasOutside || !onlyPeriod || r.inPeriod),
-    [sheet, onlyPeriod, hasOutside, yearCol, monthCol, year, monthName],
+        .map((row, index) => ({
+          row,
+          index,
+          inPeriod: sheet.block_ids[index] !== null,
+          first: sheet.block_ids[index] !== null && (index === 0 || sheet.block_ids[index - 1] !== sheet.block_ids[index]),
+        }))
+        .filter((r) => (r.inPeriod ? r.first : hasOutside && !onlyPeriod)),
+    [sheet, onlyPeriod, hasOutside],
   );
   const built = new Date(sheet.built_at).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" });
 
@@ -59,7 +66,7 @@ export function BonusSheetSnapshot({
           </label>
         )}
         <span className="admin-hint">
-          Строк: {rows.length} из {sheet.rows.length}
+          Машин: {rows.filter((r) => r.inPeriod).length}
         </span>
       </div>
       <div className="insurance-scroll">

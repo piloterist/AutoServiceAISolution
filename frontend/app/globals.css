@@ -6982,8 +6982,27 @@ main:has(.cockpit-page) {
 }
 
 .bonus-calc-modal {
-  width: min(1500px, 96vw);
+  width: 96vw;
   max-width: 96vw;
+  max-height: 94vh;
+}
+
+/* В широком окне расчёта таблица листа «Прибыльность» крупнее (обычная таблица отчёта мелкая). */
+.bonus-calc-modal .insurance-table {
+  font-size: 1rem;
+}
+
+.bonus-calc-modal .insurance-table th,
+.bonus-calc-modal .insurance-table td {
+  padding: 0.55rem 0.7rem;
+}
+
+.bonus-calc-modal .insurance-scroll {
+  max-height: 55vh;
+}
+
+.bonus-calc-modal .bonus-slide {
+  max-width: 1100px;
 }
 
 /* Исключённые из расчёта строки листа «Прибыльность» - серые. */

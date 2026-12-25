@@ -321,6 +321,7 @@ export function BonusCalcView() {
       <AdminModal
         open={calcOpen}
         wide={group === "insurance"}
+        className={group === "insurance" ? "bonus-calc-modal" : undefined}
         title={group === "insurance" ? "Рассчитать бонус: Страховщик" : "Рассчитать бонус"}
         onClose={() => setCalcOpen(false)}
       >
