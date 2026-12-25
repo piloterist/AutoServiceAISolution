@@ -2531,7 +2531,12 @@ export type InsuranceSheet = {
   /** Только «Прибыльность»: цвет блока каждой строки (green | red | blue). */
   row_colors?: string[];
 };
-export type InsuranceReport = { built_at: string; sheets: InsuranceSheet[] };
+export type InsuranceReport = {
+  built_at: string;
+  sheets: InsuranceSheet[];
+  /** Номер ЗН -> id карточки (для ссылок в колонках с номером ЗН). */
+  order_ids?: Record<string, string>;
+};
 
 export function getInsuranceReport(fresh = false): Promise<InsuranceReport> {
   return backendGet<InsuranceReport>("/api/v1/insurance/report", fresh ? { fresh: "true" } : undefined);

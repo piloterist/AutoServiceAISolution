@@ -6928,16 +6928,81 @@ main:has(.cockpit-page) {
   font-variant-numeric: tabular-nums;
 }
 
+/* Цвета блоков, выделенной строки и ссылок - для светлой и тёмной тем (в тёмной светлые заливки
+   делали текст нечитаемым). */
+.insurance-table {
+  --ins-green: rgba(198, 239, 206, 0.55);
+  --ins-red: rgba(255, 199, 206, 0.55);
+  --ins-blue: rgba(189, 215, 238, 0.65);
+  --ins-hover: rgba(0, 0, 0, 0.06);
+  --ins-select: rgba(255, 214, 102, 0.8);
+  --ins-select-edge: #c28a00;
+  --ins-link: #0b57d0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .insurance-table {
+    --ins-green: rgba(62, 207, 142, 0.2);
+    --ins-red: rgba(255, 107, 94, 0.24);
+    --ins-blue: rgba(91, 141, 239, 0.3);
+    --ins-hover: rgba(255, 255, 255, 0.08);
+    --ins-select: rgba(240, 168, 78, 0.45);
+    --ins-select-edge: #f0a84e;
+    --ins-link: #8ab4ff;
+  }
+}
+
+:root[data-theme="dark"] .insurance-table {
+  --ins-green: rgba(62, 207, 142, 0.2);
+  --ins-red: rgba(255, 107, 94, 0.24);
+  --ins-blue: rgba(91, 141, 239, 0.3);
+  --ins-hover: rgba(255, 255, 255, 0.08);
+  --ins-select: rgba(240, 168, 78, 0.45);
+  --ins-select-edge: #f0a84e;
+  --ins-link: #8ab4ff;
+}
+
+.insurance-table th,
+.insurance-table td {
+  color: var(--text);
+}
+
+.insurance-table tbody tr {
+  cursor: pointer;
+}
+
+.insurance-table tbody tr:hover td {
+  background-image: linear-gradient(var(--ins-hover), var(--ins-hover));
+}
+
 .insurance-row--green td {
-  background: rgba(198, 239, 206, 0.55);
+  background-color: var(--ins-green);
 }
 
 .insurance-row--red td {
-  background: rgba(255, 199, 206, 0.55);
+  background-color: var(--ins-red);
 }
 
 .insurance-row--blue td {
-  background: rgba(189, 215, 238, 0.65);
+  background-color: var(--ins-blue);
+}
+
+.insurance-table tbody tr.insurance-row--selected td {
+  background-color: var(--ins-select);
+  background-image: none;
+  border-top: 1px solid var(--ins-select-edge);
+  border-bottom: 1px solid var(--ins-select-edge);
+  font-weight: 600;
+}
+
+.insurance-table tbody tr.insurance-row--selected td:first-child {
+  box-shadow: inset 3px 0 0 var(--ins-select-edge);
+}
+
+.insurance-link {
+  color: var(--ins-link);
+  font-weight: 600;
+  text-decoration: underline;
 }
 
 /* Строки из импорта с пометкой X: только Бюджет, в Бонусный фонд не идут. */

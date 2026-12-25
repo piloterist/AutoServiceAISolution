@@ -346,3 +346,13 @@ def test_refused_external_orders_are_not_shown_on_profitability(db_session: Sess
         "Октябрь"
     ]  # январь отказного не виден
     assert profit["rows"][0][h.index("Сумма поступления")] == 50000
+
+
+def test_report_gives_card_ids_for_order_number_columns(db_session: Session) -> None:
+    """Номера ЗН в колонках отчёта становятся ссылками на карточку: отчёт отдаёт номер -> id."""
+    external, internal = _cars_world(db_session)
+    report = svc.get_report(db_session, fresh=True)
+    ids = report["order_ids"]
+    assert ids["ПМ1"] == str(external.id)
+    assert ids["ЭП1"] == str(internal.id)
+    assert "ЭП2" not in ids  # внутренний ЗН чужой машины в отчёт не попал

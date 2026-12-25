@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { InsuranceReport, InsuranceSheet } from "@/lib/backend-api";
 
@@ -18,6 +19,31 @@ function formatCell(value: string | number | null, format: string | null): strin
 
 const isNumericFormat = (format: string | null) => format === "number" || format === "money" || format === "int";
 const isNumeric = isNumericFormat;
+
+/** Колонки с номером заказ-наряда (на вкладке это ссылки на карточку ЗН). */
+const LINK_HEADERS = new Set(["Заказ-наряд", "Внешний заказ-наряд", "Номер заказ-наряда", "Номер заказ наряда"]);
+
+/** Состояние вкладки переживает переход в карточку ЗН и «назад» (sessionStorage): лист, фильтры,
+ * выбранная строка и положение прокрутки. */
+const STATE_KEY = "insurance-view-state:v1";
+const BACK_HREF = "/budget?tab=insurance";
+
+type SavedState = {
+  active: string;
+  filters: Record<string, string[]>;
+  selected: string | null;
+  innerScroll: number;
+  windowScroll: number;
+};
+
+function readSavedState(): SavedState | null {
+  try {
+    const raw = window.sessionStorage.getItem(STATE_KEY);
+    return raw ? (JSON.parse(raw) as SavedState) : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Фильтр колонки: значения через запятую (ИЛИ). Для чисел - ещё >100, <100, >=, <=, !0, =5 (число
  * без знака ищется как часть отображаемого значения: «125» найдёт «125 000,00»). Для текста и дат -
@@ -84,6 +110,47 @@ export function InsuranceView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<Record<string, string[]>>({});
+  const [selected, setSelected] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pendingScroll = useRef<{ inner: number; win: number } | null>(null);
+  const stateRef = useRef<{ active: string; filters: Record<string, string[]>; selected: string | null }>({
+    active,
+    filters,
+    selected,
+  });
+  stateRef.current = { active, filters, selected };
+
+  const persist = useCallback((override?: Partial<SavedState>) => {
+    try {
+      const current = stateRef.current;
+      const state: SavedState = {
+        ...current,
+        innerScroll: scrollRef.current?.scrollTop ?? 0,
+        windowScroll: window.scrollY,
+        ...override,
+      };
+      window.sessionStorage.setItem(STATE_KEY, JSON.stringify(state));
+    } catch {
+      /* хранилище недоступно - состояние просто не сохранится */
+    }
+  }, []);
+
+  // Восстановление после возврата из карточки ЗН.
+  useEffect(() => {
+    const saved = readSavedState();
+    if (saved) {
+      setActive(saved.active);
+      setFilters(saved.filters ?? {});
+      setSelected(saved.selected);
+      pendingScroll.current = { inner: saved.innerScroll ?? 0, win: saved.windowScroll ?? 0 };
+    }
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (hydrated) persist();
+  }, [hydrated, active, filters, selected, persist]);
 
   const load = useCallback((fresh: boolean) => {
     setLoading(true);
@@ -131,6 +198,21 @@ export function InsuranceView() {
       return { ...prev, [sheet.key]: next };
     });
   };
+  // Прокрутка возвращается, когда отчёт загружен и строки уже отрисованы.
+  useEffect(() => {
+    const pending = pendingScroll.current;
+    if (!pending || loading || !sheet) return;
+    pendingScroll.current = null;
+    requestAnimationFrame(() => {
+      if (scrollRef.current) scrollRef.current.scrollTop = pending.inner;
+      window.scrollTo(0, pending.win);
+    });
+  }, [loading, sheet]);
+  const orderIds = report?.order_ids;
+  const linkCols = useMemo(
+    () => new Set((sheet?.headers ?? []).flatMap((h, col) => (LINK_HEADERS.has(h) ? [col] : []))),
+    [sheet],
+  );
   const builtAt = report ? new Date(report.built_at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : null;
 
   return (
@@ -184,7 +266,11 @@ export function InsuranceView() {
               {sheet.rows.length === 0 ? (
                 <p className="admin-hint">На этом листе сейчас нет строк.</p>
               ) : (
-                <div className="insurance-scroll">
+                <div
+                  className="insurance-scroll"
+                  ref={scrollRef}
+                  onScroll={() => persist()}
+                >
                   <table className="budget-table insurance-table">
                     <thead>
                       <tr>
@@ -216,18 +302,46 @@ export function InsuranceView() {
                       </tr>
                     </thead>
                     <tbody>
-                      {visibleRows.map(({ row, index }) => (
-                        <tr
-                          key={index}
-                          className={sheet.row_colors ? `insurance-row--${sheet.row_colors[index]}` : undefined}
-                        >
-                          {row.map((value, col) => (
-                            <td key={col} className={cellClass(sheet.formats[col], value)}>
-                              {formatCell(value, sheet.formats[col])}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
+                      {visibleRows.map(({ row, index }) => {
+                        const rowKey = `${sheet.key}:${index}`;
+                        const classes = [
+                          sheet.row_colors ? `insurance-row--${sheet.row_colors[index]}` : "",
+                          selected === rowKey ? "insurance-row--selected" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ");
+                        return (
+                          <tr
+                            key={index}
+                            className={classes || undefined}
+                            onClick={() => setSelected((prev) => (prev === rowKey ? null : rowKey))}
+                          >
+                            {row.map((value, col) => {
+                              const orderId =
+                                linkCols.has(col) && typeof value === "string" ? orderIds?.[value] : undefined;
+                              return (
+                                <td key={col} className={cellClass(sheet.formats[col], value)}>
+                                  {orderId ? (
+                                    <Link
+                                      href={`/work-orders/${orderId}?back=${encodeURIComponent(BACK_HREF)}`}
+                                      className="insurance-link"
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        setSelected(rowKey);
+                                        persist({ selected: rowKey });
+                                      }}
+                                    >
+                                      {value}
+                                    </Link>
+                                  ) : (
+                                    formatCell(value, sheet.formats[col])
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

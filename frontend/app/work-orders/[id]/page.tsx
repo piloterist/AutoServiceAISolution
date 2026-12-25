@@ -53,7 +53,9 @@ export default async function WorkOrderDetailPage({
   // query string.
   const safeBack = back && back.startsWith("/") && !back.startsWith("//") ? back : null;
   const backHref = safeBack ?? (from ? `/work-orders${from}` : "/work-orders");
-  const backLabel = safeBack?.startsWith("/budget")
+  const backLabel = safeBack?.includes("tab=insurance")
+    ? "← К отчёту «Страховые»"
+    : safeBack?.startsWith("/budget")
     ? "← К дебиторской задолженности"
     : safeBack?.startsWith("/telephony")
       ? "← Назад к доске задач"

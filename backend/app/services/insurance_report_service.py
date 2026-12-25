@@ -1196,6 +1196,29 @@ def build_sheets(db: Session) -> list[dict]:
     ]
 
 
+# Колонки с номером заказ-наряда: на вкладке они становятся ссылками на карточку ЗН.
+LINK_HEADERS = {"Заказ-наряд", "Внешний заказ-наряд", "Номер заказ-наряда", "Номер заказ наряда"}
+
+
+def _order_ids(db: Session, sheets: list[dict]) -> dict[str, str]:
+    """Номер ЗН -> id карточки для номеров из колонок LINK_HEADERS (при повторе - самый свежий)."""
+    numbers: set[str] = set()
+    for sheet in sheets:
+        for col, header in enumerate(sheet["headers"]):
+            if header in LINK_HEADERS:
+                numbers.update(
+                    row[col] for row in sheet["rows"] if isinstance(row[col], str) and row[col]
+                )
+    if not numbers:
+        return {}
+    rows = db.execute(
+        select(WorkOrder.external_number, WorkOrder.id)
+        .where(WorkOrder.external_number.in_(numbers))
+        .order_by(WorkOrder.document_date)
+    ).all()
+    return {number: str(order_id) for number, order_id in rows}
+
+
 _cache: dict = {"at": 0.0, "sheets": None}
 
 
@@ -1204,8 +1227,17 @@ def get_report(db: Session, *, fresh: bool = False) -> dict:
     now = time.monotonic()
     if fresh or _cache["sheets"] is None or now - _cache["at"] > CACHE_SECONDS:
         sheets = build_sheets(db)
-        _cache.update(at=now, sheets=sheets, built_at=datetime.datetime.now(datetime.UTC))
-    return {"built_at": _cache["built_at"].isoformat(), "sheets": _cache["sheets"]}
+        _cache.update(
+            at=now,
+            sheets=sheets,
+            order_ids=_order_ids(db, sheets),
+            built_at=datetime.datetime.now(datetime.UTC),
+        )
+    return {
+        "built_at": _cache["built_at"].isoformat(),
+        "sheets": _cache["sheets"],
+        "order_ids": _cache["order_ids"],
+    }
 
 
 def export_xlsx(db: Session) -> bytes:
