@@ -3280,17 +3280,74 @@ export type BonusCalcRow = {
   paid_by: string | null;
 };
 
+export type BonusCalcTier = {
+  from: number;
+  to: number | null;
+  rate: number;
+  part: number;
+  amount: number;
+};
+
+/** Лист, замороженный в версии расчёта (для «Страховщика» - «Прибыльность» на момент расчёта). */
+export type BonusCalcSheet = {
+  title: string;
+  headers: string[];
+  formats: (string | null)[];
+  rows: (string | number | null)[][];
+  row_colors?: string[] | null;
+  built_at: string;
+};
+
+/** Форма расчёта «Страховщика» (слайд «Расчет ежемесячного дохода») с цифрами на момент расчёта. */
+export type BonusCalcDetails = {
+  kind: "progressive";
+  year: number;
+  month: number;
+  month_name: string;
+  base: number;
+  tiers: BonusCalcTier[];
+  bonus: number;
+  salary: number;
+  total: number;
+  sheet: BonusCalcSheet;
+};
+
 export type BonusCalcDetail = BonusCalcRow & {
   /** Слепок исходных цифр на момент расчёта. */
   snapshot: { title: string; value: string | number | null; note?: string }[];
   /** Формулы с подстановкой цифр. */
   formulas: { title: string; formula: string; calc: string; result: string }[];
+  /** Форма расчёта и замороженный лист; null у закладок без формы. */
+  details: BonusCalcDetails | null;
 };
 
-export function getBonusCalcGroup(
-  group: BonusCalcGroupKey,
-): Promise<{ group_key: BonusCalcGroupKey; title: string; rows: BonusCalcRow[] }> {
+/** Настраиваемые параметры расчёта «Страховщика»: ступени шкалы (to - верхняя граница, null - без границы;
+ * rate - процент) и фиксированная часть оклада (Настройки -> Расчеты бонусов). */
+export type BonusCalcConfig = {
+  salary: number;
+  tiers: { to: number | null; rate: number }[];
+};
+
+export function getBonusCalcGroup(group: BonusCalcGroupKey): Promise<{
+  group_key: BonusCalcGroupKey;
+  title: string;
+  rows: BonusCalcRow[];
+  config: BonusCalcConfig | null;
+}> {
   return backendGet(`/api/v1/bonus-calc/groups/${group}`);
+}
+
+export function getBonusCalcSettings(
+  group: BonusCalcGroupKey,
+): Promise<{ group_key: BonusCalcGroupKey; title: string; config: BonusCalcConfig | null }> {
+  return backendGet(`/api/v1/bonus-calc/settings/${group}`);
+}
+
+export function saveBonusCalcSettings(
+  group: BonusCalcGroupKey,
+  config: BonusCalcConfig,
+): Promise<{ group_key: BonusCalcGroupKey; title: string; config: BonusCalcConfig }> {
+  return backendPut(`/api/v1/bonus-calc/settings/${group}`, config);
 }
 
 export function calculateBonus(
@@ -3298,7 +3355,7 @@ export function calculateBonus(
   year: number,
   month: number,
   actorName: string,
-): Promise<BonusCalcRow> {
+): Promise<BonusCalcDetail> {
   return backendPost(
     `/api/v1/bonus-calc/groups/${group}/calculate`,
     { year, month },

@@ -21,6 +21,7 @@ import type {
 } from "@/lib/backend-api";
 
 import { AuditLogTab } from "./AuditLogTab";
+import { BonusSettingsTab } from "./BonusSettingsTab";
 import { CamerasTab } from "./CamerasTab";
 import { CostItemsTab } from "./CostItemsTab";
 import { EmployeesTab } from "./EmployeesTab";
@@ -38,6 +39,7 @@ type TabKey =
   | "employees"
   | "telephony"
   | "finance"
+  | "bonus-calc"
   | "leads"
   | "cameras"
   | "plate-labeling"
@@ -50,6 +52,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "employees", label: "Сотрудники" },
   { key: "telephony", label: "IP-телефония" },
   { key: "finance", label: "Финансы" },
+  { key: "bonus-calc", label: "Расчеты бонусов" },
   { key: "leads", label: "Заявки" },
   { key: "cameras", label: "Камеры" },
   { key: "plate-labeling", label: "Разметка номеров" },
@@ -141,6 +144,7 @@ export function SettingsTabs({
         />
       )}
       {tab === "finance" && <CostItemsTab />}
+      {tab === "bonus-calc" && <BonusSettingsTab />}
       {tab === "leads" && <LeadsTab initialSettings={leadsSettings} />}
       {tab === "cameras" && <CamerasTab initialCameras={cameras} />}
       {tab === "plate-labeling" && <PlateLabelingTab />}

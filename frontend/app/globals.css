@@ -6888,6 +6888,113 @@ main:has(.cockpit-page) {
   text-align: right;
 }
 
+/* Форма расчёта бонуса «Страховщика» (как слайд «Расчет ежемесячного дохода»). */
+.bonus-slide {
+  display: grid;
+  gap: 0.9rem;
+  max-width: 760px;
+  margin: 0.75rem 0 1rem;
+}
+
+.bonus-slide-title {
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+
+.bonus-tiers {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+}
+
+.bonus-tier {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface2);
+  padding: 0.6rem 0.9rem;
+}
+
+.bonus-tier-rate {
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.bonus-slide-block {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.7rem 0.9rem;
+}
+
+.bonus-slide-heading {
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+
+.bonus-slide-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.bonus-slide-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.bonus-slide-value--total {
+  color: var(--ok);
+}
+
+.bonus-breakdown {
+  display: grid;
+  gap: 0.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bonus-breakdown-total {
+  font-weight: 700;
+  margin-top: 0.3rem;
+}
+
+.bonus-slide-income {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  flex-wrap: wrap;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface2);
+  padding: 0.8rem 1rem;
+}
+
+.bonus-slide-op {
+  font-size: 1.6rem;
+  color: var(--text-muted);
+}
+
+.bonus-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin: 0.5rem 0;
+}
+
+.bonus-calc-modal {
+  width: min(1500px, 96vw);
+  max-width: 96vw;
+}
+
+.bonus-settings input[type="text"] {
+  width: 12rem;
+  max-width: 100%;
+}
+
+.bonus-settings .admin-data-table {
+  max-width: 640px;
+}
+
 .bonus-calc-detail h3 {
   margin: 0.75rem 0 0.4rem;
   font-size: 1rem;

@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { AdminModal } from "@/components/settings/AdminModal";
-import type { BonusCalcDetail, BonusCalcGroupKey, BonusCalcRow } from "@/lib/backend-api";
+import { BonusSheetSnapshot } from "./BonusSheetSnapshot";
+import { BonusSlideForm } from "./BonusSlideForm";
+import type { BonusCalcConfig, BonusCalcDetail, BonusCalcGroupKey, BonusCalcRow } from "@/lib/backend-api";
 
 const GROUPS: { key: BonusCalcGroupKey; label: string }[] = [
   { key: "manager", label: "Управляющий" },
@@ -58,6 +60,7 @@ type Period = { key: string; latest: BonusCalcRow; older: BonusCalcRow[] };
 export function BonusCalcView() {
   const [group, setGroup] = useState<BonusCalcGroupKey>("manager");
   const [rows, setRows] = useState<BonusCalcRow[]>([]);
+  const [config, setConfig] = useState<BonusCalcConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -66,6 +69,8 @@ export function BonusCalcView() {
   const [calcYear, setCalcYear] = useState(() => previousMonth().year);
   const [calcMonth, setCalcMonth] = useState(() => previousMonth().month);
   const [calculating, setCalculating] = useState(false);
+  // «Страховщик»: результат расчёта показывается в той же форме (слайд), окно не закрывается.
+  const [calcResult, setCalcResult] = useState<BonusCalcDetail | null>(null);
 
   const [detail, setDetail] = useState<BonusCalcDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -79,6 +84,7 @@ export function BonusCalcView() {
         const body = await res.json();
         if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
         setRows(body.rows as BonusCalcRow[]);
+        setConfig((body.config as BonusCalcConfig | null) ?? null);
       })
       .catch((err: Error) => setError(err.message || "Не удалось загрузить расчёты"))
       .finally(() => setLoading(false));
@@ -118,7 +124,11 @@ export function BonusCalcView() {
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-      setCalcOpen(false);
+      if (group === "insurance") {
+        setCalcResult(body as BonusCalcDetail);
+      } else {
+        setCalcOpen(false);
+      }
       load(group);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось выполнить расчёт");
@@ -230,6 +240,7 @@ export function BonusCalcView() {
             const prev = previousMonth();
             setCalcYear(prev.year);
             setCalcMonth(prev.month);
+            setCalcResult(null);
             setCalcOpen(true);
           }}
         >
@@ -268,7 +279,12 @@ export function BonusCalcView() {
         </tbody>
       </table>
 
-      <AdminModal open={calcOpen} title="Рассчитать бонус" onClose={() => setCalcOpen(false)}>
+      <AdminModal
+        open={calcOpen}
+        wide={group === "insurance"}
+        title={group === "insurance" ? "Рассчитать бонус: Страховщик" : "Рассчитать бонус"}
+        onClose={() => setCalcOpen(false)}
+      >
         <div className="admin-form">
           <label className="admin-field">
             <span>Год</span>
@@ -277,12 +293,21 @@ export function BonusCalcView() {
               min={2020}
               max={2100}
               value={calcYear}
-              onChange={(event) => setCalcYear(Number(event.target.value))}
+              onChange={(event) => {
+                setCalcYear(Number(event.target.value));
+                setCalcResult(null);
+              }}
             />
           </label>
           <label className="admin-field">
             <span>Месяц</span>
-            <select value={calcMonth} onChange={(event) => setCalcMonth(Number(event.target.value))}>
+            <select
+              value={calcMonth}
+              onChange={(event) => {
+                setCalcMonth(Number(event.target.value));
+                setCalcResult(null);
+              }}
+            >
               {MONTHS.map((name, index) => (
                 <option key={name} value={index + 1}>
                   {name}
@@ -295,13 +320,24 @@ export function BonusCalcView() {
             (первую, если за этот месяц расчёта ещё не было).
           </p>
         </div>
+        {group === "insurance" && (
+          <>
+            <BonusSlideForm details={calcResult?.details ?? null} config={config} />
+            {calcResult && (
+              <p className="admin-hint">
+                Создана версия {calcResult.version} за {calcResult.month_name} {calcResult.year}, лист «Прибыльность» на
+                момент расчёта сохранён в версии.
+              </p>
+            )}
+          </>
+        )}
         <div className="admin-form-actions">
           <span className="admin-form-actions-spacer" />
           <button type="button" className="admin-btn" onClick={() => setCalcOpen(false)} disabled={calculating}>
-            Отмена
+            {group === "insurance" ? "Закрыть" : "Отмена"}
           </button>
           <button type="button" className="admin-btn admin-btn-primary" onClick={runCalculation} disabled={calculating}>
-            {calculating ? "Расчёт…" : "ОК"}
+            {calculating ? "Расчёт…" : group === "insurance" ? "Рассчитать" : "ОК"}
           </button>
         </div>
       </AdminModal>
@@ -309,6 +345,7 @@ export function BonusCalcView() {
       <AdminModal
         open={detail !== null || detailLoading}
         wide
+        className="bonus-calc-modal"
         title={
           detail
             ? `Расчет: ${GROUPS.find((g) => g.key === detail.group_key)?.label}, ${detail.month_name} ${detail.year}, версия ${detail.version}`
@@ -320,7 +357,13 @@ export function BonusCalcView() {
         }}
       >
         {detailLoading && <p className="admin-hint">Загрузка…</p>}
-        {detail && (
+        {detail?.details && (
+          <div className="bonus-calc-detail">
+            <BonusSlideForm details={detail.details} />
+            <BonusSheetSnapshot sheet={detail.details.sheet} year={detail.year} monthName={detail.month_name} />
+          </div>
+        )}
+        {detail && !detail.details && (
           <div className="bonus-calc-detail">
             <h3>Исходные цифры (слепок на момент расчёта)</h3>
             <table className="data-table admin-data-table">

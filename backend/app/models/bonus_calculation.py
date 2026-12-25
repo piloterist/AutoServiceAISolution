@@ -46,6 +46,10 @@ class BonusCalculation(Base):
     # Формулы с подстановкой: [{"title": ..., "formula": ..., "calc": ..., "result": ...}].
     formulas: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
 
+    # Данные версии для формы «Показать расчет»: значения формы расчёта и замороженный на момент
+    # расчёта лист («Прибыльность» у закладки «Страховщик»). None - у закладок без формы.
+    details: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
     calculated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -60,3 +64,17 @@ class BonusCalculation(Base):
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return f"<BonusCalculation {self.group_key} {self.year}-{self.month:02d} v{self.version}>"
+
+
+class BonusCalcSettings(Base):
+    """Параметры расчёта по закладке (Настройки -> Расчеты бонусов): для «Страховщика» - ступени
+    шкалы (до какой суммы, какой процент) и фиксированная часть оклада. Нет строки - значения
+    по умолчанию из services/bonus_calc_service.py."""
+
+    __tablename__ = "bonus_calc_settings"
+
+    group_key: Mapped[str] = mapped_column(String(20), primary_key=True)
+    config: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )

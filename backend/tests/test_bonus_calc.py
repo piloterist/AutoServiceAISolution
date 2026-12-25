@@ -57,3 +57,144 @@ def test_invalid_period_and_group_are_rejected(client, auth_headers) -> None:
     assert _calc(client, auth_headers, "insurance", 2026, 13).status_code == 422
     assert _calc(client, auth_headers, "unknown", 2026, 11).status_code == 422
     assert client.get(f"{URL}/groups/unknown", headers=auth_headers).status_code == 404
+
+
+# ---- Страховщик: прогрессивная шкала от базы «Бонусный фонд» листа «Прибыльность» ---------
+
+
+def _fake_profit_sheet(rows):
+    headers = ["Год", "Месяц", "Автомобиль", "Бонусный фонд"]
+    return {
+        "built_at": "2026-12-25T10:00:00+00:00",
+        "sheets": [
+            {
+                "key": "profitability",
+                "title": "Прибыльность",
+                "headers": headers,
+                "formats": [None, None, None, "money"],
+                "rows": rows,
+                "row_colors": ["green"] * len(rows),
+            }
+        ],
+    }
+
+
+def test_progressive_bonus_matches_the_slide_example() -> None:
+    from decimal import Decimal
+
+    from app.services.bonus_calc_service import progressive_bonus
+
+    tiers = progressive_bonus(Decimal("1031000"))
+    assert [t["part"] for t in tiers] == [1031000, 0, 0]
+    assert sum(t["amount"] for t in tiers) == 87635  # слайд: 1 031 000 x 8,5% = 87 635
+
+    tiers = progressive_bonus(Decimal("2500000"))  # значение по умолчанию в макросе презентации
+    assert [t["amount"] for t in tiers] == [127500, 25000, 12500]
+
+    assert [t["amount"] for t in progressive_bonus(Decimal("-5000"))] == [0, 0, 0]
+
+
+def test_insurance_calculation_takes_the_base_from_the_profitability_sheet(
+    client, auth_headers, monkeypatch
+) -> None:
+    from app.services import insurance_report_service
+
+    rows = [
+        [2026, "Ноябрь", "A", 1500000.0],
+        [2026, "Ноябрь", "A (внутренний)", None],  # значения только в первой строке блока
+        [2026, "Ноябрь", "B", 31000.0],
+        [2026, "Октябрь", "C", 999999.0],  # другой месяц - не в базе
+    ]
+    monkeypatch.setattr(
+        insurance_report_service,
+        "get_report",
+        lambda db, fresh=False: _fake_profit_sheet(rows),
+    )
+
+    created = _calc(client, auth_headers, "insurance", 2026, 11)
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["bonus_fund"] == 1531000  # база = Бонусный фонд за ноябрь
+    assert body["bonus"] == 127500 + 1000 * 0.05 * 31  # 1 500 000 x 8,5% + 31 000 x 5% = 129 050
+    details = body["details"]
+    assert details["salary"] == 120000
+    assert details["total"] == body["bonus"] + 120000
+    assert len(details["sheet"]["rows"]) == 4  # лист «Прибыльность» сохранён целиком
+
+    # лист заморожен в версии: позже в отчёте строки меняются, а версия остаётся прежней
+    rows.append([2026, "Ноябрь", "D", 500000.0])
+    again = client.get(f"{URL}/items/{body['id']}", headers=auth_headers).json()
+    assert len(again["details"]["sheet"]["rows"]) == 4
+
+
+# ---- Настройки -> Расчеты бонусов: ступени и фиксированная часть «Страховщика» -------------------
+
+
+def test_settings_default_save_and_use_in_calculation(client, auth_headers, monkeypatch) -> None:
+    from app.services import insurance_report_service
+
+    defaults = client.get(f"{URL}/settings/insurance", headers=auth_headers).json()["config"]
+    assert defaults["salary"] == 120000
+    assert [(t["to"], t["rate"]) for t in defaults["tiers"]] == [
+        (1500000, 8.5),
+        (2000000, 5),
+        (None, 2.5),
+    ]
+
+    saved = client.put(
+        f"{URL}/settings/insurance",
+        headers=auth_headers,
+        json={
+            "salary": 100000,
+            "tiers": [{"to": 1000000, "rate": 10}, {"to": None, "rate": 4}],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["config"]["tiers"][1]["to"] is None  # последняя ступень - без границы
+
+    rows = [[2026, "Ноябрь", "A", 1500000.0]]
+    monkeypatch.setattr(
+        insurance_report_service, "get_report", lambda db, fresh=False: _fake_profit_sheet(rows)
+    )
+    body = _calc(client, auth_headers, "insurance", 2026, 11).json()
+    assert body["bonus"] == 100000 + 500000 * 0.04  # 1 000 000 x 10% + 500 000 x 4% = 120 000
+    assert body["details"]["salary"] == 100000
+    assert body["details"]["total"] == 220000
+    assert [t["rate"] for t in body["details"]["tiers"]] == [0.1, 0.04]
+    # список закладки отдаёт текущие настройки (для формы расчёта до нажатия «Рассчитать»)
+    listing = client.get(f"{URL}/groups/insurance", headers=auth_headers).json()
+    assert listing["config"]["salary"] == 100000
+
+
+def test_settings_validation(client, auth_headers) -> None:
+    def put(payload):
+        return client.put(f"{URL}/settings/insurance", headers=auth_headers, json=payload)
+
+    ok_tiers = [{"to": 1000, "rate": 5}, {"to": None, "rate": 2}]
+    assert put({"salary": -1, "tiers": ok_tiers}).status_code == 422
+    assert put({"salary": 1, "tiers": []}).status_code == 422
+    assert (
+        put(
+            {"salary": 1, "tiers": [{"to": 1000, "rate": 120}, {"to": None, "rate": 2}]}
+        ).status_code
+        == 422
+    )
+    assert (
+        put(
+            {
+                "salary": 1,
+                "tiers": [
+                    {"to": 2000, "rate": 5},
+                    {"to": 1000, "rate": 3},
+                    {"to": None, "rate": 2},
+                ],
+            }
+        ).status_code
+        == 422
+    )  # границы должны расти
+    assert (
+        client.put(
+            f"{URL}/settings/manager", headers=auth_headers, json={"salary": 1, "tiers": ok_tiers}
+        ).status_code
+        == 422
+    )

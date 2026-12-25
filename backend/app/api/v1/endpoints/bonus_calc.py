@@ -35,7 +35,39 @@ def list_versions(group_key: str, db: Session = Depends(get_db)) -> dict:
         rows = svc.list_versions(db, group_key)
     except svc.BonusCalcError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    return {"group_key": group_key, "title": svc.GROUPS[group_key], "rows": rows}
+    return {
+        "group_key": group_key,
+        "title": svc.GROUPS[group_key],
+        "rows": rows,
+        "config": svc.get_config(db, group_key),
+    }
+
+
+class SettingsWrite(BaseModel):
+    salary: float
+    tiers: list[dict]
+
+
+@router.get("/settings/{group_key}")
+def read_settings(group_key: str, db: Session = Depends(get_db)) -> dict:
+    if group_key not in svc.GROUPS:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Неизвестная закладка")
+    return {
+        "group_key": group_key,
+        "title": svc.GROUPS[group_key],
+        "config": svc.get_config(db, group_key),
+    }
+
+
+@router.put("/settings/{group_key}")
+def write_settings(group_key: str, payload: SettingsWrite, db: Session = Depends(get_db)) -> dict:
+    try:
+        config = svc.save_config(db, group_key, payload.model_dump())
+    except svc.BonusCalcError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+    return {"group_key": group_key, "title": svc.GROUPS[group_key], "config": config}
 
 
 @router.post("/groups/{group_key}/calculate", status_code=status.HTTP_201_CREATED)
