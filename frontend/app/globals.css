@@ -6995,21 +6995,21 @@ main:has(.cockpit-page) {
   overflow: hidden;
 }
 
-.bonus-calc-layout {
+.bonus-calc-modal .bonus-calc-layout {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
 }
 
-.bonus-calc-layout > .admin-form {
+.bonus-calc-modal .bonus-calc-layout > .admin-form {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.75rem;
 }
 
-.bonus-calc-layout > .admin-form .settings-description {
+.bonus-calc-modal .bonus-calc-layout > .admin-form .settings-description {
   display: none;
 }
 
