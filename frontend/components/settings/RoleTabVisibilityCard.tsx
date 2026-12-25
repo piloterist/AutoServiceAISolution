@@ -20,6 +20,7 @@ type FormState = {
   videoJobsManage: boolean;
   cashView: boolean;
   plannerAnyStatusOrders: boolean;
+  bonusCalc: boolean;
 };
 
 function emptyForm(takenRoles: string[]): FormState {
@@ -33,6 +34,7 @@ function emptyForm(takenRoles: string[]): FormState {
     videoJobsManage: false,
     cashView: true,
     plannerAnyStatusOrders: false,
+    bonusCalc: false,
   };
 }
 
@@ -48,6 +50,7 @@ function toForm(row: RoleTabVisibility): FormState {
     videoJobsManage: row.video_jobs_manage,
     cashView: row.cash_view,
     plannerAnyStatusOrders: row.planner_any_status_orders,
+    bonusCalc: row.bonus_calc,
   };
 }
 
@@ -113,6 +116,7 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
         video_jobs_manage: form.videoJobsManage,
         cash_view: form.cashView,
         planner_any_status_orders: form.plannerAnyStatusOrders,
+        bonus_calc: form.bonusCalc,
       };
       if (editing === "new") {
         const created = await roleTabVisibilityApi.create(payload);
@@ -179,6 +183,7 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
             <th>Записи видеоконтроля</th>
             <th>Видеть кассу</th>
             <th>ЗН в любом статусе</th>
+            <th>Расчет бонусов</th>
           </tr>
         </thead>
         <tbody>
@@ -198,11 +203,12 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
               <td>{row.video_jobs_manage ? "Да" : "Нет"}</td>
               <td>{row.cash_view ? "Да" : "Нет"}</td>
               <td>{row.planner_any_status_orders ? "Да" : "Нет"}</td>
+              <td>{row.bonus_calc ? "Да" : "Нет"}</td>
             </tr>
           ))}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={10} className="admin-empty-row">
+              <td colSpan={11} className="admin-empty-row">
                 Для всех ролей действует видимость по умолчанию (все закладки)
               </td>
             </tr>
@@ -362,6 +368,18 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
           <p className="settings-description">
             При выборе заказ-наряда в записи планировщика пользователи этой роли видят в поиске и закрытые, и
             выполненные заказ-наряды, даже если в настройках включено «не показывать закрытые».
+          </p>
+
+          <label className="settings-checkbox">
+            <input
+              type="checkbox"
+              checked={form.bonusCalc}
+              onChange={(e) => setForm((prev) => ({ ...prev, bonusCalc: e.target.checked }))}
+            />
+            Расчет бонусов (Финансы)
+          </label>
+          <p className="settings-description">
+            Пользователи этой роли видят на странице «Финансы» закладку «Расчет бонусов».
           </p>
         </div>
 

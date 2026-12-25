@@ -413,6 +413,7 @@ def create_role_tab_visibility(
     video_jobs_manage: bool = False,
     cash_view: bool = True,
     planner_any_status_orders: bool = False,
+    bonus_calc: bool = False,
 ) -> RoleTabVisibility:
     row = RoleTabVisibility(
         role=role,
@@ -425,6 +426,7 @@ def create_role_tab_visibility(
         video_jobs_manage=video_jobs_manage,
         cash_view=cash_view,
         planner_any_status_orders=planner_any_status_orders,
+        bonus_calc=bonus_calc,
     )
     db.add(row)
     db.commit()
@@ -446,6 +448,7 @@ def update_role_tab_visibility(
     video_jobs_manage: bool = False,
     cash_view: bool = True,
     planner_any_status_orders: bool = False,
+    bonus_calc: bool = False,
 ) -> RoleTabVisibility | None:
     row = db.get(RoleTabVisibility, row_id)
     if row is None:
@@ -460,6 +463,7 @@ def update_role_tab_visibility(
     row.video_jobs_manage = video_jobs_manage
     row.cash_view = cash_view
     row.planner_any_status_orders = planner_any_status_orders
+    row.bonus_calc = bonus_calc
     db.commit()
     db.refresh(row)
     return row

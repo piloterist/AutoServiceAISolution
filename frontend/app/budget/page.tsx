@@ -1,5 +1,6 @@
 import { FinanceView } from "@/components/budget/FinanceView";
-import { getBonusFundYear, getBudgetYear, getReceivablesAging } from "@/lib/backend-api";
+import { getBonusFundYear, getBudgetYear, getReceivablesAging, roleHasFlag } from "@/lib/backend-api";
+import { getCurrentUser } from "@/lib/session";
 
 // Same reasoning as app/leads/page.tsx - never statically prerendered,
 // this always needs a fresh backend read.
@@ -12,6 +13,8 @@ export default async function FinancePage({
 }) {
   const { tab } = await searchParams;
   const year = new Date().getFullYear();
+  const user = await getCurrentUser();
+  const canBonusCalc = user ? await roleHasFlag(user.role, "bonus_calc") : false;
   let budget;
   let bonusFund;
   let receivables;
@@ -42,6 +45,7 @@ export default async function FinancePage({
           initialBudget={budget}
           initialBonusFund={bonusFund}
           initialReceivables={receivables}
+          canBonusCalc={canBonusCalc}
           initialTab={
             tab === "receivables"
               ? "receivables"
@@ -49,7 +53,9 @@ export default async function FinancePage({
                 ? "bonus"
                 : tab === "insurance"
                   ? "insurance"
-                  : "budgets"
+                  : tab === "bonus_calc" && canBonusCalc
+                    ? "bonus_calc"
+                    : "budgets"
           }
         />
       )}

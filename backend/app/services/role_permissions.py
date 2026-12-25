@@ -12,12 +12,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.role_tab_visibility import RoleTabVisibility
-from app.models.user import ROLE_ADMIN, ROLE_MANAGER, User
+from app.models.user import ROLE_ADMIN, ROLE_DIRECTOR, ROLE_MANAGER, User
 
 FLAG_MANUAL_PAYMENTS = "manual_payments"
 FLAG_TASK_BOARD_EMPLOYEE_FILTER = "task_board_employee_filter"
 FLAG_VIDEO_JOBS_MANAGE = "video_jobs_manage"
 FLAG_PLANNER_ANY_STATUS_ORDERS = "planner_any_status_orders"
+FLAG_BONUS_CALC = "bonus_calc"
 
 
 def role_has_flag(db: Session, role: str | None, flag: str) -> bool:
@@ -25,7 +26,7 @@ def role_has_flag(db: Session, role: str | None, flag: str) -> bool:
         return False
     row = db.scalar(select(RoleTabVisibility).where(RoleTabVisibility.role == role))
     if row is None:  # роль не настроена: право по умолчанию только у Админа и Управляющего
-        return role in (ROLE_ADMIN, ROLE_MANAGER)
+        return role in (ROLE_ADMIN, ROLE_MANAGER, ROLE_DIRECTOR)
     return bool(getattr(row, flag))
 
 

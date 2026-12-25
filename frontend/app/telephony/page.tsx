@@ -44,7 +44,7 @@ type SearchParams = {
 
 // The board opens on "Все" for these roles; other roles that may pick an employee see their own
 // cards first. Roles without the "Выбор сотрудника на доске задач" right always have "Все", locked.
-const SEES_EVERYONE_ROLES = ["Админ", "Управляющий"];
+const SEES_EVERYONE_ROLES = ["Админ", "Управляющий", "Директор"];
 
 export default async function TelephonyPage({
   searchParams,

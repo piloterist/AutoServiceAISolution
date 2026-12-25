@@ -20,10 +20,18 @@ from app.db.base import Base
 
 ROLE_ADMIN = "Админ"
 ROLE_MANAGER = "Управляющий"
+ROLE_DIRECTOR = "Директор"  # копия «Управляющего» (25.12.2026)
 ROLE_SERVICE_ADVISOR = "Мастер приёмщик"
 ROLE_ACCOUNTANT = "Бухгалтер"
 ROLE_EMPLOYEE = "Сотрудник"
-ROLES = (ROLE_ADMIN, ROLE_MANAGER, ROLE_SERVICE_ADVISOR, ROLE_ACCOUNTANT, ROLE_EMPLOYEE)
+ROLES = (
+    ROLE_ADMIN,
+    ROLE_MANAGER,
+    ROLE_DIRECTOR,
+    ROLE_SERVICE_ADVISOR,
+    ROLE_ACCOUNTANT,
+    ROLE_EMPLOYEE,
+)
 
 # Matches the `data-theme` attribute value the frontend's CSS/ThemeToggle
 # already use (see frontend/components/ThemeToggle.tsx, app/globals.css) -

@@ -88,6 +88,10 @@ class RoleTabVisibility(Base):
     planner_any_status_orders: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # "Расчет бонусов" (product ask, 2026-12-25): вкладка «Расчет бонусов» на странице Финансы.
+    bonus_calc: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

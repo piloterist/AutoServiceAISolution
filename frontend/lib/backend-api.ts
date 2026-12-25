@@ -1144,6 +1144,8 @@ export type RoleTabVisibility = {
   cash_view: boolean;
   // "ЗН в любом статусе": поиск ЗН в планировщике показывает и закрытые/выполненные.
   planner_any_status_orders: boolean;
+  // "Расчет бонусов": вкладка «Расчет бонусов» на странице Финансы.
+  bonus_calc: boolean;
 };
 
 export type RoleTabVisibilityWrite = {
@@ -1157,17 +1159,18 @@ export type RoleTabVisibilityWrite = {
   video_jobs_manage: boolean;
   cash_view: boolean;
   planner_any_status_orders: boolean;
+  bonus_calc: boolean;
 };
 
 /** Право роли из «Права доступа» (галка действует и для Админа). Роль без строки - право по
  * умолчанию только у Админа и Управляющего; сбой чтения - нет. */
 export async function roleHasFlag(
   role: string,
-  flag: "manual_payments" | "task_board_employee_filter" | "video_jobs_manage",
+  flag: "manual_payments" | "task_board_employee_filter" | "video_jobs_manage" | "bonus_calc",
 ): Promise<boolean> {
   try {
     const row = (await getRoleTabVisibility()).find((r) => r.role === role);
-    return row ? row[flag] : role === "Админ" || role === "Управляющий";
+    return row ? row[flag] : role === "Админ" || role === "Управляющий" || role === "Директор";
   } catch {
     return false;
   }

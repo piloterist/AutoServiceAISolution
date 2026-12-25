@@ -4,13 +4,14 @@ import { useState } from "react";
 
 import type { BudgetYear, ReceivablesAging } from "@/lib/backend-api";
 
+import { BonusCalcView } from "./BonusCalcView";
 import { BonusFundView } from "./BonusFundView";
 import { BudgetView } from "./BudgetView";
 import { ExpensesView } from "./ExpensesView";
 import { InsuranceView } from "./InsuranceView";
 import { ReceivablesAgingView } from "./ReceivablesAgingView";
 
-type TabKey = "budgets" | "bonus" | "insurance" | "expenses" | "receivables";
+type TabKey = "budgets" | "bonus" | "insurance" | "expenses" | "receivables" | "bonus_calc";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "budgets", label: "Прибыль" },
@@ -18,6 +19,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "insurance", label: "Страховые" },
   { key: "expenses", label: "Расходы" },
   { key: "receivables", label: "Дебиторская задолженность" },
+  { key: "bonus_calc", label: "Расчет бонусов" },
 ];
 
 export function FinanceView({
@@ -25,18 +27,21 @@ export function FinanceView({
   initialBonusFund,
   initialReceivables,
   initialTab = "budgets",
+  canBonusCalc = false,
 }: {
   initialBudget: BudgetYear;
   initialBonusFund: BudgetYear;
   initialReceivables: ReceivablesAging;
   initialTab?: TabKey;
+  /** Право роли «Расчет бонусов» (Настройки -> Права доступа). */
+  canBonusCalc?: boolean;
 }) {
   const [tab, setTab] = useState<TabKey>(initialTab);
 
   return (
     <div>
       <div className="admin-tabs">
-        {TABS.map((t) => (
+        {TABS.filter((t) => t.key !== "bonus_calc" || canBonusCalc).map((t) => (
           <button
             key={t.key}
             type="button"
@@ -53,6 +58,7 @@ export function FinanceView({
       {tab === "insurance" && <InsuranceView />}
       {tab === "expenses" && <ExpensesView />}
       {tab === "receivables" && <ReceivablesAgingView data={initialReceivables} />}
+      {tab === "bonus_calc" && canBonusCalc && <BonusCalcView />}
     </div>
   );
 }

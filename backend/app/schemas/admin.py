@@ -223,6 +223,7 @@ class RoleTabVisibilityOut(BaseModel):
     video_jobs_manage: bool
     cash_view: bool
     planner_any_status_orders: bool
+    bonus_calc: bool
 
     model_config = {"from_attributes": True}
 
@@ -247,6 +248,8 @@ class RoleTabVisibilityWrite(BaseModel):
     cash_view: bool = True
     # "ЗН в любом статусе": поиск ЗН в планировщике показывает и закрытые/выполненные.
     planner_any_status_orders: bool = False
+    # "Расчет бонусов": вкладка «Расчет бонусов» на странице Финансы.
+    bonus_calc: bool = False
 
     def validate_choices(self) -> None:
         if self.role not in ROLES:

@@ -225,7 +225,7 @@ def test_user_create_rejects_duplicate_login(client, auth_headers) -> None:
 
 
 def test_user_create_rejects_unknown_role(client, auth_headers) -> None:
-    response = _create_user(client, auth_headers, role="Директор")
+    response = _create_user(client, auth_headers, role="Президент")
     assert response.status_code == 422
 
 
