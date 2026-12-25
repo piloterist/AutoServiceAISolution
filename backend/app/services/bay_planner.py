@@ -67,6 +67,7 @@ from app.services.bay_service import (
     normalize_plate,
     plate_from_description,
     plateless_prior_interval,
+    plates_compatible,
     plates_match,
     same_car_interval,
 )
@@ -341,6 +342,35 @@ def _start_job(
     _log(db, job, before, actor)
 
 
+def _snap_plate_to_order(
+    db: Session, entry: BayEvent, order_plate: str | None, order_number: str | None
+) -> str | None:
+    """Заказ-наряд найден по номеру, который камера прочитала не полностью («О130ОН97» вместо
+    «О130ОН977»): номер заезда, его события и запись плана заменяются номером из заказ-наряда.
+    Возвращает новый номер или None, если номера не расходятся или это явно другая машина."""
+    new_plate = normalize_plate(order_plate)
+    if (
+        not new_plate
+        or not entry.plate
+        or new_plate == entry.plate
+        or not 8 <= len(new_plate) <= 9
+        or not plates_compatible(entry.plate, new_plate)
+    ):
+        return None
+    mark = f"номер уточнён по заказ-наряду {order_number}: камера прочитала {entry.plate}"
+    entry.note = f"{entry.note}; {mark}" if entry.note else mark
+    entry.plate = new_plate
+    interval = db.scalars(
+        select(BayOccupancy).where(BayOccupancy.entry_event_id == entry.id)
+    ).first()
+    if interval is not None:
+        interval.plate = new_plate
+        exit_event = db.get(BayEvent, interval.exit_event_id) if interval.exit_event_id else None
+        if exit_event is not None:
+            exit_event.plate = new_plate
+    return new_plate
+
+
 def _live_lookup_into(
     db: Session, entry: BayEvent, job: WorkshopJob | None, actor: str = ACTOR_NAME
 ) -> bool:
@@ -364,8 +394,12 @@ def _live_lookup_into(
         logger.warning("bay_live_lookup_failed", plate=entry.plate, error=str(exc))
         return False
     entry.work_order_id = work_order.id
+    old_plate = entry.plate
+    snapped = _snap_plate_to_order(db, entry, result.plate, result.external_number)
     if job is not None:
         before = _snapshot(job)
+        if snapped and (job.plate is None or plate_prefix(job.plate) == plate_prefix(old_plate)):
+            job.plate = snapped
         if job.work_order_id is None:
             _fill_from_work_order(db, job, work_order.id)
         job.phone = job.phone or result.phone

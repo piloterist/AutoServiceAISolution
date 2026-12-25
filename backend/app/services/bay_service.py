@@ -189,13 +189,40 @@ def known_plates(db: Session) -> list[dict]:
     return list(seen.values())
 
 
-def _work_order_id_for_plate(db: Session, plate: str | None) -> uuid.UUID | None:
+def plates_compatible(read: str | None, known: str | None) -> bool:
+    """Номер, прочитанный камерой, и номер из заказ-наряда - одна машина: совпадают целиком, либо
+    у одного из них не хватает ОДНОГО знака (в конце - регион «О130ОН97» / «О130ОН977», или в
+    середине), либо совпадают 6 знаков основы при совместимом регионе (один - начало другого)."""
+    first, second = normalize_plate(read), normalize_plate(known)
+    if not first or not second:
+        return False
+    if first == second:
+        return True
+    shorter, longer = sorted((first, second), key=len)
+    if len(shorter) >= 7 and len(longer) - len(shorter) == 1:
+        if any(longer[:i] + longer[i + 1 :] == shorter for i in range(len(longer))):
+            return True
+    if len(first) >= 6 and len(second) >= 6 and first[:6] == second[:6]:
+        return first[6:].startswith(second[6:]) or second[6:].startswith(first[6:])
+    return False
+
+
+def _match_known_plate(db: Session, plate: str | None) -> dict | None:
+    """Номер из открытого заказ-наряда для прочитанного номера: точное совпадение, а если его нет -
+    единственный совместимый (не хватает одного знака). Несколько кандидатов - не гадаем."""
     if plate is None:
         return None
-    for known in known_plates(db):
-        if known["plate"] == plate:
-            return known["work_order_id"]
-    return None
+    known = known_plates(db)
+    for item in known:
+        if item["plate"] == plate:
+            return item
+    candidates = [item for item in known if plates_compatible(plate, item["plate"])]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _work_order_id_for_plate(db: Session, plate: str | None) -> uuid.UUID | None:
+    match = _match_known_plate(db, plate)
+    return match["work_order_id"] if match else None
 
 
 def _decode_image(snapshot_base64: str | None) -> bytes | None:
@@ -857,7 +884,16 @@ def record_event(
     )
     skip_interval = False
     if event_type == EVENT_ENTRY_CONFIRMED:
-        event.work_order_id = _work_order_id_for_plate(db, event.plate)
+        matched = _match_known_plate(db, event.plate)
+        event.work_order_id = matched["work_order_id"] if matched else None
+        if matched is not None and matched["plate"] != event.plate:
+            # Нашли заказ-наряд по номеру, где не хватало знака: в заезде ставим номер из ЗН.
+            mark = (
+                f"номер уточнён по заказ-наряду {matched['work_order_number']}: "
+                f"камера прочитала {event.plate}"
+            )
+            event.note = f"{event.note}; {mark}" if event.note else mark
+            event.plate = matched["plate"]
         # Только автоматические события: ручной ввод оператора всегда считается.
         if source == "auto" and not skip_rules:
             open_now = db.scalars(
