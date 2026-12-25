@@ -44,7 +44,7 @@ export function BonusSheetSnapshot({
   const [onlyPeriod, setOnlyPeriod] = useState(true);
   const hasOutside = sheet.block_ids.some((id) => id === null);
   // Колонка «Направление» в окне расчёта не нужна.
-  const hiddenCols = new Set(sheet.headers.map((h, i) => (h === "Направление" ? i : -1)).filter((i) => i >= 0));
+  const hiddenCols = new Set(sheet.headers.map((h, i) => ((h === "Направление" || h === "Тип заказ наряда") ? i : -1)).filter((i) => i >= 0));
   // По одной строке на каждую машину - первая строка блока, в которой стоят цифры; строки внутренних ЗН
   // блока не выводятся. Остальные строки листа (вне расчётного месяца) показываются целиком.
   const rows = useMemo(
