@@ -6845,7 +6845,26 @@ main:has(.cockpit-page) {
   font-size: 0.85em;
 }
 
-/* Финансы -> Расчет бонусов. */
+/* Финансы -> Расчет бонусов. Таблица на всю ширину: поля широкие, справа место под кнопки. */
+.bonus-calc-table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.bonus-calc-table th,
+.bonus-calc-table td {
+  padding: 0.6rem 0.9rem;
+}
+
+.bonus-calc-table th:nth-child(1) { width: 6%; }
+.bonus-calc-table th:nth-child(2) { width: 11%; }
+.bonus-calc-table th:nth-child(3) { width: 14%; }
+.bonus-calc-table th:nth-child(4) { width: 12%; }
+.bonus-calc-table th:nth-child(5) { width: 7%; }
+.bonus-calc-table th:nth-child(6) { width: 19%; }
+.bonus-calc-table th:nth-child(7) { width: 9%; }
+.bonus-calc-table th:nth-child(8) { width: 22%; }
+
 .bonus-calc-table .bonus-calc-row--expandable {
   cursor: pointer;
 }
