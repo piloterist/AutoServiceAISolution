@@ -7108,6 +7108,20 @@ main:has(.cockpit-page) {
   max-width: none;
 }
 
+.bonus-calc-modal .insurance-table th.bonus-col-month {
+  min-width: 3.4rem;
+}
+
+.bonus-calc-modal .insurance-table th.bonus-col-narrow {
+  width: 5.2rem;
+  max-width: 5.2rem;
+}
+
+.bonus-calc-modal .insurance-table th.bonus-col-date {
+  width: 4.2rem;
+  max-width: 4.2rem;
+}
+
 .bonus-calc-modal .bonus-exclude-col {
   width: 3.5rem;
 }

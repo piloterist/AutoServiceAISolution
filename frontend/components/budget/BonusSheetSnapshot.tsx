@@ -16,6 +16,14 @@ function formatCell(value: string | number | null, format: string | null): strin
   return String(value);
 }
 
+// Ширина отдельных колонок в окне расчёта (классы задаются в globals.css).
+function colClass(header: string): string | undefined {
+  if (header === "Месяц") return "bonus-col-month";
+  if (header === "Дата закрытия заказ-наряда") return "bonus-col-narrow bonus-col-date";
+  if (header === "Сумма внешнего заказ наряда" || header === "Сумма внутренних заказ наряда") return "bonus-col-narrow";
+  return undefined;
+}
+
 /** Лист, замороженный в версии расчёта бонуса («Прибыльность» на момент расчёта): только чтение.
  * Строки расчётного месяца подсвечены, по умолчанию показаны только они (можно показать весь лист). */
 export function BonusSheetSnapshot({
@@ -74,7 +82,7 @@ export function BonusSheetSnapshot({
           <thead>
             <tr>
               <th className="bonus-exclude-col">Исключить</th>
-              {sheet.headers.map((h, col) => (hiddenCols.has(col) ? null : <th key={col}>{h}</th>))}
+              {sheet.headers.map((h, col) => (hiddenCols.has(col) ? null : <th key={col} className={colClass(h)}>{h}</th>))}
             </tr>
           </thead>
           <tbody>

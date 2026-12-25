@@ -93,7 +93,7 @@ export function BonusSlideForm({
         </div>
         <div className="bonus-slide-op">=</div>
         <div>
-          <div className="admin-hint">Общий ежемесячный доход</div>
+          <div className="admin-hint">Общий доход</div>
           <div className="bonus-slide-value bonus-slide-value--total">{rub(details?.total)}</div>
         </div>
       </div>
