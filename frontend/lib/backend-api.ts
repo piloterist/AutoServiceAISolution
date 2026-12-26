@@ -3455,6 +3455,10 @@ export function getBonusCalcItem(id: string): Promise<BonusCalcDetail> {
   return backendGet(`/api/v1/bonus-calc/items/${id}`);
 }
 
+export function deleteBonusCalc(id: string): Promise<void> {
+  return backendDelete(`/api/v1/bonus-calc/items/${id}`);
+}
+
 export function approveBonusCalc(id: string, actorName: string): Promise<BonusCalcRow> {
   return backendPost(
     `/api/v1/bonus-calc/items/${id}/approve`,

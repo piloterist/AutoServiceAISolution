@@ -293,3 +293,16 @@ def test_save_keeps_exclusions_and_detects_changed_sheet(client, auth_headers, m
         json={"year": 2026, "month": 11, "excluded": [1], "signature": shown["signature"]},
     )
     assert stale.status_code == 409
+
+
+def test_a_version_can_be_deleted_even_when_approved(client, auth_headers) -> None:
+    first = _calc(client, auth_headers, "manager", 2026, 11).json()
+    second = _calc(client, auth_headers, "manager", 2026, 11).json()
+    client.post(f"{URL}/items/{first['id']}/approve", headers=auth_headers)
+
+    deleted = client.delete(f"{URL}/items/{first['id']}", headers=auth_headers)
+
+    assert deleted.status_code == 204
+    assert client.get(f"{URL}/items/{first['id']}", headers=auth_headers).status_code == 404
+    assert client.get(f"{URL}/items/{second['id']}", headers=auth_headers).status_code == 200
+    assert client.delete(f"{URL}/items/{first['id']}", headers=auth_headers).status_code == 404

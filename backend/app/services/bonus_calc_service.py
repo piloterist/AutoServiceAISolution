@@ -551,6 +551,17 @@ def get_version(db: Session, row_id: uuid.UUID) -> dict | None:
     return _row_out(row, detail=True) if row is not None else None
 
 
+def delete_version(db: Session, row_id: uuid.UUID) -> bool:
+    """Удалить версию расчёта (в том числе утверждённую - решает вызывающий: только Админ, с
+    подтверждением). False - версии нет."""
+    row = db.get(BonusCalculation, row_id)
+    if row is None:
+        return False
+    db.delete(row)
+    db.commit()
+    return True
+
+
 def approve(db: Session, row_id: uuid.UUID, actor: str | None) -> dict | None:
     """Утвердить версию: ставит «Выплачено» (по этой версии оплата произведена)."""
     row = db.get(BonusCalculation, row_id)

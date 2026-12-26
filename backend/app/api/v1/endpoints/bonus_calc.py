@@ -123,6 +123,13 @@ def read_item(item_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
     return item
 
 
+@router.delete("/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_item(item_id: uuid.UUID, db: Session = Depends(get_db)) -> None:
+    """Удалить версию расчёта (и утверждённую). Права «только Админ» проверяет Next.js."""
+    if not svc.delete_version(db, item_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Расчёт не найден")
+
+
 @router.post("/items/{item_id}/approve")
 def approve_item(
     item_id: uuid.UUID,

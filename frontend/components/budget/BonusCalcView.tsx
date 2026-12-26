@@ -65,7 +65,7 @@ type Period = { key: string; latest: BonusCalcRow; older: BonusCalcRow[] };
  * Приемщики), в каждой список расчётов по месяцам: свежая версия строкой, предыдущие версии
  * раскрываются по клику. «Рассчитать бонус» создаёт новую версию за выбранный месяц, «Показать расчет»
  * открывает слепок цифр и формулы, «Утвердить» ставит «Выплачено». */
-export function BonusCalcView() {
+export function BonusCalcView({ isAdmin = false }: { isAdmin?: boolean }) {
   const [group, setGroup] = useState<BonusCalcGroupKey>("manager");
   const [rows, setRows] = useState<BonusCalcRow[]>([]);
   const [config, setConfig] = useState<BonusCalcConfig | null>(null);
@@ -86,6 +86,9 @@ export function BonusCalcView() {
   const [detail, setDetail] = useState<BonusCalcDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [approvingId, setApprovingId] = useState<string | null>(null);
+  // Админ: «Удалить» версию (и утверждённую) - после подтверждения в окне
+  const [deleteTarget, setDeleteTarget] = useState<BonusCalcRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback((key: BonusCalcGroupKey) => {
     setLoading(true);
@@ -211,6 +214,26 @@ export function BonusCalcView() {
     }
   };
 
+  const deleteVersion = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/bonus-calc/items/${deleteTarget.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? `HTTP ${res.status}`);
+      }
+      setDeleteTarget(null);
+      load(group);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось удалить");
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const renderRow = (row: BonusCalcRow, opts: { history?: boolean; periodKey?: string; hasHistory?: boolean }) => (
     <tr
       key={row.id}
@@ -256,6 +279,14 @@ export function BonusCalcView() {
         >
           Утвердить
         </button>
+        {isAdmin && (
+          <>
+            {" "}
+            <button type="button" className="admin-btn admin-btn-danger" onClick={() => setDeleteTarget(row)}>
+              Удалить
+            </button>
+          </>
+        )}
       </td>
     </tr>
   );
@@ -407,6 +438,36 @@ export function BonusCalcView() {
             {calculating ? "Расчёт…" : !hasForm ? "ОК" : preview ? "Сохранить" : "Рассчитать"}
           </button>
         </div>
+      </AdminModal>
+
+      <AdminModal
+        open={deleteTarget !== null}
+        title="Удалить версию расчёта?"
+        onClose={() => setDeleteTarget(null)}
+      >
+        {deleteTarget && (
+          <>
+            <p>
+              Будет удалена версия {deleteTarget.version} расчёта «{GROUPS.find((g) => g.key === deleteTarget.group_key)?.label}» за{" "}
+              {deleteTarget.month_name} {deleteTarget.year}.
+            </p>
+            {deleteTarget.paid && (
+              <p className="admin-form-error">
+                Эта версия утверждена («Выплачено»). После удаления восстановить её будет нельзя, цифры придётся
+                считать заново.
+              </p>
+            )}
+            <div className="admin-form-actions">
+              <span className="admin-form-actions-spacer" />
+              <button type="button" className="admin-btn" onClick={() => setDeleteTarget(null)} disabled={deleting}>
+                Отмена
+              </button>
+              <button type="button" className="admin-btn admin-btn-danger" onClick={() => void deleteVersion()} disabled={deleting}>
+                {deleting ? "Удаление…" : "Удалить"}
+              </button>
+            </div>
+          </>
+        )}
       </AdminModal>
 
       <AdminModal

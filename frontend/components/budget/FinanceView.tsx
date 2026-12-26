@@ -28,6 +28,7 @@ export function FinanceView({
   initialReceivables,
   initialTab = "budgets",
   canBonusCalc = false,
+  isAdmin = false,
 }: {
   initialBudget: BudgetYear;
   initialBonusFund: BudgetYear;
@@ -35,6 +36,7 @@ export function FinanceView({
   initialTab?: TabKey;
   /** Право роли «Расчет бонусов» (Настройки -> Права доступа). */
   canBonusCalc?: boolean;
+  isAdmin?: boolean;
 }) {
   const [tab, setTab] = useState<TabKey>(initialTab);
 
@@ -58,7 +60,7 @@ export function FinanceView({
       {tab === "insurance" && <InsuranceView />}
       {tab === "expenses" && <ExpensesView />}
       {tab === "receivables" && <ReceivablesAgingView data={initialReceivables} />}
-      {tab === "bonus_calc" && canBonusCalc && <BonusCalcView />}
+      {tab === "bonus_calc" && canBonusCalc && <BonusCalcView isAdmin={isAdmin} />}
     </div>
   );
 }
