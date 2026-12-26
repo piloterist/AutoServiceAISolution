@@ -16,7 +16,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -92,6 +92,14 @@ def get_aging_report(db: Session, *, now: datetime | None = None) -> Receivables
         filters.append(WorkOrder.status.in_(revenue_statuses))
     filters.extend(exclusion_filters(order_exclusion(app_settings)))
     filters.extend(receivable_age_filters(max_age_days(app_settings), today=effective_now.date()))
+    if app_settings.warranty_repair_types:
+        # Гарантийные никто не оплачивает - это не дебиторка (как в cockpit_service._receivables).
+        filters.append(
+            or_(
+                WorkOrder.repair_type.is_(None),
+                WorkOrder.repair_type.not_in(app_settings.warranty_repair_types),
+            )
+        )
 
     # Most recently closed first (product ask, 2026-10-21) - not the
     # overdue-aging order, just a plain browsing order for the table.

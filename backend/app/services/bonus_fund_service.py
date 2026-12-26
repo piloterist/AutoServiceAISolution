@@ -162,16 +162,11 @@ class InternalOrder:
         return self.amount - self.unpaid
 
 
-def unpaid_by_internal_order(
+def internal_groups(
     internals: list[LinkRow], links: dict[uuid.UUID, list[LinkRow]]
-) -> dict[uuid.UUID, Decimal]:
-    """internal order id -> the part of its sum that is still unpaid (product ask, 2026-12-26).
-
-    The internal orders that share external orders (directly or through a chain) form one group;
-    the money paid on the group's external orders covers the group's internal orders: when it
-    reaches their total, they are all paid, otherwise the shortfall is spread over them in
-    proportion to their sums. An internal order with no external order is unpaid in full; a
-    refused external order has no money (its `paid` is 0)."""
+) -> list[tuple[list[LinkRow], list[LinkRow]]]:
+    """Groups of the internal orders that share external orders (directly or through a chain):
+    [(internal orders, external orders)]. Internal orders with no external order are not in."""
     by_id = {i.id: i for i in internals}
     parent: dict[uuid.UUID, uuid.UUID] = {}
 
@@ -184,38 +179,60 @@ def unpaid_by_internal_order(
     for internal_id, externals in links.items():
         for external in externals:
             parent[find(internal_id)] = find(external.id)
-    groups: dict[uuid.UUID, list[uuid.UUID]] = {}
-    paid_by_group: dict[uuid.UUID, dict[uuid.UUID, Decimal]] = {}
+    members: dict[uuid.UUID, list[LinkRow]] = {}
+    exts: dict[uuid.UUID, dict[uuid.UUID, LinkRow]] = {}
     for internal_id, externals in links.items():
-        if not externals:
+        if not externals or internal_id not in by_id:
             continue
         root = find(internal_id)
-        groups.setdefault(root, []).append(internal_id)
-        bucket = paid_by_group.setdefault(root, {})
+        members.setdefault(root, []).append(by_id[internal_id])
+        bucket = exts.setdefault(root, {})
         for external in externals:
-            bucket[external.id] = Decimal(0) if external.refused else max(external.paid, Decimal(0))
-    result: dict[uuid.UUID, Decimal] = {}
-    for internal_id in links:
-        if not links[internal_id]:
-            result[internal_id] = by_id[internal_id].amount if internal_id in by_id else Decimal(0)
-    for root, members in groups.items():
-        total = sum((by_id[i].amount for i in members if i in by_id), Decimal(0))
-        money = sum(paid_by_group[root].values(), Decimal(0))
-        shortfall = total - money
-        share = Decimal(0) if shortfall <= PAID_TOLERANCE or total <= 0 else shortfall / total
-        for internal_id in members:
-            amount = by_id[internal_id].amount if internal_id in by_id else Decimal(0)
-            result[internal_id] = amount * min(share, Decimal(1))
+            bucket[external.id] = external
+    return [(members[root], list(exts[root].values())) for root in members]
+
+
+def group_shortfall(total: Decimal, money: Decimal) -> Decimal:
+    """The share (0..1) of the group's internal orders still unpaid when `money` is paid on its
+    external orders against the internal total `total`."""
+    shortfall = total - money
+    if shortfall <= PAID_TOLERANCE or total <= 0:
+        return Decimal(0)
+    return min(shortfall / total, Decimal(1))
+
+
+def unpaid_by_internal_order(
+    internals: list[LinkRow], links: dict[uuid.UUID, list[LinkRow]]
+) -> dict[uuid.UUID, Decimal]:
+    """internal order id -> the part of its sum that is still unpaid (product ask, 2026-12-26).
+
+    The internal orders that share external orders form one group (internal_groups); the money
+    paid on the group's external orders covers the group's internal orders: when it reaches
+    their total, they are all paid, otherwise the shortfall is spread over them in proportion to
+    their sums. An internal order with no external order is unpaid in full; a refused external
+    order has no money (its `paid` is 0)."""
+    result: dict[uuid.UUID, Decimal] = {i.id: i.amount for i in internals if not links.get(i.id)}
+    for members, externals in internal_groups(internals, links):
+        total = sum((m.amount for m in members), Decimal(0))
+        money = sum(
+            (Decimal(0) if e.refused else max(e.paid, Decimal(0)) for e in externals), Decimal(0)
+        )
+        share = group_shortfall(total, money)
+        for member in members:
+            result[member.id] = member.amount * share
     return result
 
 
 def _load_links(
-    db: Session, car_keys: set[str], insurance_type: str | None
-) -> tuple[dict, dict[uuid.UUID, Decimal]]:
-    """(internal order id -> linked external orders, internal order id -> its unpaid part),
-    for the cars given."""
+    db: Session,
+    car_keys: set[str],
+    insurance_type: str | None,
+    excluded_repair_types: list[str] | None = None,
+) -> tuple[dict, dict[uuid.UUID, Decimal], list]:
+    """(internal order id -> linked external orders, internal order id -> its unpaid part,
+    the groups of internal orders sharing external ones), for the cars given."""
     if not car_keys or not insurance_type:
-        return {}, {}
+        return {}, {}, []
     paid = func.coalesce(effective_paid(), 0)
     created = func.coalesce(WorkOrder.created_date, WorkOrder.document_date)
     columns = (
@@ -229,13 +246,23 @@ def _load_links(
         func.coalesce(WorkOrder.status, "") == REFUSED_STATUS,
     )
     not_refused = or_(WorkOrder.status.is_(None), WorkOrder.status != REFUSED_STATUS)
+    internal_filters = [
+        WorkOrder.car_key.in_(car_keys),
+        WorkOrder.is_internal.is_(True),
+        not_refused,
+    ]
+    if excluded_repair_types:
+        # Гарантийные/виртуальные внутренние ЗН не оплачивают никогда (чистый расход): в выручку
+        # не входят и в группу оплаты внешними ЗН не попадают (product ask, 2026-12-26).
+        internal_filters.append(
+            or_(
+                WorkOrder.repair_type.is_(None),
+                WorkOrder.repair_type.not_in(excluded_repair_types),
+            )
+        )
     by_car_internal: dict[str, list[LinkRow]] = {}
     by_car_external: dict[str, list[LinkRow]] = {}
-    for row in db.execute(
-        select(*columns).where(
-            WorkOrder.car_key.in_(car_keys), WorkOrder.is_internal.is_(True), not_refused
-        )
-    ):
+    for row in db.execute(select(*columns).where(*internal_filters)):
         by_car_internal.setdefault(row[6], []).append(LinkRow(*row[:6]))  # refused: never selected
     for row in db.execute(
         select(*columns).where(
@@ -247,11 +274,13 @@ def _load_links(
         by_car_external.setdefault(row[6], []).append(LinkRow(*row[:6], refused=row[7]))
     links: dict[uuid.UUID, list[LinkRow]] = {}
     unpaid: dict[uuid.UUID, Decimal] = {}
+    groups: list = []
     for car in car_keys:
         car_links = link_internal_orders(by_car_internal.get(car, []), by_car_external.get(car, []))
         links.update(car_links)
         unpaid.update(unpaid_by_internal_order(by_car_internal.get(car, []), car_links))
-    return links, unpaid
+        groups.extend(internal_groups(by_car_internal.get(car, []), car_links))
+    return links, unpaid, groups
 
 
 def _internal_revenue_orders(
@@ -285,7 +314,9 @@ def _internal_revenue_orders(
             WorkOrder.car_key,
         ).where(*filters, WorkOrder.is_internal.is_(True))
     ).all()
-    links, unpaid_parts = _load_links(db, {r[6] for r in rows if r[6]}, insurance_type)
+    links, unpaid_parts, _groups = _load_links(
+        db, {r[6] for r in rows if r[6]}, insurance_type, excluded_repair_types
+    )
     result: list[InternalOrder] = []
     for order_id, number, customer, department, closed, amount, _car in rows:
         if not links.get(order_id):

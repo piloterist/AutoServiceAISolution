@@ -76,6 +76,32 @@ def _work_order(**overrides) -> WorkOrder:
     return WorkOrder(**defaults)
 
 
+def _commit_with_payments(db_session: Session) -> None:
+    """Фикстуры задают оплату полем paid_amount, а система верит только строкам оплат (2026-12-26):
+    для каждого нового ЗН с paid_amount > 0 (не гарантийного) заводим строку оплаты на эту сумму
+    (дата вне сентября, чтобы «Оплаты» сентября, платежи по дате, не менялись)."""
+    pending = [o for o in db_session.new if isinstance(o, WorkOrder)]
+    db_session.flush()
+    known = {o.id for o in pending}
+    orders = pending + [
+        o
+        for o in db_session.identity_map.values()
+        if isinstance(o, WorkOrder) and o.id not in known
+    ]
+    for order in orders:
+        paid = order.paid_amount or Decimal(0)
+        if paid > 0 and not (order.repair_type or "").startswith("Гарантийный"):
+            db_session.add(
+                WorkOrderPaymentEvent(
+                    work_order_id=order.id,
+                    amount=paid,
+                    paid_at=datetime(2026, 3, 1, tzinfo=UTC),
+                    source_document_id=f"pay-{order.id}",
+                )
+            )
+    db_session.commit()
+
+
 def test_budget_year_has_twelve_months_per_workshop(
     db_session: Session, workshop: Workshop
 ) -> None:
@@ -154,7 +180,7 @@ def test_revenue_paid_counts_only_orders_behind_revenue(
             _work_order(amount=Decimal("900"), paid_amount=Decimal("900"), repair_type="Текущий"),
         ]
     )
-    db_session.commit()
+    _commit_with_payments(db_session)
 
     september = budget_service.get_budget_year(db_session, 2026, now=NOW)[0].months[8]
     assert september.fact_revenue == Decimal("5000")
@@ -180,7 +206,7 @@ def test_revenue_unpaid_is_revenue_minus_paid_and_lists_underpaid_orders(
         repair_type="Текущий",
     )
     db_session.add_all([partly, unpaid, full])
-    db_session.commit()
+    _commit_with_payments(db_session)
 
     september = budget_service.get_budget_year(db_session, 2026, now=NOW)[0].months[8]
     assert september.fact_revenue == Decimal("8000")
@@ -275,7 +301,7 @@ def test_unpaid_is_split_into_overdue_and_not_due(db_session: Session, workshop:
                 amount=Decimal("1000"),
             )
         )
-    db_session.commit()
+    _commit_with_payments(db_session)
 
     september = budget_service.get_budget_year(db_session, 2026, now=NOW)[0].months[8]
     assert september.revenue_unpaid == Decimal("6600")  # 7 x 1000 - 400
@@ -547,7 +573,7 @@ def test_allocate_external_splits_insurance_revenue_between_the_internal_orders_
             ),
         ]
     )
-    db_session.commit()
+    _commit_with_payments(db_session)
 
     def september(workshop_id):
         rows = budget_service.get_budget_year(db_session, 2026, now=NOW)
@@ -670,11 +696,12 @@ def test_fact_revenue_sub_rows_use_the_line_total_after_the_discount(
     )
 
 
-def test_paid_and_unpaid_come_from_linked_payments_else_from_1c(
+def test_paid_and_unpaid_come_from_linked_payments_only(
     db_session: Session, workshop: Workshop
 ) -> None:
     """ПМ00000009-like: 1C says nothing is paid, but a payment is linked to the order - the
-    row's «Оплачено» / «Без оплат» use it. An order without linked payments keeps 1C's paid."""
+    row's «Оплачено» / «Без оплат» use it. An order without linked payments is unpaid whatever
+    1C says (2026-12-26: the 1C field also counts advance set-offs whose money is elsewhere)."""
     closed = datetime(2026, 9, 15, 10, 0, 0, tzinfo=UTC)
     linked = _work_order(
         closed_date=closed,
@@ -703,8 +730,8 @@ def test_paid_and_unpaid_come_from_linked_payments_else_from_1c(
     db_session.commit()
 
     september = budget_service.get_budget_year(db_session, 2026, now=NOW)[0].months[8]
-    assert september.revenue_paid == Decimal("4500")  # 4000 linked + 500 from 1C
-    assert september.revenue_unpaid == Decimal("2500")  # 1000 + 1500
+    assert september.revenue_paid == Decimal("4000")  # только строка оплаты; 500 из 1С не берём
+    assert september.revenue_unpaid == Decimal("3000")  # 1000 + 2000
 
 
 def test_fact_order_filters_by_a_set_of_workshops_for_the_hidden_company_total(

@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.models.app_settings import AppSettings
 from app.models.work_order import WorkOrder
 from app.models.work_order_invoice import WorkOrderInvoice
+from app.models.work_order_payment_event import WorkOrderPaymentEvent
 from app.services import receivables_service
 
 NOW = datetime(2026, 10, 21, 12, 0, 0, tzinfo=UTC)
@@ -188,8 +189,17 @@ def test_excludes_open_work_order(db_session: Session, monkeypatch) -> None:
 
 def test_excludes_zero_debt(db_session: Session, monkeypatch) -> None:
     _patch_settings(monkeypatch)
-    wo = _make_work_order(debt_amount=Decimal("0"))
+    wo = _make_work_order()
     db_session.add(wo)
+    db_session.flush()
+    db_session.add(  # оплачен целиком строкой оплаты (поле «долг» 1С не учитывается)
+        WorkOrderPaymentEvent(
+            work_order_id=wo.id,
+            amount=wo.amount,
+            paid_at=datetime(2026, 9, 2, tzinfo=UTC),
+            source_document_id="pay-1",
+        )
+    )
     db_session.commit()
 
     report = receivables_service.get_aging_report(db_session, now=NOW)
@@ -215,11 +225,9 @@ def test_filters_by_revenue_statuses_when_configured(db_session: Session, monkey
 def test_totals_sum_debt_per_bucket_and_overall(db_session: Session, monkeypatch) -> None:
     _patch_settings(monkeypatch)
     recent = _make_work_order(
-        closed_date=datetime(2026, 10, 18, tzinfo=UTC), debt_amount=Decimal("300.00")
+        closed_date=datetime(2026, 10, 18, tzinfo=UTC), amount=Decimal("300.00")
     )
-    old = _make_work_order(
-        closed_date=datetime(2026, 1, 1, tzinfo=UTC), debt_amount=Decimal("700.00")
-    )
+    old = _make_work_order(closed_date=datetime(2026, 1, 1, tzinfo=UTC), amount=Decimal("700.00"))
     db_session.add_all([recent, old])
     db_session.commit()
 
@@ -236,7 +244,7 @@ def test_row_includes_display_fields(db_session: Session, monkeypatch) -> None:
     wo = _make_work_order(
         status="Закрыт",
         customer_name="Иванов Иван Иванович",
-        debt_amount=Decimal("4500.00"),
+        amount=Decimal("4500.00"),
     )
     db_session.add(wo)
     db_session.commit()
@@ -383,3 +391,32 @@ def test_no_age_limit_when_the_setting_is_empty(db_session: Session, monkeypatch
     db_session.commit()
 
     assert len(receivables_service.get_aging_report(db_session, now=NOW).rows) == 1
+
+
+def test_warranty_orders_are_not_receivables_even_with_a_1c_debt(
+    db_session: Session, monkeypatch
+) -> None:
+    """Гарантийные никто не оплачивает - не дебиторка, что бы ни было в долге у 1С."""
+    _patch_settings(monkeypatch)
+    db_session.add(AppSettings(id=1, warranty_repair_types=["Гарантийный"]))
+    warranty = _make_work_order(repair_type="Гарантийный", debt_amount=Decimal("1000.00"))
+    regular = _make_work_order(repair_type="Текущий")
+    db_session.add_all([warranty, regular])
+    db_session.commit()
+
+    report = receivables_service.get_aging_report(db_session, now=NOW)
+
+    assert [row.work_order_id for row in report.rows] == [regular.id]
+
+
+def test_internal_orders_have_no_own_debt(db_session: Session, monkeypatch) -> None:
+    """Внутренний (не гарантийный) ЗН своего долга не имеет: его оплата считается по внешним."""
+    _patch_settings(monkeypatch)
+    internal = _make_work_order(is_internal=True, amount=Decimal("5000.00"))
+    regular = _make_work_order()
+    db_session.add_all([internal, regular])
+    db_session.commit()
+
+    report = receivables_service.get_aging_report(db_session, now=NOW)
+
+    assert [row.work_order_id for row in report.rows] == [regular.id]

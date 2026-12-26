@@ -7168,6 +7168,56 @@ main:has(.cockpit-page) {
   max-width: 640px;
 }
 
+.bonus-calc-modal .bonus-calc-detail {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* Окно расчёта управляющего: четыре блока слайда в строку, мелкие таблицы-сводки внутри блоков. */
+.bonus-calc-modal .bonus-slide--manager {
+  grid-template-columns: 1.1fr 1.1fr 1fr 0.8fr;
+}
+
+.bonus-mini {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bonus-mini th {
+  text-align: right;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.bonus-mini th:first-child,
+.bonus-mini td:first-child {
+  text-align: left;
+}
+
+.bonus-mini td {
+  text-align: right;
+  padding: 0.1rem 0.3rem;
+}
+
+.bonus-mini-total td {
+  font-weight: 700;
+  border-top: 1px solid var(--border);
+}
+
+.insurance-table tbody tr.bonus-total-row td {
+  font-weight: 700;
+  background: var(--surface2);
+}
+
+.bonus-calc-modal .insurance-table.bonus-manager-table {
+  table-layout: auto;
+}
+
 .bonus-calc-detail h3 {
   margin: 0.75rem 0 0.4rem;
   font-size: 1rem;

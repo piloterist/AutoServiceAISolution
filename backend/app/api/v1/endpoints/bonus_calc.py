@@ -48,7 +48,11 @@ def list_versions(group_key: str, db: Session = Depends(get_db)) -> dict:
 
 class SettingsWrite(BaseModel):
     salary: float
-    tiers: list[dict]
+    tiers: list[dict] | None = None
+    # «Управляющий»
+    rate: float | None = None
+    late_coefs: list[float] | None = None
+    workshops: list[str] | None = None
 
 
 @router.get("/settings/{group_key}")
@@ -59,13 +63,16 @@ def read_settings(group_key: str, db: Session = Depends(get_db)) -> dict:
         "group_key": group_key,
         "title": svc.GROUPS[group_key],
         "config": svc.get_config(db, group_key),
+        "workshop_options": svc.manager_bonus_service.workshop_options(db)
+        if group_key == "manager"
+        else None,
     }
 
 
 @router.put("/settings/{group_key}")
 def write_settings(group_key: str, payload: SettingsWrite, db: Session = Depends(get_db)) -> dict:
     try:
-        config = svc.save_config(db, group_key, payload.model_dump())
+        config = svc.save_config(db, group_key, payload.model_dump(exclude_none=True))
     except svc.BonusCalcError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)

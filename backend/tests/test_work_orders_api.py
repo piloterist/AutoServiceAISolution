@@ -114,25 +114,44 @@ def test_only_receivables_includes_closed_orders_with_positive_debt(
     no work_order_payment_events row at all, so that rule wrongly flagged a
     fully-settled order as outstanding."""
     owed = _make_work_order(
-        external_number="WO-OWED", closed_date=datetime(2026, 7, 1), debt_amount=Decimal("500")
+        external_number="WO-OWED",
+        closed_date=datetime(2026, 7, 1),
+        amount=Decimal("500"),
+        debt_amount=Decimal("500"),
     )
     settled = _make_work_order(
-        external_number="WO-SETTLED", closed_date=datetime(2026, 7, 1), debt_amount=Decimal("0")
+        external_number="WO-SETTLED",
+        closed_date=datetime(2026, 7, 1),
+        amount=Decimal("500"),
+        debt_amount=Decimal("0"),
     )
     unknown_debt = _make_work_order(
-        external_number="WO-UNKNOWN-DEBT", closed_date=datetime(2026, 7, 1), debt_amount=None
+        external_number="WO-UNKNOWN-DEBT",
+        closed_date=datetime(2026, 7, 1),
+        amount=Decimal("500"),
+        debt_amount=None,
     )
     still_open = _make_work_order(
-        external_number="WO-OPEN", closed_date=None, debt_amount=Decimal("500")
+        external_number="WO-OPEN", closed_date=None, amount=Decimal("500")
     )
     db_session.add_all([owed, settled, unknown_debt, still_open])
+    db_session.flush()
+    db_session.add(  # «оплачен» - только строкой оплаты; поле «долг» 1С не учитывается (2026-12-26)
+        WorkOrderPaymentEvent(
+            work_order_id=settled.id,
+            paid_at=datetime(2026, 7, 2),
+            amount=Decimal("500"),
+            source_document_id="pay-settled",
+        )
+    )
     db_session.commit()
 
     response = client.get(LIST_URL, headers=auth_headers, params={"only_receivables": "true"})
 
     assert response.status_code == 200
     numbers = {item["external_number"] for item in response.json()["items"]}
-    assert numbers == {"WO-OWED"}
+    # без строк оплат долг - вся сумма ЗН, даже если 1С прислала долг 0 или ничего не прислала
+    assert numbers == {"WO-OWED", "WO-UNKNOWN-DEBT"}
 
 
 def test_only_receivables_scoped_to_workshop_via_workshop_id(
@@ -658,7 +677,7 @@ def test_get_work_order_detail_returns_header_and_lines(client, db_session, auth
     assert body["status_history"] == []
     assert body["payment_history"] == []
     assert body["deal_amount"] is None
-    assert body["payment_percent"] is None
+    assert body["payment_percent"] == "0.00"  # платежей нет - оплачено 0
 
 
 def test_get_work_order_detail_includes_status_history(client, db_session, auth_headers) -> None:
@@ -758,9 +777,11 @@ def test_get_work_order_detail_includes_payment_history(client, db_session, auth
     assert response.status_code == 200
     body = response.json()
     assert body["deal_amount"] == "231710.80"
-    assert body["debt_amount"] == "181710.80"
-    assert body["paid_amount"] == "50000.00"
-    assert body["payment_percent"] == "21.58"
+    # строк оплат нет: оплачено 0, долг вся сумма (поле 1С не верим, 2026-12-26); история
+    # изменений «оплачено» из 1С ниже остаётся как есть
+    assert body["debt_amount"] == "231710.80"
+    assert body["paid_amount"] == "0"
+    assert body["payment_percent"] == "0.00"
     assert len(body["payment_history"]) == 1
     assert body["payment_history"][0]["deal_amount"] == "231710.80"
     assert body["payment_history"][0]["payment_percent"] == "21.58"
@@ -1513,14 +1534,21 @@ def test_monthly_summary_includes_internal_when_setting_is_off(
 def test_revenue_paid_summary_excludes_internal_when_setting_is_on(
     client, db_session, auth_headers
 ) -> None:
+    external = _make_work_order(
+        external_number="WO-EXT",
+        document_date=datetime(2026, 6, 5),
+        closed_date=datetime(2026, 6, 5),
+        amount=Decimal("100.00"),
+        is_internal=False,
+    )
+    db_session.add(external)
+    db_session.flush()
     db_session.add(
-        _make_work_order(
-            external_number="WO-EXT",
-            document_date=datetime(2026, 6, 5),
-            closed_date=datetime(2026, 6, 5),
+        WorkOrderPaymentEvent(
+            work_order_id=external.id,
+            paid_at=datetime(2026, 6, 6),
             amount=Decimal("100.00"),
-            paid_amount=Decimal("100.00"),
-            is_internal=False,
+            source_document_id="pay-ext",
         )
     )
     db_session.add(
@@ -1714,15 +1742,23 @@ def test_revenue_summaries_exclude_warranty_repair_types(client, db_session, aut
         ("WO-NONE", None, "10.00"),
         ("WO-WARRANTY", "Гарантийный", "5000.00"),
     ):
+        order = _make_work_order(
+            external_number=number,
+            department="Кузовной цех",
+            repair_type=repair_type,
+            amount=Decimal(amount),
+            paid_amount=Decimal(amount),
+            status="Закрыт",
+            closed_date=datetime(2026, 6, 5, 12),
+        )
+        db_session.add(order)
+        db_session.flush()
         db_session.add(
-            _make_work_order(
-                external_number=number,
-                department="Кузовной цех",
-                repair_type=repair_type,
+            WorkOrderPaymentEvent(
+                work_order_id=order.id,
+                paid_at=datetime(2026, 6, 6),
                 amount=Decimal(amount),
-                paid_amount=Decimal(amount),
-                status="Закрыт",
-                closed_date=datetime(2026, 6, 5, 12),
+                source_document_id=f"pay-{number}",
             )
         )
     db_session.commit()
@@ -1785,8 +1821,9 @@ def test_paid_amount_and_percent_come_from_linked_payments_else_from_1c(
     client, db_session, auth_headers
 ) -> None:
     """ПМ00000009-like: 1C sent paid 0 / 0%, but a payment is linked to the order - the list
-    and the card show the payments' sum and percent. An order with no linked payments keeps
-    what 1C sent."""
+    and the card show the payments' sum and percent. An order with no linked payments is unpaid
+    whatever 1C sent (2026-12-26); only warranty orders keep the 1C figures, internal ones show
+    nothing (they are paid through the external orders)."""
     paid_in_system = _make_work_order(
         external_number="WO-LINKED",
         amount=Decimal("100000.00"),
@@ -1801,7 +1838,23 @@ def test_paid_amount_and_percent_come_from_linked_payments_else_from_1c(
         debt_amount=Decimal("70000.00"),
         payment_percent=Decimal("30"),
     )
-    db_session.add_all([paid_in_system, only_1c])
+    warranty = _make_work_order(
+        external_number="WO-WARRANTY",
+        amount=Decimal("100000.00"),
+        paid_amount=Decimal("100000.00"),
+        debt_amount=Decimal("0"),
+        payment_percent=Decimal("100"),
+        repair_type="Гарантийный",
+    )
+    internal = _make_work_order(
+        external_number="WO-INTERNAL",
+        amount=Decimal("100000.00"),
+        paid_amount=Decimal("100000.00"),
+        debt_amount=Decimal("0"),
+        payment_percent=Decimal("100"),
+        is_internal=True,
+    )
+    db_session.add_all([paid_in_system, only_1c, warranty, internal])
     db_session.commit()
     db_session.add(
         WorkOrderPaymentEvent(
@@ -1822,9 +1875,15 @@ def test_paid_amount_and_percent_come_from_linked_payments_else_from_1c(
     assert items["WO-LINKED"]["paid_amount"] == "80000.00"
     assert items["WO-LINKED"]["debt_amount"] == "20000.00"
     assert items["WO-LINKED"]["payment_percent"] == "80.00"
-    assert items["WO-ONLY-1C"]["paid_amount"] == "30000.00"
-    assert items["WO-ONLY-1C"]["debt_amount"] == "70000.00"
-    assert items["WO-ONLY-1C"]["payment_percent"] == "30.00"
+    assert items["WO-ONLY-1C"]["paid_amount"] == "0"
+    assert items["WO-ONLY-1C"]["debt_amount"] == "100000.00"
+    assert items["WO-ONLY-1C"]["payment_percent"] == "0.00"
+    assert items["WO-WARRANTY"]["paid_amount"] == "100000.00"
+    assert items["WO-WARRANTY"]["debt_amount"] == "0.00"
+    assert items["WO-WARRANTY"]["payment_percent"] == "100.00"
+    assert items["WO-INTERNAL"]["paid_amount"] is None
+    assert items["WO-INTERNAL"]["debt_amount"] is None
+    assert items["WO-INTERNAL"]["payment_percent"] is None
 
     detail = client.get(f"{LIST_URL}/{paid_in_system.id}", headers=auth_headers).json()
     assert detail["paid_amount"] == "80000.00"

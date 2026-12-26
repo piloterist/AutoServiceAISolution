@@ -3325,20 +3325,78 @@ export type BonusCalcDetails = {
   sheet: BonusCalcSheet;
 };
 
+/** Форма расчёта «Управляющего»: цифры закладки «Бонусный фонд» на момент расчёта, доначисление
+ * поздних оплат прошлых месяцев и списки ЗН (номер, плательщик, суммы, число оплат). */
+export type ManagerBonusOrder = {
+  /** Нет у версий, сохранённых до появления ссылок. */
+  id?: string;
+  number: string;
+  kind: "main" | "internal";
+  payer: string | null;
+  amount: number;
+  payments: number;
+  paid: number;
+  unpaid: number;
+};
+
+export type ManagerBonusLateOrder = {
+  id?: string;
+  number: string;
+  kind: "main" | "internal";
+  payer: string | null;
+  closed_month: string;
+  lag: number;
+  coef: number;
+  amount: number;
+  payments: number;
+  received: number;
+  credited: number;
+};
+
+export type ManagerBonusDetails = {
+  kind: "manager";
+  year: number;
+  month: number;
+  month_name: string;
+  workshop_labels: string[];
+  as_of: string;
+  revenue: number;
+  expenses: number;
+  profit: number;
+  paid: number;
+  unpaid: number;
+  cash_profit: number;
+  late_received: number;
+  late_credited: number;
+  late_by_lag: { lag: number; month_name: string; coef: number; received: number; credited: number }[];
+  base: number;
+  rate: number;
+  bonus: number;
+  salary: number;
+  total: number;
+  late_coefs: number[];
+  orders: ManagerBonusOrder[];
+  late_orders: ManagerBonusLateOrder[];
+};
+
 export type BonusCalcDetail = BonusCalcRow & {
   /** Слепок исходных цифр на момент расчёта. */
   snapshot: { title: string; value: string | number | null; note?: string }[];
   /** Формулы с подстановкой цифр. */
   formulas: { title: string; formula: string; calc: string; result: string }[];
   /** Форма расчёта и замороженный лист; null у закладок без формы. */
-  details: BonusCalcDetails | null;
+  details: BonusCalcDetails | ManagerBonusDetails | null;
 };
 
 /** Настраиваемые параметры расчёта «Страховщика»: ступени шкалы (to - верхняя граница, null - без границы;
  * rate - процент) и фиксированная часть оклада (Настройки -> Расчеты бонусов). */
 export type BonusCalcConfig = {
   salary: number;
-  tiers: { to: number | null; rate: number }[];
+  tiers?: { to: number | null; rate: number }[];
+  /** «Управляющий»: процент от базы, % зачёта оплат за 1-й, 2-й... месяц после закрытия ЗН, цеха. */
+  rate?: number;
+  late_coefs?: number[];
+  workshops?: string[] | null;
 };
 
 export function getBonusCalcGroup(group: BonusCalcGroupKey): Promise<{
@@ -3352,7 +3410,12 @@ export function getBonusCalcGroup(group: BonusCalcGroupKey): Promise<{
 
 export function getBonusCalcSettings(
   group: BonusCalcGroupKey,
-): Promise<{ group_key: BonusCalcGroupKey; title: string; config: BonusCalcConfig | null }> {
+): Promise<{
+  group_key: BonusCalcGroupKey;
+  title: string;
+  config: BonusCalcConfig | null;
+  workshop_options?: { id: string; label: string }[] | null;
+}> {
   return backendGet(`/api/v1/bonus-calc/settings/${group}`);
 }
 
@@ -3384,7 +3447,7 @@ export function previewBonus(
   year: number,
   month: number,
   excluded: number[],
-): Promise<BonusCalcDetails> {
+): Promise<BonusCalcDetails | ManagerBonusDetails> {
   return backendPost(`/api/v1/bonus-calc/groups/${group}/preview`, { year, month, excluded });
 }
 

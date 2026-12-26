@@ -63,7 +63,12 @@ from app.services.order_exclusion import (
     exclusion_filters,
     order_exclusion,
 )
-from app.services.order_payments import effective_debt, linked_payments_total
+from app.services.order_payments import (
+    effective_debt,
+    is_own_payments_free,
+    is_warranty,
+    linked_payments_total,
+)
 from app.services.receivables_age import max_age_days as receivable_max_age_days
 from app.services.receivables_age import receivable_age_filters
 from app.services.settings_service import get_app_settings, revenue_excluded_repair_types
@@ -309,6 +314,7 @@ def _has_unpaid_individual_closed_orders(db: Session, *, now: datetime) -> bool:
                 WorkOrder.status == "Закрыт",
                 # A zero-sum order has nothing to pay (product ask, 2026-10-25).
                 WorkOrder.amount > 0,
+                ~is_own_payments_free(),
                 WorkOrder.closed_date >= window_start,
                 WorkOrder.closed_date <= now,
                 # Same rule as the list's «% оплаты» (schemas.work_order.effective_payment): the
@@ -317,7 +323,11 @@ def _has_unpaid_individual_closed_orders(db: Session, *, now: datetime) -> bool:
                     and_(payments_total.is_not(None), payments_total < WorkOrder.amount),
                     and_(
                         payments_total.is_(None),
-                        or_(WorkOrder.payment_percent.is_(None), WorkOrder.payment_percent < 100),
+                        or_(
+                            ~is_warranty(),
+                            WorkOrder.payment_percent.is_(None),
+                            WorkOrder.payment_percent < 100,
+                        ),
                     ),
                 ),
             )

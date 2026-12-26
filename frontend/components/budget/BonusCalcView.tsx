@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { AdminModal } from "@/components/settings/AdminModal";
+import { BonusManagerForm } from "./BonusManagerForm";
 import { BonusSheetSnapshot } from "./BonusSheetSnapshot";
 import { BonusSlideForm } from "./BonusSlideForm";
 import type {
@@ -11,6 +12,7 @@ import type {
   BonusCalcDetails,
   BonusCalcGroupKey,
   BonusCalcRow,
+  ManagerBonusDetails,
 } from "@/lib/backend-api";
 
 const GROUPS: { key: BonusCalcGroupKey; label: string }[] = [
@@ -77,7 +79,9 @@ export function BonusCalcView() {
   const [calculating, setCalculating] = useState(false);
   // «Страховщик»: «Рассчитать» показывает результат в форме (слайд) и строки листа «Прибыльность» с галкой
   // «Исключить»; версия создаётся только по «Сохранить».
-  const [preview, setPreview] = useState<BonusCalcDetails | null>(null);
+  const [preview, setPreview] = useState<BonusCalcDetails | ManagerBonusDetails | null>(null);
+  // «Страховщик» и «Управляющий» считаются в большой форме с предпросмотром; у остальных - простой ОК.
+  const hasForm = group === "insurance" || group === "manager";
 
   const [detail, setDetail] = useState<BonusCalcDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -131,7 +135,7 @@ export function BonusCalcView() {
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-      setPreview(body as BonusCalcDetails);
+      setPreview(body as BonusCalcDetails | ManagerBonusDetails);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось выполнить расчёт");
     } finally {
@@ -140,7 +144,7 @@ export function BonusCalcView() {
   };
 
   const toggleExcluded = (block: number) => {
-    if (!preview || calculating) return;
+    if (!preview || preview.kind !== "progressive" || calculating) return;
     const next = preview.excluded.includes(block)
       ? preview.excluded.filter((n) => n !== block)
       : [...preview.excluded, block];
@@ -158,8 +162,8 @@ export function BonusCalcView() {
         body: JSON.stringify({
           year: calcYear,
           month: calcMonth,
-          excluded: preview?.excluded ?? [],
-          signature: preview?.signature,
+          excluded: preview?.kind === "progressive" ? preview.excluded : [],
+          signature: preview?.kind === "progressive" ? preview.signature : undefined,
         }),
       });
       const body = await res.json();
@@ -320,9 +324,9 @@ export function BonusCalcView() {
 
       <AdminModal
         open={calcOpen}
-        wide={group === "insurance"}
-        className={group === "insurance" ? "bonus-calc-modal" : undefined}
-        title={group === "insurance" ? "Рассчитать бонус: Страховщик" : "Рассчитать бонус"}
+        wide={hasForm}
+        className={hasForm ? "bonus-calc-modal" : undefined}
+        title={hasForm ? `Рассчитать бонус: ${GROUPS.find((g) => g.key === group)?.label}` : "Рассчитать бонус"}
         onClose={() => setCalcOpen(false)}
       >
         <div className="bonus-calc-layout">
@@ -361,11 +365,17 @@ export function BonusCalcView() {
             (первую, если за этот месяц расчёта ещё не было).
           </p>
         </div>
+        {group === "manager" && (
+          <>
+            {error && <p className="admin-form-error">{error}</p>}
+            {preview?.kind === "manager" && <BonusManagerForm details={preview} />}
+          </>
+        )}
         {group === "insurance" && (
           <>
             {error && <p className="admin-form-error">{error}</p>}
-            <BonusSlideForm details={preview} config={config} />
-            {preview && (
+            <BonusSlideForm details={preview?.kind === "progressive" ? preview : null} config={config} />
+            {preview?.kind === "progressive" && (
               <>
                 <p className="admin-hint">
                   Строки листа «Прибыльность» за {preview.month_name} {preview.year}. Отметьте «Исключить» - блок станет
@@ -386,15 +396,15 @@ export function BonusCalcView() {
         <div className="admin-form-actions">
           <span className="admin-form-actions-spacer" />
           <button type="button" className="admin-btn" onClick={() => setCalcOpen(false)} disabled={calculating}>
-            {group === "insurance" ? "Закрыть" : "Отмена"}
+            {hasForm ? "Закрыть" : "Отмена"}
           </button>
           <button
             type="button"
             className="admin-btn admin-btn-primary"
-            onClick={group === "insurance" && !preview ? () => void runPreview([]) : runCalculation}
+            onClick={hasForm && !preview ? () => void runPreview([]) : runCalculation}
             disabled={calculating}
           >
-            {calculating ? "Расчёт…" : group !== "insurance" ? "ОК" : preview ? "Сохранить" : "Рассчитать"}
+            {calculating ? "Расчёт…" : !hasForm ? "ОК" : preview ? "Сохранить" : "Рассчитать"}
           </button>
         </div>
       </AdminModal>
@@ -414,7 +424,12 @@ export function BonusCalcView() {
         }}
       >
         {detailLoading && <p className="admin-hint">Загрузка…</p>}
-        {detail?.details && (
+        {detail?.details?.kind === "manager" && (
+          <div className="bonus-calc-detail">
+            <BonusManagerForm details={detail.details} />
+          </div>
+        )}
+        {detail?.details?.kind === "progressive" && (
           <div className="bonus-calc-detail">
             <BonusSlideForm details={detail.details} />
             <BonusSheetSnapshot

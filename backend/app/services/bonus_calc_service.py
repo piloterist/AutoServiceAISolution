@@ -21,7 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.bonus_calculation import BonusCalcSettings, BonusCalculation
-from app.services import insurance_report_service
+from app.services import insurance_report_service, manager_bonus_service
 
 GROUPS: dict[str, str] = {
     "manager": "Управляющий",
@@ -99,6 +99,9 @@ DEFAULT_CONFIGS: dict[str, dict] = {
             {"to": None, "rate": 2.5},
         ],
     },
+    # Управляющий: оклад + rate% от базы (денежная прибыль + доначисленные оплаты прошлых
+    # месяцев); late_coefs - % зачёта оплаты, пришедшей через 1, 2, 3, 4 месяца после закрытия ЗН.
+    "manager": manager_bonus_service.default_config(),
 }
 
 
@@ -114,6 +117,8 @@ def validate_config(group_key: str, config: dict) -> dict:
         raise BonusCalcError("Фиксированная часть оклада: введите число") from exc
     if salary < 0:
         raise BonusCalcError("Фиксированная часть оклада не может быть отрицательной")
+    if group_key == "manager":
+        return _validate_manager_config(config, salary)
     tiers_raw = config.get("tiers")
     if not isinstance(tiers_raw, list) or not tiers_raw:
         raise BonusCalcError("Нужна хотя бы одна ступень")
@@ -142,6 +147,36 @@ def validate_config(group_key: str, config: dict) -> dict:
             previous = upper
         tiers.append({"to": upper, "rate": rate})
     return {"salary": salary, "tiers": tiers}
+
+
+def _validate_manager_config(config: dict, salary: float) -> dict:
+    try:
+        rate = float(config.get("rate"))
+    except (TypeError, ValueError) as exc:
+        raise BonusCalcError("Процент от базы: введите число") from exc
+    if not 0 <= rate <= 100:
+        raise BonusCalcError("Процент от базы: от 0 до 100")
+    coefs_raw = config.get("late_coefs")
+    if not isinstance(coefs_raw, list):
+        raise BonusCalcError("Коэффициенты доначисления: нужен список")
+    coefs = []
+    for index, value in enumerate(coefs_raw):
+        try:
+            coef = float(value)
+        except (TypeError, ValueError) as exc:
+            raise BonusCalcError(f"Коэффициент {index + 1}: введите число") from exc
+        if not 0 <= coef <= 100:
+            raise BonusCalcError(f"Коэффициент {index + 1}: от 0 до 100")
+        coefs.append(coef)
+    workshops = config.get("workshops")
+    if workshops is not None and not isinstance(workshops, list):
+        raise BonusCalcError("Цеха: нужен список")
+    return {
+        "salary": salary,
+        "rate": rate,
+        "late_coefs": coefs,
+        "workshops": [str(w) for w in workshops] if workshops else None,
+    }
 
 
 def get_config(db: Session, group_key: str) -> dict | None:
@@ -350,8 +385,66 @@ def _sheet_out(sheet: dict, block_ids: list[int | None], built_at: str, full: bo
     }
 
 
+def _calculate_manager(
+    db: Session, year: int, month: int, options: dict | None = None, *, full_sheet: bool = True
+) -> CalcResult:
+    config = get_config(db, "manager") or DEFAULT_CONFIGS["manager"]
+    details = manager_bonus_service.calculate_month(db, year, month, config)
+    period = f"{MONTHS_RU[month - 1]} {year}"
+
+    def rub(value: float) -> str:
+        return f"{Decimal(str(value)):,.2f}".replace(",", " ").replace(".", ",")
+
+    snapshot = [
+        {"title": "Период", "value": period},
+        {"title": "Цеха", "value": ", ".join(details["workshop_labels"])},
+        {"title": "Выручка общая", "value": details["revenue"]},
+        {"title": "Расходы", "value": details["expenses"]},
+        {"title": "Чистая прибыль", "value": details["profit"]},
+        {"title": "Неоплаченная выручка на конец месяца", "value": details["unpaid"]},
+        {"title": "Денежная прибыль", "value": details["cash_profit"]},
+        {"title": "Доначислено оплат прошлых месяцев", "value": details["late_credited"]},
+        {"title": "Фиксированная часть оклада", "value": details["salary"]},
+    ]
+    formulas = [
+        {
+            "title": "Денежная прибыль",
+            "formula": "выручка - расходы - неоплаченная выручка",
+            "calc": (
+                f"{rub(details['revenue'])} - {rub(details['expenses'])} - {rub(details['unpaid'])}"
+            ),
+            "result": rub(details["cash_profit"]),
+        },
+        {
+            "title": "База бонуса",
+            "formula": "денежная прибыль + доначисленные оплаты прошлых месяцев",
+            "calc": f"{rub(details['cash_profit'])} + {rub(details['late_credited'])}",
+            "result": rub(details["base"]),
+        },
+        {
+            "title": "Бонус",
+            "formula": f"база x {details['rate']:g}% (минус - бонус 0)",
+            "calc": f"{rub(max(details['base'], 0))} x {details['rate']:g}%",
+            "result": rub(details["bonus"]),
+        },
+        {
+            "title": "Общий доход",
+            "formula": "фиксированная часть оклада + бонус",
+            "calc": f"{rub(details['salary'])} + {rub(details['bonus'])}",
+            "result": rub(details["total"]),
+        },
+    ]
+    return CalcResult(
+        bonus_fund=Decimal(str(details["base"])),
+        bonus=Decimal(str(details["bonus"])),
+        snapshot=snapshot,
+        formulas=formulas,
+        details=details,
+    )
+
+
 CALCULATORS: dict[str, Callable[..., CalcResult]] = {
-    "manager": _not_defined("manager"),
+    "manager": _calculate_manager,
     "insurance": _calculate_insurance,
     "receptionist": _not_defined("receptionist"),
 }
@@ -444,9 +537,11 @@ def calculate(
 def preview(db: Session, group_key: str, year: int, month: int, excluded: list[int]) -> dict:
     """Расчёт без сохранения (форма «Рассчитать» до «Сохранить»): значения формы и строки листа
     «Прибыльность» за месяц с номерами блоков; excluded - исключённые блоки. Версия не создаётся."""
-    if group_key != "insurance":
+    if group_key not in ("insurance", "manager"):
         raise BonusCalcError("Для этой закладки расчёт ещё не задан")
     validate_period(year, month)
+    if group_key == "manager":
+        return _calculate_manager(db, year, month).details or {}
     result = _calculate_insurance(db, year, month, {"excluded": excluded}, full_sheet=False)
     return result.details or {}
 

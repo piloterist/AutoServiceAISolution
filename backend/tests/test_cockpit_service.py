@@ -407,9 +407,17 @@ def test_receivables_sums_only_the_remaining_debt_not_the_full_amount(
     wo = _make_work_order(
         closed_date=datetime(2026, 9, 1, tzinfo=UTC),
         amount=Decimal("7000.00"),
-        debt_amount=Decimal("2000.00"),
     )
     db_session.add(wo)
+    db_session.flush()
+    db_session.add(
+        WorkOrderPaymentEvent(
+            work_order_id=wo.id,
+            paid_at=datetime(2026, 9, 2, tzinfo=UTC),
+            amount=Decimal("5000.00"),
+            source_document_id="pay-remaining",
+        )
+    )
     db_session.commit()
 
     snapshot = cockpit_service.get_snapshot(
@@ -427,9 +435,17 @@ def test_receivables_excludes_closed_order_with_zero_debt(db_session: Session, m
     wo = _make_work_order(
         closed_date=datetime(2026, 9, 1, tzinfo=UTC),
         amount=Decimal("7000.00"),
-        debt_amount=Decimal("0"),
     )
     db_session.add(wo)
+    db_session.flush()
+    db_session.add(
+        WorkOrderPaymentEvent(
+            work_order_id=wo.id,
+            paid_at=datetime(2026, 9, 2, tzinfo=UTC),
+            amount=Decimal("7000.00"),
+            source_document_id="pay-settled",
+        )
+    )
     db_session.commit()
 
     snapshot = cockpit_service.get_snapshot(
@@ -460,9 +476,10 @@ def test_receivables_excludes_closed_without_payment(db_session: Session, monkey
     assert snapshot.receivables_rub == Decimal("0")
 
 
-def test_receivables_excludes_closed_order_with_null_debt(db_session: Session, monkeypatch) -> None:
-    """1C hasn't sent a settlement figure for this one yet - treated as
-    "unknown", not "fully owed"."""
+def test_receivables_counts_closed_order_without_payments_as_fully_owed(
+    db_session: Session, monkeypatch
+) -> None:
+    """Нет строк оплат - долг вся сумма ЗН, что бы ни прислала 1С (2026-12-26: поле 1С не верим)."""
     _patch_settings(monkeypatch)
     wo = _make_work_order(
         closed_date=datetime(2026, 9, 1, tzinfo=UTC), amount=Decimal("7000.00"), debt_amount=None
@@ -474,7 +491,7 @@ def test_receivables_excludes_closed_order_with_null_debt(db_session: Session, m
         db_session, workshop_id=None, include_nzp=False, now=NOW
     )
 
-    assert snapshot.receivables_rub == Decimal("0")
+    assert snapshot.receivables_rub == Decimal("7000.00")
 
 
 def test_receivables_excludes_open_work_order_with_debt(db_session: Session, monkeypatch) -> None:
@@ -501,12 +518,12 @@ def test_receivables_scoped_to_workshop_via_mapping(
     wo_in = _make_work_order(
         department=MECHANICAL_DEPT,
         closed_date=datetime(2026, 9, 1, tzinfo=UTC),
-        debt_amount=Decimal("100"),
+        amount=Decimal("100"),
     )
     wo_out = _make_work_order(
         department="Кузовной цех_Солнцево",
         closed_date=datetime(2026, 9, 1, tzinfo=UTC),
-        debt_amount=Decimal("200"),
+        amount=Decimal("200"),
     )
     db_session.add_all([wo_in, wo_out])
     db_session.commit()
@@ -902,12 +919,20 @@ def test_flags_closed_individual_order_with_partial_payment(
 
 def test_does_not_flag_fully_paid_individual_order(db_session: Session, monkeypatch) -> None:
     _patch_settings(monkeypatch)
+    paid_order = _make_work_order(
+        status="Закрыт",
+        closed_date=datetime(2026, 9, 1, tzinfo=UTC),
+        customer_name="Иванов Иван Иванович",
+        payment_percent=Decimal("100"),
+    )
+    db_session.add(paid_order)
+    db_session.flush()
     db_session.add(
-        _make_work_order(
-            status="Закрыт",
-            closed_date=datetime(2026, 9, 1, tzinfo=UTC),
-            customer_name="Иванов Иван Иванович",
-            payment_percent=Decimal("100"),
+        WorkOrderPaymentEvent(
+            work_order_id=paid_order.id,
+            paid_at=datetime(2026, 9, 2, tzinfo=UTC),
+            amount=paid_order.amount,
+            source_document_id="pay-individual",
         )
     )
     db_session.commit()
@@ -1013,17 +1038,18 @@ def test_receivables_excludes_warranty_repair_types(db_session: Session, monkeyp
         [
             _make_work_order(
                 closed_date=datetime(2026, 9, 1, tzinfo=UTC),
+                amount=Decimal("1000.00"),
                 debt_amount=Decimal("1000.00"),
                 repair_type="Гарантийный ремонт",
             ),
             _make_work_order(
                 closed_date=datetime(2026, 9, 1, tzinfo=UTC),
-                debt_amount=Decimal("200.00"),
+                amount=Decimal("200.00"),
                 repair_type="Платный",
             ),
             _make_work_order(
                 closed_date=datetime(2026, 9, 1, tzinfo=UTC),
-                debt_amount=Decimal("30.00"),
+                amount=Decimal("30.00"),
                 repair_type=None,
             ),
         ]
@@ -1095,7 +1121,7 @@ def test_receivables_hide_debts_older_than_the_configured_days(
 
 def test_receivables_debt_is_amount_minus_linked_payments(db_session: Session, monkeypatch) -> None:
     """ПМ00000009-like: 1C still says the full debt, but a payment is linked - the debt is
-    the amount minus the payments. An order with no linked payments keeps 1C's debt."""
+    the amount minus the payments. An order with no linked payments owes its whole amount."""
     _patch_settings(monkeypatch)
     linked = _make_work_order(
         external_number="WO-LINKED",
@@ -1125,4 +1151,4 @@ def test_receivables_debt_is_amount_minus_linked_payments(db_session: Session, m
         db_session, workshop_id=None, include_nzp=False, now=NOW
     )
 
-    assert snapshot.receivables_rub == Decimal("4000.00")  # 2000 (linked) + 2000 (1C)
+    assert snapshot.receivables_rub == Decimal("9000.00")  # 2000 (linked) + 7000 (no payments)

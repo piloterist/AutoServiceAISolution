@@ -328,3 +328,47 @@ def test_bonus_fund_counts_internal_orders_as_insurance_revenue(db_session: Sess
     # Бюджеты считают по-старому: страховые - это внешние ЗН (80000), у Бонусного фонда - внутренние
     budget = budget_service.get_budget_year(db_session, 2026, now=now)[0].months[8]
     assert budget.fact_revenue_insurance == Decimal("80000")
+
+
+def test_warranty_internal_orders_are_neither_revenue_nor_part_of_the_payment_group(
+    db_session: Session,
+) -> None:
+    """Внутренние гарантийные ЗН не оплачивают никогда (чистый расход): в выручку Бонусного фонда
+    не входят и в группу оплаты внешними ЗН не попадают - обычный внутренний ЗН оплачен полностью,
+    если внешний его покрыл, сколько бы ни стоил гарантийный (2026-12-26)."""
+    from app.services.settings_service import get_app_settings
+
+    _bonus_workshop(db_session)
+    settings = get_app_settings(db_session)
+    settings.insurance_repair_type = "Страховой"
+    settings.warranty_repair_types = ["Гарантийный"]
+    closed = datetime(2026, 9, 15, 12, tzinfo=UTC)
+    external = _order(
+        repair_type="Страховой", amount=Decimal("10000"), car_key="VIN-W", closed_date=closed
+    )
+    regular_internal = _order(
+        repair_type="Текущий", is_internal=True, amount=Decimal("10000"),
+        car_key="VIN-W", closed_date=closed + timedelta(days=1),
+    )  # fmt: skip
+    warranty_internal = _order(
+        repair_type="Гарантийный", is_internal=True, amount=Decimal("5000"),
+        car_key="VIN-W", closed_date=closed + timedelta(days=1),
+    )  # fmt: skip
+    db_session.add_all([external, regular_internal, warranty_internal])
+    db_session.flush()
+    db_session.add(
+        WorkOrderPaymentEvent(
+            work_order_id=external.id,
+            amount=Decimal("10000"),
+            paid_at=datetime(2026, 9, 20, tzinfo=UTC),
+            source_document_id="pay-ext-w",
+        )
+    )
+    db_session.commit()
+    now = datetime(2026, 9, 28, 12, tzinfo=UTC)
+
+    september = bonus_fund_service.get_bonus_fund_year(db_session, 2026, now=now)[0].months[8]
+
+    assert september.fact_revenue_insurance == Decimal("10000")  # гарантийный - не выручка
+    assert september.revenue_paid == Decimal("10000")  # внешний покрыл обычный внутренний
+    assert september.revenue_unpaid == Decimal("0")

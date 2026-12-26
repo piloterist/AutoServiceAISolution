@@ -18,18 +18,28 @@ def effective_payment(
     source_paid: Decimal | None,
     source_debt: Decimal | None,
     source_percent: Decimal | None,
+    repair_type: str | None = None,
+    is_internal: bool = False,
 ) -> tuple[Decimal | None, Decimal | None, Decimal | None]:
-    """(«Оплачено», «Долг», «% оплаты») ЗН (product ask, 2026-11-27): если к заказ-наряду
-    привязаны платежи (история оплат), то оплачено - их итог, долг - сумма ЗН минус итог, процент -
-    итог / сумма ЗН; если ничего не привязано - все три так, как пришли из 1С. Тот же выбор в SQL
-    у services/order_payments.py (Бюджеты, дебиторка)."""
+    """(«Оплачено», «Долг», «% оплаты») ЗН (product ask, 2026-11-27; 26.12.2026): если к ЗН
+    привязаны платежи (история оплат) - оплачено их итог, долг - сумма ЗН минус итог, процент -
+    итог / сумма.
+    Платежей нет: гарантийный ЗН - как пришло из 1С; внутренний (не гарантийный) - пусто, его оплата
+    считается по внешним ЗН; остальные - оплачено 0, долг вся сумма (поле 1С не верим, оно считает
+    и зачёты авансов). Тот же выбор в SQL у services/order_payments.py (Бюджеты, дебиторка)."""
+    warranty = bool(repair_type) and repair_type.startswith("Гарантийный")
+    if is_internal and not warranty:
+        return None, None, None
     if payments_total is None:
-        return source_paid, source_debt, source_percent
-    total = Decimal(payments_total)
+        if warranty:
+            return source_paid, source_debt, source_percent
+        total = Decimal(0)
+    else:
+        total = Decimal(payments_total)
     amount = Decimal(amount or 0)
     debt = amount - total
     if not amount:
-        return total, debt, source_percent
+        return total, debt, source_percent if warranty else Decimal(0)
     return total, debt, (total / amount * 100).quantize(Decimal("0.01"))
 
 
@@ -120,6 +130,8 @@ class WorkOrderListItem(BaseModel):
             self.paid_amount,
             self.debt_amount,
             self.payment_percent,
+            self.repair_type,
+            self.is_internal,
         )
         return self
 
@@ -348,6 +360,13 @@ class WorkOrderDetail(WorkOrderListItem):
     `vin` is deliberately not on WorkOrderListItem - shown on the detail
     card only, never on the list or dashboard (see
     services/internal_order_rules.py's module docstring)."""
+
+    @model_validator(mode="after")
+    def _payment_percent_from_paid_amount(self):
+        # Оплачено/долг/% уже выбраны в WorkOrderListItem (данные приходят его model_dump без
+        # payments_total): второй раз выбор не повторяем, иначе платежи «потеряются».
+        return self
+
 
     vin: str | None
     # Free-text staff note - see models/work_order.py's own docstring.

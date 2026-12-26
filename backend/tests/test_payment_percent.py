@@ -25,18 +25,36 @@ def test_overpayment_is_not_clamped():
     assert (paid, debt, percent) == (Decimal("12000"), Decimal("-2000"), Decimal("120.00"))
 
 
-def test_without_linked_payments_all_fields_stay_as_1c_sent_them():
+def test_without_linked_payments_the_order_is_unpaid_whatever_1c_sent():
+    # 2026-12-26: поле 1С не верим (оно считает и зачёты авансов, чьи деньги уже в других ЗН)
     assert effective_payment(
         None, Decimal("10000"), Decimal("2500"), Decimal("7500"), Decimal("21.58")
-    ) == (Decimal("2500"), Decimal("7500"), Decimal("21.58"))
-    assert effective_payment(None, Decimal("10000"), None, None, None) == (None, None, None)
+    ) == (Decimal("0"), Decimal("10000"), Decimal("0.00"))
+    assert effective_payment(None, Decimal("10000"), None, None, None) == (
+        Decimal("0"),
+        Decimal("10000"),
+        Decimal("0.00"),
+    )
 
 
-def test_zero_amount_order_keeps_the_1c_percent():
+def test_warranty_orders_keep_the_1c_figures_and_internal_ones_show_nothing():
+    assert effective_payment(
+        None, Decimal("10000"), Decimal("10000"), Decimal("0"), Decimal("100"), "Гарантийный"
+    ) == (Decimal("10000"), Decimal("0"), Decimal("100"))
+    assert effective_payment(
+        None, Decimal("10000"), Decimal("10000"), Decimal("0"), Decimal("100"), "Текущий", True
+    ) == (None, None, None)
+
+
+def test_zero_amount_order_has_a_zero_percent():
     paid, debt, percent = effective_payment(
         Decimal("100"), Decimal("0"), Decimal("0"), Decimal("0"), Decimal("55")
     )
-    assert (paid, debt, percent) == (Decimal("100"), Decimal("-100"), Decimal("55"))
+    assert (paid, debt, percent) == (Decimal("100"), Decimal("-100"), Decimal("0"))
+    # у гарантийного - процент 1С
+    assert effective_payment(
+        Decimal("100"), Decimal("0"), Decimal("0"), Decimal("0"), Decimal("55"), "Гарантийный"
+    ) == (Decimal("100"), Decimal("-100"), Decimal("55"))
 
 
 # --- «Фиктивные» платежи: дубли строк одного платежа ---
