@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.models.body_car import BodyCar
 from app.models.body_car_stage import BodyCarStage
-from app.models.call_record import CallRecord
+from app.models.call_record import CALL_TYPE_OUT, CallRecord
 from app.models.crm_task import (
     TASK_STATUS_CONTROL,
     TASK_STATUS_INSPECTION,
@@ -48,6 +48,7 @@ from app.models.crm_task import (
 )
 from app.models.department import Department
 from app.models.employee import Employee
+from app.models.schedule_audit_log import ScheduleAuditLog
 from app.models.website_lead import WebsiteLead
 from app.models.work_order import DOC_TYPE_REPAIR_REQUEST, DOC_TYPE_WORK_ORDER, WorkOrder
 from app.models.workshop import Workshop
@@ -598,6 +599,42 @@ def sync_tasks(db: Session) -> None:
 # ---- ручное перемещение --------------------------------------------------------------
 
 
+def _last_change_at(db: Session, task: CrmTask) -> datetime:
+    """Когда карточку последний раз меняли: позднейшее из - попадание в столбец, комментарий,
+    запланированное действие, запись журнала по карточке (назначение сотрудника, переносы...);
+    нечего - время звонка/заявки, с которого её взяли."""
+    moments = [task.call_at, task.status_changed_at, task.manual_moved_at]
+    for model in (CrmTaskComment, CrmTaskAction):
+        moments.append(
+            db.scalar(select(func.max(model.created_at)).where(model.task_id == task.id))
+        )
+    moments.append(
+        db.scalar(
+            select(func.max(ScheduleAuditLog.created_at)).where(
+                ScheduleAuditLog.entity_type == LOG_ENTITY, ScheduleAuditLog.entity_id == task.id
+            )
+        )
+    )
+    return max(_aware(m) for m in moments if m is not None)
+
+
+def had_outgoing_call(db: Session, task: CrmTask, since: datetime, until: datetime) -> bool:
+    """Был ли по номеру карточки исходящий звонок (любой попытке - и недозвон) в [since, until]."""
+    return (
+        db.scalar(
+            select(func.count())
+            .select_from(CallRecord)
+            .where(
+                CallRecord.call_type == CALL_TYPE_OUT,
+                CallRecord.client == task.phone,
+                CallRecord.occurred_at >= since,
+                CallRecord.occurred_at <= until,
+            )
+        )
+        or 0
+    ) > 0
+
+
 def move_task(
     db: Session,
     task_id: uuid.UUID,
@@ -641,6 +678,11 @@ def move_task(
     had_record = task.body_car_id is not None or task.workshop_job_id is not None
     old_next_action = task.next_action_date
     now = datetime.now(UTC)
+    if target == TASK_STATUS_REFUSED:
+        # До изменений карточки: был ли исходящий звонок клиенту с её последнего изменения.
+        task.refused_without_call = not had_outgoing_call(db, task, _last_change_at(db, task), now)
+    else:
+        task.refused_without_call = None
     task.status = target
     task.status_changed_at = now
     task.manual_moved_at = now
@@ -675,6 +717,11 @@ def move_task(
     moved = {"status": {"old": STATUS_TITLES[was_status], "new": STATUS_TITLES[target]}}
     if target == TASK_STATUS_REFUSED:
         moved["refuse_reason"] = {"old": None, "new": reason_text}
+        if task.refused_without_call:
+            moved["outgoing_call"] = {
+                "old": None,
+                "new": "исходящего звонка клиенту не было с последнего изменения карточки",
+            }
     if to_inspection:
         moved["inspection_date"] = {"old": None, "new": _fmt_date(task.inspection_date)}
         moved["planner_record"] = {"old": None, "new": "создана в планировщике"}

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ManualTaskDialog, type ManualTaskResult } from "@/components/crm/ManualTaskDialog";
+import { NoOutgoingCallIcon } from "@/components/crm/NoOutgoingCallIcon";
 import {
   employeesOfWorkshop,
   useControlTasks,
@@ -444,7 +445,10 @@ export function TaskBoard({
                         setOverColumn(null);
                       }}
                     >
-                      <div className="task-card-phone">{formatPhone(task.phone)}</div>
+                      <div className="task-card-phone">
+                        {formatPhone(task.phone)}
+                        {task.status === "refused" && task.refused_without_call && <NoOutgoingCallIcon />}
+                      </div>
                       {task.client_name && <div className="task-card-line">{task.client_name}</div>}
                       {task.car_description && <div className="task-card-line">{task.car_description}</div>}
                       {task.next_action_date && (

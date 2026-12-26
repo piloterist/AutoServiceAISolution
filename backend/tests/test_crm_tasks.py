@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models.body_car import BodyCar
@@ -16,6 +16,7 @@ from app.models.call_record import CallRecord
 from app.models.crm_task import CrmTask
 from app.models.department import Department
 from app.models.employee import Employee
+from app.models.schedule_audit_log import ScheduleAuditLog
 from app.models.website_lead import WebsiteLead
 from app.models.work_order import WorkOrder
 from app.models.workshop import Workshop
@@ -1453,3 +1454,73 @@ def test_client_and_car_follow_the_planner_record(db_session) -> None:
     db_session.commit()
     _status(db_session, task)
     assert task.client_name == "Петров Пётр"
+
+
+# ---- «Отказ»: был ли исходящий звонок клиенту (product ask, 2026-12-26) ------------------------
+
+
+def _aged_task(db, hours: int):
+    """Карточка, взятая на контроль `hours` часов назад (звонок и попадание в столбец)."""
+    task = _task(db, _call(db, at=_now() - timedelta(hours=hours)))
+    task.status_changed_at = _now() - timedelta(hours=hours)
+    # запись журнала о создании карточки - тоже «hours» часов назад
+    db.execute(
+        update(ScheduleAuditLog)
+        .where(ScheduleAuditLog.entity_id == task.id)
+        .values(created_at=_now() - timedelta(hours=hours))
+    )
+    db.commit()
+    return task
+
+
+def _out_call(db, *, at: datetime, phone: str = PHONE) -> CallRecord:
+    call = _call(db, at=at, phone=phone)
+    call.call_type = "OUT"
+    call.talk_sec = 0
+    call.answered = False
+    db.commit()
+    return call
+
+
+def test_refusal_without_an_outgoing_call_is_marked(db_session) -> None:
+    task = _aged_task(db_session, 3)
+    _out_call(
+        db_session, at=_now() - timedelta(hours=5)
+    )  # звонок ДО взятия на контроль - не в счёт
+
+    moved = service.move_task(db_session, task.id, "refused", reason="Дорого", actor_name="Тест")
+
+    assert moved.refused_without_call is True
+
+
+def test_refusal_after_an_outgoing_call_is_not_marked(db_session) -> None:
+    task = _aged_task(db_session, 3)
+    _out_call(db_session, at=_now() - timedelta(hours=1))  # недозвон тоже попытка звонка
+
+    moved = service.move_task(db_session, task.id, "refused", reason="Дорого", actor_name="Тест")
+
+    assert moved.refused_without_call is False
+
+
+def test_the_call_window_starts_at_the_last_change_of_the_card(db_session) -> None:
+    task = _aged_task(db_session, 6)
+    _out_call(db_session, at=_now() - timedelta(hours=4))  # звонил...
+    service.add_comment(  # ...а потом карточку меняли - счёт с последнего изменения
+        db_session, task.id, "Перезвонить завтра", actor_id=None, actor_name="Тест"
+    )
+
+    moved = service.move_task(db_session, task.id, "refused", reason="Дорого", actor_name="Тест")
+
+    assert moved.refused_without_call is True
+
+
+def test_another_number_or_incoming_calls_do_not_count_and_the_flag_is_reset(db_session) -> None:
+    task = _aged_task(db_session, 3)
+    _out_call(db_session, at=_now() - timedelta(hours=1), phone="9990001122")  # чужой номер
+    _call(db_session, at=_now() - timedelta(minutes=30))  # входящий от клиента
+
+    refused = service.move_task(db_session, task.id, "refused", reason="Дорого", actor_name="Тест")
+    assert refused.refused_without_call is True
+
+    back = service.move_task(db_session, task.id, "control", reason=None, actor_name="Тест")
+    assert back.refused_without_call is None

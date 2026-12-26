@@ -6,7 +6,7 @@ services/crm_task_service.py.
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, String, Text, func
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -97,6 +97,10 @@ class CrmTask(Base):
     request_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
     work_order_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
     refuse_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # При переводе в «Отказ» (product ask, 2026-12-26): был ли исходящий звонок клиенту с момента
+    # последнего изменения карточки. True - звонка не было (на карточке перечёркнутая трубка);
+    # False - был; None - не проверялось (карточка не в отказе или отказ до этой проверки).
+    refused_without_call: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     created_by_name: Mapped[str] = mapped_column(String(255), nullable=False)

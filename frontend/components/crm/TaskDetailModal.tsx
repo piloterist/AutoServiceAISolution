@@ -7,6 +7,7 @@ import { DateInput } from "@/components/DateInput";
 import { LeadInfo, sourceLabel } from "@/components/leads/LeadInfo";
 import { employeesOfWorkshop, useEmployees, useWorkshops, workshopLabel } from "@/components/crm/WorkshopsContext";
 import { columnOf, formatDate, formatInspection, formatMoment, formatPhone, sourceTitle } from "@/components/crm/columns";
+import { NoOutgoingCallIcon } from "@/components/crm/NoOutgoingCallIcon";
 import { AdminModal } from "@/components/settings/AdminModal";
 import { CallEventsTable } from "@/components/telephony/TelephonyStatsView";
 import type { CrmTask, CrmTaskAction, CrmTaskComment, CrmTaskDetail, LineCallEvent } from "@/lib/backend-api";
@@ -450,6 +451,11 @@ function TaskDetail({
           <div className="task-detail-refusal">
             <strong>Причина отказа</strong>
             <p>{task.refuse_reason}</p>
+            {task.refused_without_call && (
+              <p>
+                <NoOutgoingCallIcon /> Исходящего звонка клиенту с последнего изменения карточки до отказа не было.
+              </p>
+            )}
           </div>
         )}
         {detailError && <p className="admin-form-error">{detailError}</p>}

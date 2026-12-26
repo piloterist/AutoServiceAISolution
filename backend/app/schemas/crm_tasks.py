@@ -30,6 +30,8 @@ class CrmTaskOut(BaseModel):
     request_number: str | None
     work_order_number: str | None
     refuse_reason: str | None
+    # «Отказ» без исходящего звонка клиенту с последнего изменения карточки (перечёркнутая трубка).
+    refused_without_call: bool | None = None
     # Запись на осмотр в планировщике: когда создана и на какие даты назначен осмотр.
     inspection_at: datetime | None = None
     inspection_date: date | None = None

@@ -2893,6 +2893,8 @@ export type CrmTask = {
   request_number: string | null;
   work_order_number: string | null;
   refuse_reason: string | null;
+  /** «Отказ» без исходящего звонка клиенту с последнего изменения карточки (перечёркнутая трубка). */
+  refused_without_call?: boolean | null;
   /** The planner record: when it was made, and the inspection stage's dates (date-only). */
   inspection_at: string | null;
   inspection_date: string | null;

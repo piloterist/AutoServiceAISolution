@@ -88,6 +88,7 @@ def _out(
         request_number=task.request_number,
         work_order_number=task.work_order_number,
         refuse_reason=task.refuse_reason,
+        refused_without_call=task.refused_without_call,
         inspection_at=task.inspection_at,
         inspection_date=task.inspection_date,
         inspection_end_date=task.inspection_end_date,
