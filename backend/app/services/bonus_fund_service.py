@@ -6,9 +6,12 @@ What differs from budget_service (product ask, 2026-12-23):
     not the external insurance ones. External (insurance) orders are not counted anywhere: not in
     revenue, not in payments, not in debts.
   * An internal order has no payments of its own, so its payment is taken from the external
-    orders it is linked to (below): when all of them are paid in full, the whole internal order
-    is paid (Оплачено); otherwise its whole sum goes to «Без оплат». "Оплаты" of a month are the
-    paid internal orders by the month of their closing.
+    orders it is linked to (below). The internal orders sharing external orders form a group;
+    when the money paid on the group's external orders reaches the group's internal total, all
+    of them are paid (Оплачено) - e.g. internal 150k, external 200k paid 180k: paid in full;
+    otherwise only the shortfall (spread by sums) goes to «Без оплат» (product ask, 2026-12-26;
+    before that a not fully paid external order made the WHOLE internal order unpaid).
+    "Оплаты" of a month are the paid parts of the internal orders by the month of their closing.
   * "Выручка основные" are as in Бюджеты (non-internal orders of the main repair type).
 
 Linking internal -> external orders (VIN = WorkOrder.car_key; dates are creation dates):
@@ -147,13 +150,72 @@ class InternalOrder:
     department: str | None
     closed: datetime
     amount: Decimal
-    paid: bool
+    # The part of `amount` still waiting for money (see unpaid_by_internal_order); 0 - paid.
+    unpaid: Decimal
+
+    @property
+    def paid(self) -> bool:
+        return self.unpaid <= 0
+
+    @property
+    def paid_amount(self) -> Decimal:
+        return self.amount - self.unpaid
 
 
-def _load_links(db: Session, car_keys: set[str], insurance_type: str | None) -> dict:
-    """internal order id -> linked external orders, for the cars given."""
+def unpaid_by_internal_order(
+    internals: list[LinkRow], links: dict[uuid.UUID, list[LinkRow]]
+) -> dict[uuid.UUID, Decimal]:
+    """internal order id -> the part of its sum that is still unpaid (product ask, 2026-12-26).
+
+    The internal orders that share external orders (directly or through a chain) form one group;
+    the money paid on the group's external orders covers the group's internal orders: when it
+    reaches their total, they are all paid, otherwise the shortfall is spread over them in
+    proportion to their sums. An internal order with no external order is unpaid in full; a
+    refused external order has no money (its `paid` is 0)."""
+    by_id = {i.id: i for i in internals}
+    parent: dict[uuid.UUID, uuid.UUID] = {}
+
+    def find(x: uuid.UUID) -> uuid.UUID:
+        while parent.setdefault(x, x) != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for internal_id, externals in links.items():
+        for external in externals:
+            parent[find(internal_id)] = find(external.id)
+    groups: dict[uuid.UUID, list[uuid.UUID]] = {}
+    paid_by_group: dict[uuid.UUID, dict[uuid.UUID, Decimal]] = {}
+    for internal_id, externals in links.items():
+        if not externals:
+            continue
+        root = find(internal_id)
+        groups.setdefault(root, []).append(internal_id)
+        bucket = paid_by_group.setdefault(root, {})
+        for external in externals:
+            bucket[external.id] = Decimal(0) if external.refused else max(external.paid, Decimal(0))
+    result: dict[uuid.UUID, Decimal] = {}
+    for internal_id in links:
+        if not links[internal_id]:
+            result[internal_id] = by_id[internal_id].amount if internal_id in by_id else Decimal(0)
+    for root, members in groups.items():
+        total = sum((by_id[i].amount for i in members if i in by_id), Decimal(0))
+        money = sum(paid_by_group[root].values(), Decimal(0))
+        shortfall = total - money
+        share = Decimal(0) if shortfall <= PAID_TOLERANCE or total <= 0 else shortfall / total
+        for internal_id in members:
+            amount = by_id[internal_id].amount if internal_id in by_id else Decimal(0)
+            result[internal_id] = amount * min(share, Decimal(1))
+    return result
+
+
+def _load_links(
+    db: Session, car_keys: set[str], insurance_type: str | None
+) -> tuple[dict, dict[uuid.UUID, Decimal]]:
+    """(internal order id -> linked external orders, internal order id -> its unpaid part),
+    for the cars given."""
     if not car_keys or not insurance_type:
-        return {}
+        return {}, {}
     paid = func.coalesce(effective_paid(), 0)
     created = func.coalesce(WorkOrder.created_date, WorkOrder.document_date)
     columns = (
@@ -184,11 +246,12 @@ def _load_links(db: Session, car_keys: set[str], insurance_type: str | None) -> 
     ):
         by_car_external.setdefault(row[6], []).append(LinkRow(*row[:6], refused=row[7]))
     links: dict[uuid.UUID, list[LinkRow]] = {}
+    unpaid: dict[uuid.UUID, Decimal] = {}
     for car in car_keys:
-        links.update(
-            link_internal_orders(by_car_internal.get(car, []), by_car_external.get(car, []))
-        )
-    return links
+        car_links = link_internal_orders(by_car_internal.get(car, []), by_car_external.get(car, []))
+        links.update(car_links)
+        unpaid.update(unpaid_by_internal_order(by_car_internal.get(car, []), car_links))
+    return links, unpaid
 
 
 def _internal_revenue_orders(
@@ -222,16 +285,17 @@ def _internal_revenue_orders(
             WorkOrder.car_key,
         ).where(*filters, WorkOrder.is_internal.is_(True))
     ).all()
-    links = _load_links(db, {r[6] for r in rows if r[6]}, insurance_type)
+    links, unpaid_parts = _load_links(db, {r[6] for r in rows if r[6]}, insurance_type)
     result: list[InternalOrder] = []
     for order_id, number, customer, department, closed, amount, _car in rows:
-        verdict = internal_paid(links.get(order_id, []))
-        if verdict is None:
+        if not links.get(order_id):
             if not UNLINKED_AS_UNPAID:
                 continue
-            verdict = False
+            unpaid = Decimal(amount)
+        else:
+            unpaid = unpaid_parts.get(order_id, Decimal(amount))
         result.append(
-            InternalOrder(order_id, number, customer, department, closed, Decimal(amount), verdict)
+            InternalOrder(order_id, number, customer, department, closed, Decimal(amount), unpaid)
         )
     return result
 
@@ -345,10 +409,10 @@ def get_bonus_fund_year(
             insurance_parts = sum(
                 _line_sums(db, internal_ids, WorkOrderPartLine).values(), Decimal(0)
             )
-            internal_paid_sum = sum((o.amount for o in internal if o.paid), Decimal(0))
+            internal_paid_sum = sum((o.paid_amount for o in internal), Decimal(0))
             internal_unpaid = [o for o in internal if not o.paid]
-            unpaid = sum((o.amount for o in internal_unpaid), Decimal(0))
-            overdue = sum((o.amount for o in internal_unpaid if _overdue(o, today)), Decimal(0))
+            unpaid = sum((o.unpaid for o in internal_unpaid), Decimal(0))
+            overdue = sum((o.unpaid for o in internal_unpaid if _overdue(o, today)), Decimal(0))
 
             # «основные»: as in Бюджеты, internal orders never
             main_filters = _main_filters(**common)
@@ -506,7 +570,7 @@ def fact_order_filters(
         # Оплачено: paid internal orders + main orders with any payment (the row's sum).
         return [
             or_(
-                WorkOrder.id.in_([o.id for o in internal if o.paid]),
+                WorkOrder.id.in_([o.id for o in internal if o.paid_amount > 0]),
                 and_(*main_filters, func.coalesce(effective_paid(), 0) > 0),
             )
         ]

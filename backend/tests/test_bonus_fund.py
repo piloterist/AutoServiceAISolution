@@ -127,7 +127,12 @@ from datetime import timedelta  # noqa: E402
 
 from app.models.work_order import WorkOrder  # noqa: E402
 from app.models.work_order_payment_event import WorkOrderPaymentEvent  # noqa: E402
-from app.services.bonus_fund_service import LinkRow, internal_paid, link_internal_orders  # noqa: E402
+from app.services.bonus_fund_service import (  # noqa: E402
+    LinkRow,
+    internal_paid,
+    link_internal_orders,
+    unpaid_by_internal_order,
+)
 
 D0 = datetime(2026, 3, 1, 10, 0, tzinfo=UTC)
 
@@ -174,6 +179,30 @@ def test_one_internal_order_waits_for_all_open_external_orders() -> None:
     assert internal_paid(links[internal.id]) is False
     object.__setattr__(unpaid, "paid", unpaid.amount)
     assert internal_paid(links[internal.id]) is True
+
+
+def test_external_payment_that_covers_the_internal_orders_makes_them_paid() -> None:
+    """Внутренние на 150 тыс., внешний на 200 тыс. оплачен на 180 тыс. - внутренние оплачены."""
+    day = datetime(2026, 9, 1, tzinfo=UTC)
+
+    def row(number, amount, paid=0, closed=None):
+        return LinkRow(uuid.uuid4(), number, day, closed, Decimal(amount), Decimal(paid))
+
+    a, b = row("СЛ1", 100000), row("СЛ2", 50000)
+    external = row("ПМ1", 200000, 180000, day)
+    unpaid = unpaid_by_internal_order([a, b], link_internal_orders([a, b], [external]))
+    assert unpaid[a.id] == 0 and unpaid[b.id] == 0
+    # оплата меньше суммы внутренних - недостающее делится пропорционально суммам
+    short = row("ПМ2", 200000, 90000, day)
+    unpaid = unpaid_by_internal_order([a, b], link_internal_orders([a, b], [short]))
+    assert unpaid[a.id] + unpaid[b.id] == Decimal("60000")
+    assert unpaid[a.id] == Decimal("40000") and unpaid[b.id] == Decimal("20000")
+    # нет внешнего - не оплачен целиком; отказной внешний денег не даёт
+    assert unpaid_by_internal_order([a], link_internal_orders([a], []))[a.id] == Decimal("100000")
+    refused = LinkRow(uuid.uuid4(), "ПМ3", day, day, Decimal(0), Decimal(0), refused=True)
+    assert unpaid_by_internal_order([a], link_internal_orders([a], [refused]))[a.id] == Decimal(
+        "100000"
+    )
 
 
 def test_internal_order_without_an_external_one_has_nothing_to_wait_for() -> None:
