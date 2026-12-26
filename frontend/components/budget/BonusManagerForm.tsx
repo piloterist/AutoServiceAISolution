@@ -62,20 +62,20 @@ export function BonusManagerForm({ details }: { details: ManagerBonusDetails }) 
                 <td>{rub(details.revenue)}</td>
               </tr>
               <tr>
+                <td>Выручка без оплаты</td>
+                <td>{rub(details.unpaid)}</td>
+              </tr>
+              <tr>
+                <td>Выручка оплаченная (на {asOf})</td>
+                <td>{rub(details.paid)}</td>
+              </tr>
+              <tr>
                 <td>Расходы</td>
                 <td>{rub(details.expenses)}</td>
               </tr>
               <tr>
                 <td>Чистая прибыль</td>
                 <td>{rub(details.profit)}</td>
-              </tr>
-              <tr>
-                <td>Оплачено (на {asOf})</td>
-                <td>{rub(details.paid)}</td>
-              </tr>
-              <tr>
-                <td>Неоплаченная выручка</td>
-                <td>{rub(details.unpaid)}</td>
               </tr>
               <tr className="bonus-mini-total">
                 <td>Денежная прибыль</td>
