@@ -2425,10 +2425,16 @@ export function searchCashEntries(
   workshopId: string | null,
   q: string,
   actor: CashActor,
+  flags: { parts?: boolean; salary?: boolean } = {},
 ): Promise<CashSearchHit[]> {
   return backendGet<CashSearchHit[]>(
     "/api/v1/cash/search",
-    { ...(workshopId ? { workshop_id: workshopId } : {}), q },
+    {
+      ...(workshopId ? { workshop_id: workshopId } : {}),
+      q,
+      ...(flags.parts ? { parts: "true" } : {}),
+      ...(flags.salary ? { salary: "true" } : {}),
+    },
     actorHeaders(actor),
   );
 }

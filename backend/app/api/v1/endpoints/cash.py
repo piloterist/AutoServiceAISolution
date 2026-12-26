@@ -129,13 +129,15 @@ def export_excel(
 def search(
     workshop_id: uuid.UUID | None = None,
     q: str = Query(default=""),
+    parts: bool = False,
+    salary: bool = False,
     who: tuple[uuid.UUID | None, str] = Depends(actor),
     db: Session = Depends(get_db),
 ) -> list[CashSearchHit]:
     """Entries of this desk by work-order number, earliest first."""
     access = cash_service.get_access(db, who[0])
     try:
-        rows = cash_service.search_entries(db, access, workshop_id, q)
+        rows = cash_service.search_entries(db, access, workshop_id, q, parts=parts, salary=salary)
     except CashError as exc:
         raise _http_error(exc) from exc
     return [CashSearchHit.model_validate(r, from_attributes=True) for r in rows]

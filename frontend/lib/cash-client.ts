@@ -43,8 +43,14 @@ export function getCashBookClient(params: {
 }
 
 /** Entries of the desk by work-order number, earliest first. */
-export function searchCashEntriesClient(workshopId: string | null, q: string): Promise<CashSearchHit[]> {
+export function searchCashEntriesClient(
+  workshopId: string | null,
+  q: string,
+  flags: { parts?: boolean; salary?: boolean } = {},
+): Promise<CashSearchHit[]> {
   const query = new URLSearchParams({ q });
+  if (flags.parts) query.set("parts", "true");
+  if (flags.salary) query.set("salary", "true");
   if (workshopId) query.set("workshop_id", workshopId);
   return proxyFetch<CashSearchHit[]>(`/api/cash/search?${query}`);
 }

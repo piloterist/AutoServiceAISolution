@@ -6561,11 +6561,34 @@ main:has(.cockpit-page) {
   min-width: 0;
 }
 
-.cash-entry-head {
-  min-height: 1.4em;
+/* Три строки одной высоты (даже пустые): дата, цех и ЗН / признаки и получатель зарплаты / комментарий. */
+.cash-entry-line {
   display: flex;
+  align-items: center;
   gap: 0.6rem;
-  font-size: 1.2rem;
+  height: 1.5rem;
+  font-size: 1.05rem;
+  line-height: 1.5rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Текст у всех признаков одного цвета, различается только фон плашки. */
+.cash-entry-tag.cash-entry-tag--salary {
+  background: rgba(250, 204, 21, 0.38);
+  border-color: rgba(202, 160, 0, 0.6);
+}
+
+/* Четвёртая строка (личная карта) тоньше остальных; место под неё занято и когда она пуста. */
+.cash-entry-line--card {
+  height: 1.1rem;
+  font-size: 0.85rem;
+  line-height: 1.1rem;
+}
+
+.cash-entry-employee {
+  color: var(--text-muted);
 }
 
 .cash-entry-date {
@@ -6686,20 +6709,31 @@ main:has(.cockpit-page) {
   font-size: 0.85rem;
 }
 
+.cash-entry-tag {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  white-space: nowrap;
+}
+
+.cash-search-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
 .cash-entry-wo {
   /* Plain, like the comment under it. */
   font-weight: 400;
 }
 
 .cash-entry-comment {
-  min-height: 1.3em;
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  font-size: 1.2rem;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  display: block;
 }
 
 .cash-entry-amount {

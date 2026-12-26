@@ -14,10 +14,15 @@ export async function GET(request: NextRequest) {
 
   try {
     return NextResponse.json(
-      await searchCashEntries(workshopId, request.nextUrl.searchParams.get("q") ?? "", {
-        id: user.id,
-        fullName: user.fullName,
-      }),
+      await searchCashEntries(
+        workshopId,
+        request.nextUrl.searchParams.get("q") ?? "",
+        { id: user.id, fullName: user.fullName },
+        {
+          parts: request.nextUrl.searchParams.get("parts") === "true",
+          salary: request.nextUrl.searchParams.get("salary") === "true",
+        },
+      ),
     );
   } catch (err) {
     return cashErrorResponse(err);

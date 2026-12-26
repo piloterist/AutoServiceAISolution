@@ -1529,3 +1529,28 @@ def test_a_role_without_the_view_flag_still_works_with_the_cash_but_sees_only_it
     assert (
         len(cash_service.get_book(db_session, full, world["body"].id, DAY, today)["entries"]) == 2
     )
+
+
+def test_search_filters_by_parts_and_salary_flags_together_with_text(
+    db_session: Session, world: dict
+) -> None:
+    employee = Employee(full_name="Петров Пётр", specialty="Слесарь")
+    db_session.add(employee)
+    db_session.commit()
+    parts = _out(db_session, world, is_parts=True)
+    salary = _out(db_session, world, is_salary=True, salary_employee_id=employee.id)
+    plain = _out(db_session, world)
+    parts.comment, salary.comment, plain.comment = "Масло", "Аванс", "Масло прочее"
+    db_session.commit()
+    access = _access(db_session, world["cashier"])
+    wid = world["body"].id
+
+    def ids(text, **flags):
+        return {e.id for e in cash_service.search_entries(db_session, access, wid, text, **flags)}
+
+    assert ids("", parts=True) == {parts.id}
+    assert ids("", salary=True) == {salary.id}
+    assert ids("", parts=True, salary=True) == {parts.id, salary.id}
+    assert ids("масл", parts=True) == {parts.id}  # флаг работает вместе с текстом
+    assert ids("масл") == {parts.id, plain.id}
+    assert ids("") == set()

@@ -383,29 +383,49 @@ _ENTRY_FIELDS = (
 
 
 def search_entries(
-    db: Session, access: CashAccess, workshop_id: uuid.UUID | None, q: str
+    db: Session,
+    access: CashAccess,
+    workshop_id: uuid.UUID | None,
+    q: str,
+    *,
+    parts: bool = False,
+    salary: bool = False,
 ) -> list[CashEntry]:
     """Entries of the desk whose work-order number OR comment contains the
     typed text (one field, product ask 2026-10-26), EARLIEST first (by day,
     then by when they were entered) - the page jumps to the first and the
-    arrows walk through the rest. Without `workshop_id` - over every desk the caller may see."""
+    arrows walk through the rest. The flags `parts` / `salary` (product ask 2026-12-26) narrow it
+    to «Запчасти» / «Зарплата» entries (both set - either of them); together with the text -
+    both conditions hold. Without `workshop_id` - over every desk the caller may see."""
     if workshop_id is None:
         workshop_ids = set(access.workshop_ids)
     else:
         _require(access, workshop_id)
         workshop_ids = {workshop_id}
     text = q.strip()
-    if not text:
+    if not text and not (parts or salary):
         return []
+    conditions = []
+    if text:
+        conditions.append(
+            or_(
+                CashEntry.work_order_number.ilike(f"%{text}%"),
+                CashEntry.comment.ilike(f"%{text}%"),
+            )
+        )
+    flags = []
+    if parts:
+        flags.append(CashEntry.is_parts.is_(True))
+    if salary:
+        flags.append(CashEntry.is_salary.is_(True))
+    if flags:
+        conditions.append(or_(*flags))
     return list(
         db.scalars(
             select(CashEntry)
             .where(
                 CashEntry.workshop_id.in_(workshop_ids),
-                or_(
-                    CashEntry.work_order_number.ilike(f"%{text}%"),
-                    CashEntry.comment.ilike(f"%{text}%"),
-                ),
+                *conditions,
                 *_own(access),
             )
             .order_by(CashEntry.entry_date, CashEntry.created_at)

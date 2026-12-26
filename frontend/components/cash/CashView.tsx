@@ -61,6 +61,8 @@ export function CashView({ context }: { context: CashContext }) {
   // all hits inside it are highlighted, the arrows walk through the hits (a hit outside the period
   // widens it just enough to show that day).
   const [searchText, setSearchText] = useState("");
+  const [flagParts, setFlagParts] = useState(false);
+  const [flagSalary, setFlagSalary] = useState(false);
   const [hits, setHits] = useState<CashSearchHit[]>([]);
   const [hitIndex, setHitIndex] = useState(0);
   const [searchNote, setSearchNote] = useState<string | null>(null);
@@ -133,11 +135,11 @@ export function CashView({ context }: { context: CashContext }) {
 
   const runSearch = async () => {
     const text = searchText.trim();
-    if (!text || (!allDesks && !workshopId)) return;
+    if ((!text && !flagParts && !flagSalary) || (!allDesks && !workshopId)) return;
     setSearching(true);
     setSearchNote(null);
     try {
-      const found = await searchCashEntriesClient(bookWorkshopId, text);
+      const found = await searchCashEntriesClient(bookWorkshopId, text, { parts: flagParts, salary: flagSalary });
       setHits(found);
       setSearchActive(true);
       if (found.length === 0) setSearchNote("Не найдено");
@@ -158,6 +160,8 @@ export function CashView({ context }: { context: CashContext }) {
   // "Сбросить": drops the search and goes back to today.
   const resetSearch = () => {
     setSearchText("");
+    setFlagParts(false);
+    setFlagSalary(false);
     setHits([]);
     setSearchActive(false);
     setHitIndex(0);
@@ -425,10 +429,18 @@ export function CashView({ context }: { context: CashContext }) {
                 if (event.key === "Enter") void runSearch();
               }}
             />
+            <label className="cash-search-flag">
+              <input type="checkbox" checked={flagParts} onChange={(e) => setFlagParts(e.target.checked)} />
+              Запчасти
+            </label>
+            <label className="cash-search-flag">
+              <input type="checkbox" checked={flagSalary} onChange={(e) => setFlagSalary(e.target.checked)} />
+              Зарплата
+            </label>
             <button
               type="button"
               className="admin-btn admin-btn-primary cash-search-go"
-              disabled={searching || !searchText.trim()}
+              disabled={searching || (!searchText.trim() && !flagParts && !flagSalary)}
               onClick={() => void runSearch()}
             >
               Найти
@@ -521,21 +533,30 @@ export function CashView({ context }: { context: CashContext }) {
                             .join(" ")}
                           onClick={() => setDialog({ entry, kind: entry.kind })}
                         >
+                          {/* Плашка всегда из 4 строк: дата, цех и номер ЗН / признаки (и получатель зарплаты) /
+                              комментарий / тонкая строка с личной картой. */}
                           <span className="cash-entry-main">
-                            <span className="cash-entry-head">
-                              {!singleDay && <span className="cash-entry-date">{formatDay(entry.entry_date)}</span>}
-                              {allDesks && (
-                                <span className="cash-entry-date">{workshopLabels.get(entry.workshop_id) ?? ""}</span>
+                            <span className="cash-entry-line cash-entry-line--head">
+                              <span className="cash-entry-date">{formatDay(entry.entry_date)}</span>
+                              <span>{(workshopLabels.get(entry.workshop_id) ?? "").replace(" — ", " - ")}</span>
+                              {entry.work_order_number && <span className="cash-entry-wo">{entry.work_order_number}</span>}
+                            </span>
+                            <span className="cash-entry-line cash-entry-line--tags">
+                              {entry.is_salary && <span className="cash-entry-tag cash-entry-tag--salary">Зарплата</span>}
+                              {entry.is_salary && entry.salary_employee_name && (
+                                <span className="cash-entry-employee">{entry.salary_employee_name}</span>
                               )}
-                              <span className="cash-entry-wo">{entry.work_order_number ?? ""}</span>
+                              {entry.is_parts && <span className="cash-entry-tag">Запчасти</span>}
+                            </span>
+                            <span className="cash-entry-line cash-entry-comment" title={entry.comment ?? undefined}>
+                              {entry.comment ?? ""}
+                            </span>
+                            <span className="cash-entry-line cash-entry-line--card">
                               {entry.personal_card && (
                                 <span className="cash-entry-card" title="Личная карта">
                                   💳 {entry.card_holder_name}
                                 </span>
                               )}
-                            </span>
-                            <span className="cash-entry-comment" title={entry.comment ?? undefined}>
-                              {entry.comment ?? ""}
                             </span>
                           </span>
                           <span className="cash-entry-amount">
