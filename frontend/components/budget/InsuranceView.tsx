@@ -217,24 +217,11 @@ export function InsuranceView() {
 
   return (
     <div className="card budget-card">
-      <div className="budget-toolbar">
-        <span className="admin-hint">
-          Отчёт считается по данным ESP{builtAt ? `, обновлён в ${builtAt}` : ""}
-        </span>
-        {loading && <span className="admin-hint">Загрузка…</span>}
-        <span className="admin-form-actions-spacer" />
-        <button type="button" className="admin-btn" onClick={() => load(true)} disabled={loading}>
-          Обновить
-        </button>
-        <a className="admin-btn" href="/api/insurance/download">
-          Скачать в Excel
-        </a>
-      </div>
-
       {error && <p className="admin-form-error">{error}</p>}
 
       {report && (
         <>
+          <div className="insurance-topbar">
           <div className="admin-tabs insurance-subtabs">
             {report.sheets.map((s) => (
               <button
@@ -248,21 +235,34 @@ export function InsuranceView() {
               </button>
             ))}
           </div>
+          <div className="insurance-actions">
+            {loading && <span className="admin-hint">Загрузка…</span>}
+            {sheet && sheetFilters.some((f) => f && f.trim()) && (
+              <button
+                type="button"
+                className="admin-btn insurance-btn insurance-btn--reset"
+                onClick={() => setFilters((p) => ({ ...p, [sheet.key]: [] }))}
+              >
+                Сбросить фильтры
+              </button>
+            )}
+            <button
+              type="button"
+              className="admin-btn insurance-btn insurance-btn--refresh"
+              onClick={() => load(true)}
+              disabled={loading}
+              title={`Отчёт считается по данным ESP${builtAt ? `, обновлён в ${builtAt}` : ""}`}
+            >
+              Обновить
+            </button>
+            <a className="admin-btn insurance-btn insurance-btn--excel" href="/api/insurance/download">
+              Скачать в Excel
+            </a>
+          </div>
+          </div>
 
           {sheet && (
             <>
-              <p className="admin-hint">
-                {sheet.description}
-                {visibleRows.length !== sheet.rows.length ? ` Показано ${visibleRows.length} из ${sheet.rows.length}.` : ""}
-                {sheetFilters.some((f) => f && f.trim()) && (
-                  <>
-                    {" "}
-                    <button type="button" className="admin-btn" onClick={() => setFilters((p) => ({ ...p, [sheet.key]: [] }))}>
-                      Сбросить фильтры
-                    </button>
-                  </>
-                )}
-              </p>
               {sheet.rows.length === 0 ? (
                 <p className="admin-hint">На этом листе сейчас нет строк.</p>
               ) : (

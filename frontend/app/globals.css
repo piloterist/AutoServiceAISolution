@@ -7185,9 +7185,57 @@ main:has(.cockpit-page) {
 
 .insurance-scroll {
   overflow: auto;
-  max-height: 70vh;
+  /* Таблица занимает почти весь остаток экрана под заголовком и вкладками. */
+  max-height: calc(100vh - 14rem);
 }
 
+/* Одна строка над таблицей: листы слева, кнопки справа. */
+.insurance-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.4rem;
+}
+
+.insurance-topbar .insurance-subtabs {
+  margin: 0;
+}
+
+.insurance-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.insurance-btn {
+  font-weight: 600;
+  text-decoration: none;
+  border-color: transparent;
+}
+
+.insurance-btn--refresh {
+  background: #2563eb;
+  color: #fff;
+}
+
+.insurance-btn--reset {
+  background: #f59e0b;
+  color: #1f1500;
+}
+
+.insurance-btn--excel {
+  background: #16a34a;
+  color: #fff;
+}
+
+.insurance-btn:disabled {
+  opacity: 0.6;
+}
+
+/* Колонки по содержимому (а не поровну, как у общей .budget-table): числа и даты - в одну строку,
+   текст (автомобиль, плательщик, организация и т.п.) переносится, если длинный. */
 .insurance-table {
   table-layout: auto;
   width: max-content;
