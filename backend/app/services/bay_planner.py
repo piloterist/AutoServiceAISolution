@@ -60,7 +60,10 @@ from app.services.bay_service import (
     SAME_PLATELESS_NOTE,
     SHOP_TZ,
     _confident,
+    _decode_image,
+    _event_path,
     _is_confident_read,
+    _upload,
     clearly_different,
     employee_for_plate,
     known_plates,
@@ -1557,10 +1560,18 @@ class NoOpenStay(Exception):
 
 FOUND_PLATE_OTHER_CAR_MIN_CONFIDENCE = 0.8  # уверенность найденного номера для «другая машина»
 UNRELIABLE_READ_MAX_PERCENT = 50  # прежнее чтение номера заезда слабее этого - «ненадёжное»
+# Заезд без номера или со слабым чтением (2026-12-27, Бокс 2): пока он не старше этого срока,
+# найденный номер - номер той же машины (заезд получает номер и кадр, где номер прочитан); если за
+# это время уверенно (от 80 %) прочитать не удалось, СЛЕДУЮЩИЙ уверенный номер - уже новая машина.
+PLATELESS_SAME_CAR_WINDOW = timedelta(minutes=15)
 
 
 def other_car_behind_found_plate(
-    db: Session, bay_id: uuid.UUID, plate: str, confidence: float | None = None
+    db: Session,
+    bay_id: uuid.UUID,
+    plate: str,
+    confidence: float | None = None,
+    moment: datetime | None = None,
 ) -> BayOccupancy | None:
     """Повторное чтение номера нашло другую машину. Возвращает заезд прежней машины; None - та же
     машина (уточнение номера). Другая машина, если номер ПОЛНОСТЬЮ другой и:
@@ -1568,7 +1579,10 @@ def other_car_behind_found_plate(
     - прежний был ненадёжным (слабее 50 %), а найденный уверенный (от 80 %): 2026-12-19, Бокс 2,
       ложное «Р111РЕ11» на 20 %, потом чистый номер другой машины; либо
     - человек уже решил по заезду («Без номера» или номер введён вручную): автомат это решение не
-      переписывает, любой другой номер - другая машина."""
+      переписывает, любой другой номер - другая машина.
+    Заезд без номера и заезд со слабым чтением (меньше 50 %) - по сроку: не старше 15 минут к
+    моменту чтения (moment, по умолчанию сейчас) найденный номер - той же машины; старше - если
+    найденный уверенный (от 80 %), это другая машина."""
     new_plate = normalize_plate(plate)
     if new_plate is None:
         return None
@@ -1591,18 +1605,42 @@ def other_car_behind_found_plate(
         if not interval.plate or clearly_different(interval.plate, new_plate):
             return interval
         return None
-    if not interval.plate or not clearly_different(interval.plate, new_plate):
+    match = _CONSENSUS.search(entry.note or "")
+    weak_read = bool(interval.plate) and (
+        match is not None and int(match.group(1)) < UNRELIABLE_READ_MAX_PERCENT
+    )
+    if not interval.plate or weak_read:
+        # Без номера или слабое чтение: решает срок заезда (пока он не вышел - машина та же).
+        if not found_sure or (interval.plate and not clearly_different(interval.plate, new_plate)):
+            return None
+        at = moment or datetime.now(UTC)
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=UTC)
+        return interval if at - interval.started_at > PLATELESS_SAME_CAR_WINDOW else None
+    if not clearly_different(interval.plate, new_plate):
         return None
     if _is_confident_read(entry):
-        return interval
-    match = _CONSENSUS.search(entry.note or "")
-    if found_sure and match and int(match.group(1)) < UNRELIABLE_READ_MAX_PERCENT:
         return interval
     return None
 
 
+def replace_entry_snapshot(db: Session, event: BayEvent, snapshot_base64: str | None) -> None:
+    """Кадр заезда заменяется кадром, на котором номер успешно прочитан (на диске тот же файл)."""
+    image = _decode_image(snapshot_base64)
+    if image is None:
+        return
+    path = event.snapshot_path or _event_path(event.bay_id, event.id)
+    if _upload(db, event.bay_id, path, image, overwrite=True):
+        event.snapshot_path = path
+        db.commit()
+
+
 def apply_found_plate(
-    db: Session, bay_id: uuid.UUID, plate: str, confidence: float
+    db: Session,
+    bay_id: uuid.UUID,
+    plate: str,
+    confidence: float,
+    snapshot_base64: str | None = None,
 ) -> BayEvent | None:
     """Узел повторно прочитал номер машины, въехавшей «без номера» (или с неуверенным номером):
     заезд получает номер, как при исправлении оператором, - заказ-наряд, запись плана, ошибка и
@@ -1626,6 +1664,9 @@ def apply_found_plate(
     interval, _ = correct_plate(
         db, interval.id, plate=new_plate, no_plate=False, who=ACTOR_NAME, automatic=True
     )
+    entry = db.get(BayEvent, interval.entry_event_id)
+    if entry is not None:
+        replace_entry_snapshot(db, entry, snapshot_base64)
     if confidence < 0.8:  # порог повторной попытки ниже обычного: пусть человек глянет
         interval.review_status = REVIEW_NEEDS
         entry = db.get(BayEvent, interval.entry_event_id)

@@ -701,6 +701,7 @@ def create_bay_event(
             bay_id,
             payload.plate or "",
             None if payload.ocr_confidence is None else float(payload.ocr_confidence),
+            payload.occurred_at,
         )
         if previous is not None:
             return _replace_stay_by_other_car(db, bay_id, previous, payload, background)
@@ -710,6 +711,7 @@ def create_bay_event(
                 bay_id,
                 payload.plate or "",
                 float(payload.ocr_confidence or 0),
+                payload.snapshot_base64,
             )
         except (bay_planner.InvalidPlate, bay_planner.NoOpenStay) as exc:
             # Не 4xx: очередь узла застряла бы на этом событии; ничего менять не нужно.
