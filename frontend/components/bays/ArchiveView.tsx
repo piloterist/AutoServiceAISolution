@@ -327,7 +327,7 @@ export function ArchiveView({
         <Link href="/bays" className="admin-btn">
           ← Боксы
         </Link>
-        <h1 className="planner-title">Видео{bayName ? `: ${bayName}` : ""}</h1>
+        <h1 className="planner-title">Архив{bayName ? `: ${bayName}` : ""}</h1>
         <div className="bay-hist-filters">
           <button type="button" className="admin-btn" onClick={() => shiftDay(-1)}>
             ←

@@ -253,7 +253,7 @@ function BayTile({
         </Link>
         {canArchive && bay.camera_code && (
           <Link href={`/bays/archive?bay=${bay.id}&name=${encodeURIComponent(bay.name)}`} className="admin-btn">
-            Видео
+            Архив
           </Link>
         )}
         <span className={`bay-link-status bay-link-status--${link.kind}`}>

@@ -19,7 +19,7 @@ export default async function BayArchivePage({
     return (
       <div className="wide-page">
         <div className="card">
-          <h1 className="planner-title">Видео</h1>
+          <h1 className="planner-title">Архив</h1>
           <p>{bay ? "У вашей роли нет права на видеоархив." : "Откройте видео из карточки бокса."}</p>
         </div>
       </div>

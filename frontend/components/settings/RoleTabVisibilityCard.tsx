@@ -394,7 +394,7 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
               checked={form.videoArchive}
               onChange={(e) => setForm((prev) => ({ ...prev, videoArchive: e.target.checked }))}
             />
-            Видеоархив (бокс → Видео)
+            Видеоархив (бокс → Архив)
           </label>
           <p className="settings-description">
             Пользователи этой роли смотрят запись камер за последние дни и сохраняют клипы. Включено у
