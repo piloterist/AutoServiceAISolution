@@ -377,11 +377,15 @@ function MechanicalViewInner({
     const fact = dayJobs
       .filter((j) => j.status_name === "Готова")
       .reduce((sum, j) => sum + Number(j.amount ?? 0), 0);
-    // Загрузка: booked hours for the day excluding "Отмена" (a cancelled
-    // record was never actually going to consume post time), against the
-    // day's total post-hours capacity.
+    // Загрузка: for today and future days - booked hours excluding "Отмена"
+    // (a cancelled record was never going to consume post time). For PAST
+    // days only "Готова" records count: the past load is the actual one,
+    // i.e. cars that were really repaired (per product ask, 2026-12-27) -
+    // not "Запись" that never started, nor "В работе" left unclosed.
+    // Against the day's total post-hours capacity.
+    const isPast = day < todayIso();
     const bookedMinutes = dayJobs
-      .filter((j) => j.status_name !== "Отмена")
+      .filter((j) => (isPast ? j.status_name === "Готова" : j.status_name !== "Отмена"))
       .reduce((sum, j) => sum + (timeToMinutes(j.end_time) - timeToMinutes(j.start_time)), 0);
     const capacity = workshop.posts_count * (timeToMinutes(workshop.end_time) - timeToMinutes(workshop.start_time));
     const load = capacity > 0 ? Math.round((bookedMinutes / capacity) * 100) : 0;
