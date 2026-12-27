@@ -21,6 +21,7 @@ type FormState = {
   cashView: boolean;
   plannerAnyStatusOrders: boolean;
   bonusCalc: boolean;
+  videoArchive: boolean;
 };
 
 function emptyForm(takenRoles: string[]): FormState {
@@ -35,6 +36,7 @@ function emptyForm(takenRoles: string[]): FormState {
     cashView: true,
     plannerAnyStatusOrders: false,
     bonusCalc: false,
+    videoArchive: false,
   };
 }
 
@@ -51,6 +53,7 @@ function toForm(row: RoleTabVisibility): FormState {
     cashView: row.cash_view,
     plannerAnyStatusOrders: row.planner_any_status_orders,
     bonusCalc: row.bonus_calc,
+    videoArchive: row.video_archive,
   };
 }
 
@@ -117,6 +120,7 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
         cash_view: form.cashView,
         planner_any_status_orders: form.plannerAnyStatusOrders,
         bonus_calc: form.bonusCalc,
+        video_archive: form.videoArchive,
       };
       if (editing === "new") {
         const created = await roleTabVisibilityApi.create(payload);
@@ -184,6 +188,7 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
             <th>Видеть кассу</th>
             <th>ЗН в любом статусе</th>
             <th>Расчет бонусов</th>
+            <th>Видеоархив</th>
           </tr>
         </thead>
         <tbody>
@@ -204,11 +209,12 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
               <td>{row.cash_view ? "Да" : "Нет"}</td>
               <td>{row.planner_any_status_orders ? "Да" : "Нет"}</td>
               <td>{row.bonus_calc ? "Да" : "Нет"}</td>
+              <td>{row.video_archive ? "Да" : "Нет"}</td>
             </tr>
           ))}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={11} className="admin-empty-row">
+              <td colSpan={12} className="admin-empty-row">
                 Для всех ролей действует видимость по умолчанию (все закладки)
               </td>
             </tr>
@@ -380,6 +386,19 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
           </label>
           <p className="settings-description">
             Пользователи этой роли видят на странице «Финансы» закладку «Расчет бонусов».
+          </p>
+
+          <label className="settings-checkbox">
+            <input
+              type="checkbox"
+              checked={form.videoArchive}
+              onChange={(e) => setForm((prev) => ({ ...prev, videoArchive: e.target.checked }))}
+            />
+            Видеоархив (бокс → Видео)
+          </label>
+          <p className="settings-description">
+            Пользователи этой роли смотрят запись камер за последние дни и сохраняют клипы. Включено у
+            Админа и Директора.
           </p>
         </div>
 

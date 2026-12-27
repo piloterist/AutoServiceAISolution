@@ -92,6 +92,11 @@ class RoleTabVisibility(Base):
     bonus_calc: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # "Видеоархив" (product ask, 2026-12-27): закладка «Видео» бокса - просмотр записи камер за
+    # последние дни и сохранение клипов. По умолчанию только Админ и Директор.
+    video_archive: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

@@ -37,6 +37,7 @@ from app.models.schedule_audit_log import ScheduleAuditLog
 from app.models.slesarka_status import SlesarkaStatus
 from app.models.telephony_settings import TelephonySettings
 from app.models.user import User
+from app.models.video_clip import VideoClip
 from app.models.website_lead import WebsiteLead
 from app.models.work_order import WorkOrder
 from app.models.work_order_invoice import WorkOrderInvoice
@@ -65,6 +66,7 @@ __all__ = [
     "PlateLabelFrame",
     "Workshop",
     "User",
+    "VideoClip",
     "SlesarkaStatus",
     "ScheduleAuditLog",
     "RoleTabVisibility",

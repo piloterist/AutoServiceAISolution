@@ -1,5 +1,6 @@
 import { BayHistoryView } from "@/components/bays/BayHistoryView";
 import { ROLE_ADMIN } from "@/lib/auth";
+import { roleHasFlag } from "@/lib/backend-api";
 import { getCurrentUserFresh } from "@/lib/session";
 
 // Never statically prerendered - the page depends on the logged-in user.
@@ -23,10 +24,12 @@ export default async function BayHistoryPage({
 }) {
   const { bay, name, job, order, number, date, event, from } = await searchParams;
   const user = await getCurrentUserFresh();
+  const canArchive = user ? await roleHasFlag(user.role, "video_archive") : false;
   return (
     <div className="wide-page">
       <BayHistoryView
         isAdmin={user?.role === ROLE_ADMIN}
+        canArchive={canArchive}
         bayId={bay ?? null}
         bayName={name ?? null}
         jobId={job ?? null}

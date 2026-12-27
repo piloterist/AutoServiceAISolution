@@ -224,6 +224,7 @@ class RoleTabVisibilityOut(BaseModel):
     cash_view: bool
     planner_any_status_orders: bool
     bonus_calc: bool
+    video_archive: bool
 
     model_config = {"from_attributes": True}
 
@@ -250,6 +251,8 @@ class RoleTabVisibilityWrite(BaseModel):
     planner_any_status_orders: bool = False
     # "Расчет бонусов": вкладка «Расчет бонусов» на странице Финансы.
     bonus_calc: bool = False
+    # "Видеоархив": закладка «Видео» бокса (запись камер за последние дни, сохранение клипов).
+    video_archive: bool = False
 
     def validate_choices(self) -> None:
         if self.role not in ROLES:

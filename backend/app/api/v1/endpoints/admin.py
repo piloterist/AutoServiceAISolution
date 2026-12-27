@@ -423,6 +423,7 @@ def create_role_tab_visibility(
             cash_view=payload.cash_view,
             planner_any_status_orders=payload.planner_any_status_orders,
             bonus_calc=payload.bonus_calc,
+            video_archive=payload.video_archive,
         )
     except Exception as exc:  # unique role violation
         db.rollback()
@@ -457,6 +458,7 @@ def update_role_tab_visibility(
             cash_view=payload.cash_view,
             planner_any_status_orders=payload.planner_any_status_orders,
             bonus_calc=payload.bonus_calc,
+            video_archive=payload.video_archive,
         )
     except Exception as exc:
         db.rollback()

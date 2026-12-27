@@ -39,11 +39,13 @@ function nowLocalInput(): string {
 function BayTile({
   bay,
   isAdmin,
+  canArchive,
   onOpen,
   onChanged,
 }: {
   bay: BayCard;
   isAdmin: boolean;
+  canArchive: boolean;
   onOpen: (lightbox: Lightbox) => void;
   onChanged: () => void;
 }) {
@@ -249,6 +251,11 @@ function BayTile({
         <Link href={`/bays/history?bay=${bay.id}&name=${encodeURIComponent(bay.name)}`} className="admin-btn">
           История
         </Link>
+        {canArchive && bay.camera_code && (
+          <Link href={`/bays/archive?bay=${bay.id}&name=${encodeURIComponent(bay.name)}`} className="admin-btn">
+            Видео
+          </Link>
+        )}
         <span className={`bay-link-status bay-link-status--${link.kind}`}>
           <span className="bay-link-dot" aria-hidden="true" />
           {link.kind === "node" || link.kind === "camera" ? "Нет связи" : link.text}
@@ -328,10 +335,12 @@ export function BaysView({
   workshops,
   defaultWorkshopId,
   isAdmin,
+  canArchive = false,
 }: {
   workshops: Workshop[];
   defaultWorkshopId: string | null;
   isAdmin: boolean;
+  canArchive?: boolean;
 }) {
   const [workshopId, setWorkshopId] = useState<string | null>(
     workshops.find((w) => w.id === defaultWorkshopId)?.id ?? workshops[0]?.id ?? null,
@@ -553,7 +562,14 @@ export function BaysView({
       {!liveMode && regularBays.length > 0 && (
         <div className="bays-grid">
           {pageBays.map((bay) => (
-            <BayTile key={bay.id} bay={bay} isAdmin={isAdmin} onOpen={setLightbox} onChanged={load} />
+            <BayTile
+              key={bay.id}
+              bay={bay}
+              isAdmin={isAdmin}
+              canArchive={canArchive}
+              onOpen={setLightbox}
+              onChanged={load}
+            />
           ))}
         </div>
       )}

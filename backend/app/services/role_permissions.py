@@ -19,6 +19,9 @@ FLAG_TASK_BOARD_EMPLOYEE_FILTER = "task_board_employee_filter"
 FLAG_VIDEO_JOBS_MANAGE = "video_jobs_manage"
 FLAG_PLANNER_ANY_STATUS_ORDERS = "planner_any_status_orders"
 FLAG_BONUS_CALC = "bonus_calc"
+FLAG_VIDEO_ARCHIVE = "video_archive"
+# Роль без строки в таблице: право по умолчанию у Админа и Управляющего, кроме этих флагов.
+_DEFAULT_ROLES = {FLAG_VIDEO_ARCHIVE: (ROLE_ADMIN, ROLE_DIRECTOR)}
 
 
 def role_has_flag(db: Session, role: str | None, flag: str) -> bool:
@@ -26,7 +29,7 @@ def role_has_flag(db: Session, role: str | None, flag: str) -> bool:
         return False
     row = db.scalar(select(RoleTabVisibility).where(RoleTabVisibility.role == role))
     if row is None:  # роль не настроена: право по умолчанию только у Админа и Управляющего
-        return role in (ROLE_ADMIN, ROLE_MANAGER, ROLE_DIRECTOR)
+        return role in _DEFAULT_ROLES.get(flag, (ROLE_ADMIN, ROLE_MANAGER, ROLE_DIRECTOR))
     return bool(getattr(row, flag))
 
 

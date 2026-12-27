@@ -10052,3 +10052,169 @@ a.task-detail-navbtn:hover {
   margin-left: 0.4rem;
   color: var(--text-muted);
 }
+
+/* Видеоархив бокса (product ask, 2026-12-27) */
+.archive-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.archive-screen {
+  position: relative;
+  background: #000;
+  border-radius: 8px;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  max-height: 70vh;
+  margin: 0 auto;
+  width: 100%;
+}
+.archive-screen video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: #000;
+}
+.archive-clock {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.archive-clipbadge {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #ffd23f 80%, #000);
+  color: #000;
+  font-weight: 600;
+  pointer-events: none;
+}
+.archive-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+  text-align: center;
+  padding: 16px;
+}
+.archive-controls,
+.archive-clip-tool {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.archive-rate--on {
+  background: var(--accent);
+  color: #fff;
+}
+.archive-timeline {
+  position: relative;
+  height: 54px;
+  margin: 8px 14px 26px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--border) 55%, transparent);
+  cursor: pointer;
+}
+.archive-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+}
+.archive-tick i {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  transform: translateX(-50%);
+  font-size: 0.72rem;
+  font-style: normal;
+  margin-top: 3px;
+  color: var(--muted);
+}
+.archive-range {
+  position: absolute;
+  top: 16px;
+  height: 22px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.archive-clipsel {
+  position: absolute;
+  top: 12px;
+  height: 30px;
+  border: 2px solid #ffd23f;
+  background: color-mix(in srgb, #ffd23f 25%, transparent);
+  border-radius: 3px;
+  pointer-events: none;
+}
+.archive-marker {
+  position: absolute;
+  top: 4px;
+  width: 10px;
+  height: 46px;
+  margin-left: -5px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: #e5484d;
+  opacity: 0.85;
+  cursor: pointer;
+}
+.archive-marker:hover {
+  opacity: 1;
+}
+.archive-playhead {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #000;
+  pointer-events: none;
+}
+.archive-legend {
+  font-size: 0.8rem;
+  color: var(--muted);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.archive-legend-range,
+.archive-legend-marker {
+  display: inline-block;
+  width: 18px;
+  height: 10px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.archive-legend-marker {
+  width: 6px;
+  height: 14px;
+  background: #e5484d;
+}
+.archive-clip-tool input[type="text"] {
+  min-width: 260px;
+}
+.archive-clip-msg {
+  color: var(--muted);
+}
+.archive-clip-actions {
+  display: flex;
+  gap: 6px;
+  white-space: nowrap;
+}

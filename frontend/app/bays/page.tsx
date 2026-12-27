@@ -1,5 +1,5 @@
 import { BaysView } from "@/components/bays/BaysView";
-import { getWorkshops } from "@/lib/backend-api";
+import { getWorkshops, roleHasFlag } from "@/lib/backend-api";
 import { ROLE_ADMIN } from "@/lib/auth";
 import { getCurrentUserFresh } from "@/lib/session";
 
@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 
 export default async function BaysPage() {
   const user = await getCurrentUserFresh();
+  const canArchive = user ? await roleHasFlag(user.role, "video_archive") : false;
   let workshops: Awaited<ReturnType<typeof getWorkshops>> = [];
   let error: string | null = null;
 
@@ -38,6 +39,7 @@ export default async function BaysPage() {
           workshops={workshops}
           defaultWorkshopId={user?.workshopId ?? null}
           isAdmin={user?.role === ROLE_ADMIN}
+          canArchive={canArchive}
         />
       )}
     </div>

@@ -214,9 +214,12 @@ export function BayHistoryView({
   focusEventId = null,
   fromErrors = false,
   isAdmin = false,
+  canArchive = false,
 }: {
   /** Админу доступна кнопка «Удалить заезд». */
   isAdmin?: boolean;
+  /** Есть право «Видеоархив»: у заезда кнопка «▶ Видео» (запись камеры с этого момента). */
+  canArchive?: boolean;
   bayId: string | null;
   bayName: string | null;
   /** Заезды одной записи планировщика (кнопка «Фото» в записи): без выбора дат. */
@@ -383,6 +386,15 @@ export function BayHistoryView({
                 <span>не привязан</span>
               )}
             </div>
+            {canArchive && (
+              <Link
+                href={`/bays/archive?bay=${item.bay_id}&name=${encodeURIComponent(item.bay_name)}&at=${Math.floor(Date.parse(item.started_at) / 1000) - 30}`}
+                className="admin-btn"
+                title="Запись камеры за 30 секунд до въезда"
+              >
+                ▶ Видео
+              </Link>
+            )}
             {item.review_status === "needs_review" && <div className="bay-error">Нужна проверка номера</div>}
             {item.no_plate && !item.work_order_id && (
               <div className="settings-description">Заказ-наряд привяжите в записи планировщика</div>
