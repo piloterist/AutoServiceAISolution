@@ -30,6 +30,7 @@ from dotenv import load_dotenv
 
 import bay_events as be
 from camera_locator import CameraLocator
+from archive import start_archive
 from live_stream import LiveManager
 from mirror_sink import MirrorSink
 from stream_check import build_url, get_password, open_capture
@@ -184,6 +185,16 @@ def main() -> int:
         log,
         mirror.client if mirror.backend_enabled else None,
     )
+    # Видеоархив: запись второго потока на диск узла и ответы серверу (секция [archive] в bays.toml).
+    archive = start_archive(
+        config.get("archive", {}),
+        cameras,
+        be.ROOT,
+        lambda: httpx.Client(base_url=args.backend, headers=headers, timeout=30.0, trust_env=False),
+        log,
+    )
+    if archive is None and config.get("archive", {}).get("enabled"):
+        log("видеоархив включён в bays.toml, но не запущен (см. сообщение выше)")
     # trust_env=False: системные прокси (корпоративный VPN/Cisco) не должны перехватывать
     # обращения узла к бэкенду; при необходимости прокси можно будет сделать настройкой.
     with httpx.Client(
