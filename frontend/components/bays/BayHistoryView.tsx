@@ -208,6 +208,8 @@ export function BayHistoryView({
   bayId,
   bayName,
   jobId = null,
+  orderId = null,
+  orderNumber = null,
   initialDate,
   focusEventId = null,
   fromErrors = false,
@@ -219,6 +221,9 @@ export function BayHistoryView({
   bayName: string | null;
   /** Заезды одной записи планировщика (кнопка «Фото» в записи): без выбора дат. */
   jobId?: string | null;
+  /** Заезды одного заказ-наряда (кнопка «Фото» в карточке ЗН): без выбора дат. */
+  orderId?: string | null;
+  orderNumber?: string | null;
   /** Из листа «Ошибки»: открыть день, в который случилась ошибка (по умолчанию - сегодня). */
   initialDate?: string;
   /** Из листа «Ошибки»: заезд (событие въезда), который подсветить и показать. */
@@ -226,6 +231,8 @@ export function BayHistoryView({
   /** Из листа «Ошибки»: кнопка «назад» ведёт к листу ошибок. */
   fromErrors?: boolean;
 }) {
+  // Заезды записи планировщика или заказ-наряда: без выбора дат, за любые дни.
+  const byRef = Boolean(jobId || orderId);
   const [dateFrom, setDateFrom] = useState(initialDate ?? shopDate());
   const [dateTo, setDateTo] = useState(initialDate ?? shopDate());
   const [items, setItems] = useState<BayHistoryItem[] | null>(null);
@@ -233,15 +240,19 @@ export function BayHistoryView({
   const [lightbox, setLightbox] = useState<Lightbox>(null);
 
   const load = useCallback(async () => {
-    if (!jobId && (!dateFrom || !dateTo || dateTo < dateFrom)) return;
+    if (!byRef && (!dateFrom || !dateTo || dateTo < dateFrom)) return;
     try {
-      const params = jobId ? { jobId } : { dateFrom, dateTo, bayId: bayId ?? undefined };
+      const params = jobId
+        ? { jobId }
+        : orderId
+          ? { orderId }
+          : { dateFrom, dateTo, bayId: bayId ?? undefined };
       setItems((await baysClient.history(params)).items);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось загрузить историю");
     }
-  }, [dateFrom, dateTo, bayId, jobId]);
+  }, [dateFrom, dateTo, bayId, jobId, orderId, byRef]);
 
   useEffect(() => {
     setItems(null);
@@ -268,7 +279,7 @@ export function BayHistoryView({
   // «Отменить выезд» - у самой новой записи каждого бокса, если она закрыта выездом (список идёт
   // от новых к старым) и просматривается период до сегодняшнего дня; остальное проверяет сервер.
   const cancellable = new Set<string>();
-  if (items && !jobId && dateTo >= shopDate()) {
+  if (items && !byRef && dateTo >= shopDate()) {
     const seen = new Set<string>();
     for (const item of items) {
       if (seen.has(item.bay_id)) continue;
@@ -285,8 +296,8 @@ export function BayHistoryView({
   return (
     <div className="bays-page">
       <div className="bays-toolbar card">
-        {jobId ? (
-          // Пришли из записи планировщика: возвращаем туда же, где были.
+        {byRef ? (
+          // Пришли из записи планировщика или карточки ЗН: возвращаем туда же, где были.
           <button type="button" className="admin-btn" onClick={() => window.history.back()}>
             ← Назад
           </button>
@@ -300,9 +311,13 @@ export function BayHistoryView({
           </Link>
         )}
         <h1 className="planner-title">
-          {jobId ? "Фото заезда по записи планировщика" : `История${bayName ? `: ${bayName}` : ""}`}
+          {jobId
+            ? "Фото заезда по записи планировщика"
+            : orderId
+              ? `Заезды по заказ-наряду${orderNumber ? ` ${orderNumber}` : ""}`
+              : `История${bayName ? `: ${bayName}` : ""}`}
         </h1>
-        {!jobId && (
+        {!byRef && (
         <div className="bay-hist-filters">
           <label>
             С{" "}
@@ -333,7 +348,11 @@ export function BayHistoryView({
 
       {items === null && !error && <div className="card">Загрузка…</div>}
       {items && items.length === 0 && (
-        <div className="card">{jobId ? "У этой записи нет заездов видеоконтроля." : "За выбранные дни заездов не было."}</div>
+        <div className="card">{jobId
+            ? "У этой записи нет заездов видеоконтроля."
+            : orderId
+              ? "У этого заказ-наряда нет заездов видеоконтроля."
+              : "За выбранные дни заездов не было."}</div>
       )}
 
       {items?.map((item) => (

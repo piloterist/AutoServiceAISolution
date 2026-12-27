@@ -8,7 +8,8 @@ export async function GET(request: NextRequest) {
   const dateFrom = params.get("date_from");
   const dateTo = params.get("date_to");
   const jobId = params.get("job_id");
-  if (!jobId && (!dateFrom || !dateTo)) {
+  const orderId = params.get("work_order_id");
+  if (!jobId && !orderId && (!dateFrom || !dateTo)) {
     return NextResponse.json({ error: "date_from и date_to обязательны" }, { status: 400 });
   }
   try {
@@ -17,6 +18,7 @@ export async function GET(request: NextRequest) {
         date_from: dateFrom ?? undefined,
         date_to: dateTo ?? undefined,
         job_id: jobId ?? undefined,
+        work_order_id: orderId ?? undefined,
         bay_id: params.get("bay_id") ?? undefined,
         workshop_id: params.get("workshop_id") ?? undefined,
       }),

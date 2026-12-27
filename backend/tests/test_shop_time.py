@@ -283,3 +283,27 @@ def test_a_short_stay_without_a_free_line_is_still_highlighted(client, db_sessio
 
     assert Decimal(item["payback_percent"]) == Decimal("60.61")
     assert item["is_losing"] is True  # порог 30 минут касается только нулевой строки работ
+
+
+def test_history_by_work_order_lists_exactly_the_stays_behind_its_shop_time(
+    client, db_session, auth_headers
+):
+    """Кнопка «Фото» в карточке ЗН: заезды этого ЗН (без выбора дат), чужие не попадают."""
+    _, bay = _world(db_session)
+    order = _order(db_session, "ЗН-ФОТО", labor=5000)
+    other = _order(db_session, "ЗН-ДРУГОЙ", labor=5000)
+    _stay(db_session, bay, order, _msk(2026, 12, 20, 10), _msk(2026, 12, 20, 11))
+    _stay(db_session, bay, order, _msk(2026, 12, 27, 10), _msk(2026, 12, 27, 10, 16))
+    _stay(db_session, bay, other, _msk(2026, 12, 27, 12), _msk(2026, 12, 27, 13))
+    db_session.commit()
+
+    response = client.get(
+        "/api/v1/bays/history", headers=auth_headers, params={"work_order_id": str(order.id)}
+    )
+
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    assert len(items) == 2
+    assert {item["work_order_number"] for item in items} == {"ЗН-ФОТО"}
+    assert sorted(item["duration_seconds"] for item in items) == [960, 3600]
+    assert Decimal(_item(client, auth_headers, "ЗН-ФОТО")["shop_hours"]) == Decimal("1.27")

@@ -56,12 +56,19 @@ export const baysClient = {
       headers: jsonHeaders,
       body: JSON.stringify({ plate: plate || null, occurred_at: occurredAt }),
     }),
-  history: (params: { dateFrom?: string; dateTo?: string; bayId?: string; jobId?: string }) => {
+  history: (params: {
+    dateFrom?: string;
+    dateTo?: string;
+    bayId?: string;
+    jobId?: string;
+    orderId?: string;
+  }) => {
     const query = new URLSearchParams();
     if (params.dateFrom) query.set("date_from", params.dateFrom);
     if (params.dateTo) query.set("date_to", params.dateTo);
     if (params.bayId) query.set("bay_id", params.bayId);
     if (params.jobId) query.set("job_id", params.jobId);
+    if (params.orderId) query.set("work_order_id", params.orderId);
     return proxyFetch<BayHistoryResponse>(`/api/bays/history?${query.toString()}`);
   },
   // Исправить номер заезда или отметить «без номера» (камера прочитала ложный номер).

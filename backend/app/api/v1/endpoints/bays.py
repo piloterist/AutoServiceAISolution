@@ -273,11 +273,12 @@ def read_history(
     bay_id: uuid.UUID | None = None,
     workshop_id: uuid.UUID | None = None,
     job_id: uuid.UUID | None = None,
+    work_order_id: uuid.UUID | None = None,
     db: Session = Depends(get_db),
 ) -> BayHistoryResponse:
     """Заезды по дням (время цеха), свежие первыми: фото въезда и выезда, время в боксе, ЗН.
-    С job_id - заезды записи планировщика (без дат)."""
-    if job_id is None:
+    С job_id - заезды записи планировщика, с work_order_id - заезды заказ-наряда (без дат)."""
+    if job_id is None and work_order_id is None:
         if date_from is None or date_to is None:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -295,6 +296,7 @@ def read_history(
         date_from=date_from,
         date_to=date_to,
         job_id=job_id,
+        work_order_id=work_order_id,
     )
     return BayHistoryResponse(items=[BayHistoryItem(**item) for item in items])
 

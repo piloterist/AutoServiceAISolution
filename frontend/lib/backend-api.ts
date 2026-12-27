@@ -3103,6 +3103,8 @@ export function getBayHistory(params: {
   workshop_id?: string;
   /** Заезды записи планировщика (без дат). */
   job_id?: string;
+  /** Заезды заказ-наряда (без дат). */
+  work_order_id?: string;
 }): Promise<BayHistoryResponse> {
   return backendGet<BayHistoryResponse>("/api/v1/bays/history", {
     date_from: params.date_from ?? "",
@@ -3110,6 +3112,7 @@ export function getBayHistory(params: {
     bay_id: params.bay_id ?? "",
     workshop_id: params.workshop_id ?? "",
     job_id: params.job_id ?? "",
+    work_order_id: params.work_order_id ?? "",
   });
 }
 

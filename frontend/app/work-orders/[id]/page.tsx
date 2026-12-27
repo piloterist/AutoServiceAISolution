@@ -212,7 +212,21 @@ export default async function WorkOrderDetailPage({
             </div>
             <div className="detail-field">
               <span className="detail-label">Время в цеху (камера)</span>
-              <span>{formatHours(workOrder.shop_hours)}</span>
+              <span>
+                {formatHours(workOrder.shop_hours)}
+                {workOrder.shop_hours != null && (
+                  <>
+                    {" "}
+                    <Link
+                      className="admin-btn"
+                      href={`/bays/history?order=${workOrder.id}&number=${encodeURIComponent(workOrder.external_number)}`}
+                      title="Все заезды этого заказ-наряда: фото въезда и выезда"
+                    >
+                      Фото
+                    </Link>
+                  </>
+                )}
+              </span>
             </div>
             <div className="detail-field">
               <span className="detail-label">Нормочасы (оплачено)</span>

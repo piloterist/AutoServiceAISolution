@@ -1118,11 +1118,14 @@ def list_history(
     date_from: date | None = None,
     date_to: date | None = None,
     job_id: uuid.UUID | None = None,
+    work_order_id: uuid.UUID | None = None,
 ) -> list[dict]:
     """Заезды (интервалы занятости) за дни [date_from, date_to] по времени цеха, свежие первыми.
 
     День определяется по началу заезда; заезд, который ещё идёт, считается до «сейчас».
     С job_id - заезды, связанные с этой записью планировщика (кнопка «Фото» в записи), за любые дни.
+    С work_order_id - заезды, привязанные к этому ЗН (кнопка «Фото» в карточке ЗН), за любые дни:
+    те же, что составляют «Время в цеху» ЗН.
     """
     query = (
         select(BayOccupancy, Bay)
@@ -1132,9 +1135,15 @@ def list_history(
     )
     if job_id is not None:
         query = query.where(BayOccupancy.workshop_job_id == job_id)
+    elif work_order_id is not None:
+        query = query.where(
+            BayOccupancy.entry_event_id.in_(
+                select(BayEvent.id).where(BayEvent.work_order_id == work_order_id)
+            )
+        )
     else:
         if date_from is None or date_to is None:
-            raise ValueError("date_from and date_to are required without job_id")
+            raise ValueError("date_from and date_to are required without job_id/work_order_id")
         start = datetime.combine(date_from, time.min, tzinfo=SHOP_TZ)
         end = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=SHOP_TZ)
         query = query.where(BayOccupancy.started_at >= start, BayOccupancy.started_at < end)
