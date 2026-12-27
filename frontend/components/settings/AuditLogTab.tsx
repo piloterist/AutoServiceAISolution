@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { AuditLogEntry } from "@/lib/backend-api";
 
@@ -184,23 +184,58 @@ export function AuditLogTab({ initialEntries }: { initialEntries: AuditLogEntry[
     changes: "",
   }));
 
+  // RecId, вставленный целиком, ищется на сервере по всей базе: страница получает только последние
+  // 200 строк журнала, и история записи старше нескольких дней иначе не находилась (2026-12-27).
+  const recordId = columnFilters.entity_id.trim().toLowerCase();
+  const fullRecordId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(recordId)
+    ? recordId
+    : null;
+  const [recordEntries, setRecordEntries] = useState<{ id: string; entries: AuditLogEntry[] } | null>(null);
+  const [recordError, setRecordError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!fullRecordId) {
+      setRecordError(null);
+      return;
+    }
+    let cancelled = false;
+    setRecordError(null);
+    fetch(`/api/admin/audit-log?entity_id=${fullRecordId}`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Ошибка ${res.status}`);
+        return (await res.json()) as AuditLogEntry[];
+      })
+      .then((entries) => !cancelled && setRecordEntries({ id: fullRecordId, entries }))
+      .catch((err: unknown) => !cancelled && setRecordError(err instanceof Error ? err.message : "Ошибка"));
+    return () => {
+      cancelled = true;
+    };
+  }, [fullRecordId]);
+  const baseEntries =
+    fullRecordId && recordEntries?.id === fullRecordId ? recordEntries.entries : initialEntries;
+
   const filteredEntries = useMemo(() => {
-    return initialEntries.filter((entry) => {
+    return baseEntries.filter((entry) => {
       const text = columnText(entry);
       return COLUMNS.every(({ key }) => {
         const filterValue = columnFilters[key].trim().toLowerCase();
         return !filterValue || text[key].toLowerCase().includes(filterValue);
       });
     });
-  }, [initialEntries, columnFilters]);
+  }, [baseEntries, columnFilters]);
 
   return (
     <div className="card">
       <h2 className="chart-title">Логи изменений</h2>
       <p className="settings-hint" style={{ marginBottom: "0.75rem" }}>
         Изменения и удаления записей в планировщике цехов (появятся здесь после включения планировщика).
-        Страница не обновляется сама — если недавно что-то поменялось, перезагрузите её.
+        Страница не обновляется сама — если недавно что-то поменялось, перезагрузите её. Показаны последние 200
+        строк; чтобы увидеть всю историю одной записи, вставьте её RecId целиком в фильтр «RecId» — поиск пойдёт по
+        всей базе.
       </p>
+      {fullRecordId && recordError && <p className="settings-hint">Не удалось найти по RecId: {recordError}</p>}
+      {fullRecordId && !recordError && recordEntries?.id !== fullRecordId && (
+        <p className="settings-hint">Ищем историю записи по всей базе…</p>
+      )}
 
       <table className="data-table admin-data-table">
         <thead>
@@ -238,14 +273,14 @@ export function AuditLogTab({ initialEntries }: { initialEntries: AuditLogEntry[
               <td className="audit-changes-cell">{renderChanges(entry.changes)}</td>
             </tr>
           ))}
-          {initialEntries.length === 0 && (
+          {baseEntries.length === 0 && (
             <tr>
               <td colSpan={8} className="admin-empty-row">
                 Пока нет записей
               </td>
             </tr>
           )}
-          {initialEntries.length > 0 && filteredEntries.length === 0 && (
+          {baseEntries.length > 0 && filteredEntries.length === 0 && (
             <tr>
               <td colSpan={8} className="admin-empty-row">
                 Ничего не найдено по этому фильтру
