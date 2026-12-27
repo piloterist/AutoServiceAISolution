@@ -33,6 +33,18 @@ function formatPercent(percent: string | null): string {
   return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(Number(percent)) + "%";
 }
 
+/** Часы с камеры; прочерк у ЗН без видеоконтроля (нет и времени в цеху). */
+function formatHours(hours: string | null | undefined, requireShop?: string | null): string {
+  if (hours === null || hours === undefined) return "—";
+  if (requireShop !== undefined && requireShop === null) return "—";
+  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(Number(hours)) + " ч";
+}
+
+function formatPayback(percent: string | null | undefined): string {
+  if (percent === null || percent === undefined) return "—";
+  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(Number(percent)) + "%";
+}
+
 export default async function WorkOrderDetailPage({
   params,
   searchParams,
@@ -197,6 +209,20 @@ export default async function WorkOrderDetailPage({
             <div className="detail-field">
               <span className="detail-label">Остаток долга</span>
               <span>{formatAmount(workOrder.debt_amount)}</span>
+            </div>
+            <div className="detail-field">
+              <span className="detail-label">Время в цеху (камера)</span>
+              <span>{formatHours(workOrder.shop_hours)}</span>
+            </div>
+            <div className="detail-field">
+              <span className="detail-label">Нормочасы (оплачено)</span>
+              <span>{formatHours(workOrder.norm_hours, workOrder.shop_hours)}</span>
+            </div>
+            <div className="detail-field">
+              <span className="detail-label">Окупаемость</span>
+              <span className={workOrder.is_losing ? "payback-losing" : undefined}>
+                {formatPayback(workOrder.payback_percent)}
+              </span>
             </div>
             <WorkOrderClosedWithoutPayment
               workOrderId={workOrder.id}

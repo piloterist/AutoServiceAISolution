@@ -9,8 +9,9 @@ in this codebase.
 """
 
 from datetime import date, datetime
+from decimal import Decimal
 
-from sqlalchemy import Boolean, Date, DateTime, Integer, String, func
+from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric, String, func
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -202,6 +203,12 @@ class AppSettings(Base):
     # переносится на пост камеры; не нашлась ни на одном посту - создаётся на посту камеры.
     control_posts_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
+    )
+
+    # Стоимость нормочаса, руб. (product ask, 2026-12-27): стоимость работ ЗН / эта цифра =
+    # оплаченные нормочасы; по ним считается «Окупаемость» ЗН (services/shop_time_service.py).
+    norm_hour_cost: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), nullable=False, default=Decimal("2500"), server_default="2500"
     )
 
     updated_at: Mapped[datetime] = mapped_column(

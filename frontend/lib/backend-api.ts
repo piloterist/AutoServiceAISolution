@@ -78,6 +78,13 @@ export type WorkOrderListItem = {
   // Rows cached before these fields existed have neither (= no issue).
   request_issue?: RequestIssueKind | null;
   request_disqualified?: boolean;
+  // Время в цеху по видеоконтролю (ч, в рабочее время), оплаченные нормочасы и окупаемость, %
+  // (backend services/shop_time_service.py); null у ЗН цехов без видеоконтроля - там прочерки.
+  // is_losing: закрытый ЗН с окупаемостью ниже 100% - жёлтая строка и фильтр «Минусовые машины».
+  shop_hours?: string | null;
+  norm_hours?: string | null;
+  payback_percent?: string | null;
+  is_losing?: boolean;
 };
 
 export type RequestIssueKind = "first" | "second";
@@ -146,6 +153,8 @@ export type AppSettings = {
   crm_task_archive_days: number;
   // Видеоконтроль: true - запись ищется только на посту камеры; false - на всех постах цеха.
   control_posts_enabled: boolean;
+  // Стоимость нормочаса, руб. (окупаемость ЗН: нормочасы = стоимость работ / эта цифра).
+  norm_hour_cost: number | string;
   // Касса: the locked period (both inclusive, "YYYY-MM-DD") - no cash entry
   // can be created, changed or deleted on those days. Both set or both null.
   cash_lock_from: string | null;

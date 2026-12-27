@@ -53,6 +53,7 @@ from app.services import (
     manual_payments,
     planner_service,
     request_control_service,
+    shop_time_service,
 )
 from app.services.cockpit_service import _mapped_source_departments
 from app.services.internal_order_rules import is_physical_person
@@ -235,6 +236,7 @@ def get_work_orders(
     request_issues = request_control_service.overdue_for_items(db, items)
     control_enabled = get_app_settings(db).request_control_enabled
     payments_totals = payment_event_totals(db, [item.id for item in items])
+    shop_time_service.attach_shop_times(db, items)
     for item in items:
         item.payments_total = payments_totals.get(item.id)
         # Not a real column - see WorkOrderListItem.is_scheduled's own
@@ -474,6 +476,7 @@ def get_work_order_detail(work_order_id: UUID, db: Session = Depends(get_db)) ->
     work_order.has_comment = work_order.comment is not None
     work_order.is_individual_customer = is_physical_person(work_order.customer_name)
     work_order.payments_total = payment_event_totals(db, [work_order_id]).get(work_order_id)
+    shop_time_service.attach_shop_times(db, [work_order])
 
     return WorkOrderDetail(
         **WorkOrderListItem.model_validate(work_order).model_dump(),

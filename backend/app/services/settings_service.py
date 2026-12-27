@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
@@ -57,6 +58,7 @@ def update_app_settings(
     crm_board_refresh_sec: int = 120,
     planner_dialog_idle_sec: int = 120,
     allocate_external: bool = False,
+    norm_hour_cost: Decimal = Decimal("2500"),
 ) -> AppSettings:
     settings = get_app_settings(db)
     settings.insurance_repair_type = insurance_repair_type
@@ -88,6 +90,7 @@ def update_app_settings(
     settings.crm_board_refresh_sec = crm_board_refresh_sec
     settings.planner_dialog_idle_sec = planner_dialog_idle_sec
     settings.allocate_external = allocate_external
+    settings.norm_hour_cost = norm_hour_cost
     db.commit()
     db.refresh(settings)
     return settings

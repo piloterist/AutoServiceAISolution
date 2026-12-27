@@ -39,9 +39,9 @@ const MONTH_NAMES = [
 // <table>'s row-flow layout doesn't support.
 // 1 Дата документа | 2 Дата закрытия | 3 Номер | 4 Тип | 5 Автомобиль |
 // 6 Контрагент | 7 Статус | 8 Внутренний | 9 Запланирован | 10 Подразделение |
-// 11 Вид ремонта | 12 Сумма | 13 Сумма оплаты | 14 % оплаты
+// 11 Вид ремонта | 12 Сумма | 13 Сумма оплаты | 14 % оплаты | 15 Окупаемость
 // "Запланирован" (col 9) is a bit wider so its header does not wrap.
-const GRID_TEMPLATE_COLUMNS = "6.5% 6.5% 7% 8.5% 8.5% 7.5% 6.5% 7.5% 6.5% 8% 7.5% 6.5% 6.5% 6.5%";
+const GRID_TEMPLATE_COLUMNS = "6% 6% 6.5% 8% 8% 7% 6% 7% 6% 7.5% 7% 6.5% 6.5% 6% 6.5%";
 // The "Заявки на ремонт" tab of CRM (requestsMode): Дата документа | Номер | Тип | Заказ-наряд |
 // Автомобиль | Контрагент | Подразделение | Вид ремонта | Сумма.
 const REQUESTS_GRID_TEMPLATE_COLUMNS = "8% 9% 9% 11% 17% 14% 12% 11% 9%";
@@ -73,6 +73,12 @@ function formatAmountOrDash(amount: string | null): string {
 function formatPercentOrDash(percent: string | null): string {
   if (percent === null || Number(percent) === 0) return "—";
   return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(Number(percent)) + "%";
+}
+
+/** Окупаемость: оплаченные нормочасы / время в цеху по камере, % (прочерк - нет данных камеры). */
+function formatPaybackOrDash(percent: string | null | undefined): string {
+  if (percent == null) return "—";
+  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(Number(percent)) + "%";
 }
 
 // "Тип документа": Заказ-наряд / Заявка на ремонт (a free defect-check visit, see backend
@@ -263,6 +269,7 @@ type Row = {
   amount: string;
   paidAmount: string;
   paymentPercent: string;
+  payback: string;
 };
 
 type ColumnKey =
@@ -280,7 +287,8 @@ type ColumnKey =
   | "repairType"
   | "amount"
   | "paidAmount"
-  | "paymentPercent";
+  | "paymentPercent"
+  | "payback";
 
 const COLUMNS: { key: ColumnKey; label: string; numeric?: boolean }[] = [
   { key: "documentDate", label: "Дата документа" },
@@ -298,6 +306,7 @@ const COLUMNS: { key: ColumnKey; label: string; numeric?: boolean }[] = [
   { key: "amount", label: "Сумма", numeric: true },
   { key: "paidAmount", label: "Сумма оплаты", numeric: true },
   { key: "paymentPercent", label: "% оплаты", numeric: true },
+  { key: "payback", label: "Окупаемость", numeric: true },
 ];
 
 // Columns of the two modes: the work orders list has no "Заказ-наряд" (the one created from a
@@ -324,6 +333,7 @@ function numericRawValue(item: WorkOrderListItem, key: ColumnKey): number {
   if (key === "amount") return Number(item.amount);
   if (key === "paidAmount") return item.paid_amount === null ? 0 : Number(item.paid_amount);
   if (key === "paymentPercent") return item.payment_percent === null ? 0 : Number(item.payment_percent);
+  if (key === "payback") return item.payback_percent == null ? 0 : Number(item.payback_percent);
   return 0;
 }
 
@@ -340,6 +350,7 @@ type PersistedFilters = {
   internalFilter: InternalFilter;
   scheduledFilter: ScheduledFilter;
   onlyIndividualCustomer: boolean;
+  onlyLosing?: boolean;
   selectedDocTypes?: string[];
 };
 
@@ -442,6 +453,8 @@ function buildClipboardText(rows: Row[], columns: typeof COLUMNS): string {
         return exportNumber(row.item.paid_amount);
       case "paymentPercent":
         return exportNumber(row.item.payment_percent);
+      case "payback":
+        return exportNumber(row.item.payback_percent ?? null);
       case "documentDate":
       case "closedDate":
       case "number":
@@ -662,6 +675,7 @@ export function WorkOrdersTable({
     amount: persisted?.columnFilters.amount ?? "",
     paidAmount: persisted?.columnFilters.paidAmount ?? "",
     paymentPercent: persisted?.columnFilters.paymentPercent ?? "",
+    payback: persisted?.columnFilters.payback ?? "",
   }));
   // Status/Вид ремонта/Оплата each get their own checkbox dropdown (below)
   // instead of the generic per-column text filter every other column
@@ -707,6 +721,8 @@ export function WorkOrdersTable({
   const [onlyIndividualCustomer, setOnlyIndividualCustomer] = useState(
     () => initialOnlyIndividualCustomer ?? persisted?.onlyIndividualCustomer ?? false,
   );
+  // «Минусовые машины»: закрытые ЗН, где время в цеху больше оплаченных нормочасов (жёлтые строки).
+  const [onlyLosing, setOnlyLosing] = useState(() => persisted?.onlyLosing ?? false);
   // Last 10 digits of the phone to restrict to ("" = no restriction).
   const [phoneFilter, setPhoneFilter] = useState(() => phoneLast10(initialPhone));
 
@@ -755,6 +771,7 @@ export function WorkOrdersTable({
       internalFilter,
       scheduledFilter,
       onlyIndividualCustomer,
+      onlyLosing,
       selectedDocTypes,
     });
   }, [
@@ -770,6 +787,7 @@ export function WorkOrdersTable({
     internalFilter,
     scheduledFilter,
     onlyIndividualCustomer,
+    onlyLosing,
     selectedDocTypes,
     storageKey,
   ]);
@@ -792,6 +810,7 @@ export function WorkOrdersTable({
       amount: "",
       paidAmount: "",
       paymentPercent: "",
+      payback: "",
     });
     setSelectedStatuses([]);
     setSelectedPayments([]);
@@ -804,6 +823,7 @@ export function WorkOrdersTable({
     setScheduledFilter("all");
     setSelectedDocTypes([]);
     setOnlyIndividualCustomer(false);
+    setOnlyLosing(false);
     setPhoneFilter("");
     setConversionActive(false);
     clearPersistedFilters(storageKey);
@@ -834,6 +854,7 @@ export function WorkOrdersTable({
         amount: formatAmount(item.amount),
         paidAmount: formatAmountOrDash(item.paid_amount),
         paymentPercent: formatPercentOrDash(item.payment_percent),
+        payback: formatPaybackOrDash(item.payback_percent),
       })),
     [visibleItems],
   );
@@ -935,6 +956,7 @@ export function WorkOrdersTable({
       if (!matchesIndividualCustomerFilter(row.item.is_individual_customer, onlyIndividualCustomer)) {
         return false;
       }
+      if (onlyLosing && !row.item.is_losing) return false;
       if (phoneFilter && phoneLast10(row.item.phone) !== phoneFilter) return false;
       if (conversionActive && (conversionIds === null || !conversionIds.has(row.item.id))) {
         return false;
@@ -958,6 +980,7 @@ export function WorkOrdersTable({
     scheduledFilter,
     selectedDocTypes,
     onlyIndividualCustomer,
+    onlyLosing,
     phoneFilter,
     conversionActive,
     conversionIds,
@@ -1210,6 +1233,20 @@ export function WorkOrdersTable({
           Физ.лицо
         </label>
 
+        {!requestsMode && (
+          <label
+            className="individual-customer-filter"
+            title="Закрытые заказ-наряды, у которых время машины в цеху по камере больше оплаченных нормочасов (окупаемость ниже 100%)"
+          >
+            <input
+              type="checkbox"
+              checked={onlyLosing}
+              onChange={(event) => setOnlyLosing(event.target.checked)}
+            />
+            Минусовые машины
+          </label>
+        )}
+
         <button type="button" className="filters-reset" onClick={resetFilters}>
           Сбросить
         </button>
@@ -1334,7 +1371,9 @@ export function WorkOrdersTable({
                   className={
                     row.item.request_issue
                       ? "vt-row vt-row--body vt-row--request-issue"
-                      : isUnpaidClosedIndividual(row.item)
+                      : row.item.is_losing
+                        ? "vt-row vt-row--body vt-row--losing"
+                        : isUnpaidClosedIndividual(row.item)
                         ? "vt-row vt-row--body vt-row--unpaid-individual"
                         : row.item.doc_type === "repair_request" && row.item.linked_work_orders
                         ? "vt-row vt-row--body vt-row--request-linked"
@@ -1455,6 +1494,17 @@ export function WorkOrdersTable({
                       </div>
                       <div className="vt-cell vt-cell--num" role="gridcell">
                         {row.paymentPercent}
+                      </div>
+                      <div
+                        className="vt-cell vt-cell--num"
+                        role="gridcell"
+                        title={
+                          row.item.shop_hours != null
+                            ? `В цеху ${row.item.shop_hours} ч, оплачено нормочасов ${row.item.norm_hours}`
+                            : "Нет данных видеоконтроля"
+                        }
+                      >
+                        {row.payback}
                       </div>
                     </>
                   )}

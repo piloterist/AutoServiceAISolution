@@ -111,6 +111,7 @@ export function SettingsForm({
   const [crmTaskArchiveDays, setCrmTaskArchiveDays] = useState(String(initialSettings.crm_task_archive_days));
   const [crmBoardRefreshSec, setCrmBoardRefreshSec] = useState(String(initialSettings.crm_board_refresh_sec ?? 120));
   const [controlPostsEnabled, setControlPostsEnabled] = useState(initialSettings.control_posts_enabled ?? false);
+  const [normHourCost, setNormHourCost] = useState(String(Number(initialSettings.norm_hour_cost ?? 2500)));
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [autoMatchState, setAutoMatchState] = useState<"idle" | "running" | "done" | "error">(
     "idle",
@@ -151,6 +152,7 @@ export function SettingsForm({
           crm_task_archive_days: Number(crmTaskArchiveDays) || 30,
           crm_board_refresh_sec: crmBoardRefreshSec.trim() === "" ? 120 : Number(crmBoardRefreshSec),
           control_posts_enabled: controlPostsEnabled,
+          norm_hour_cost: Number(normHourCost) > 0 ? Number(normHourCost) : 2500,
           planner_refresh_sec: plannerRefreshSec.trim() === "" ? 60 : Number(plannerRefreshSec),
           planner_dialog_idle_sec: plannerDialogIdleSec.trim() === "" ? 120 : Number(plannerDialogIdleSec),
         } satisfies AppSettings),
@@ -631,6 +633,25 @@ export function SettingsForm({
           начинается; не нашла — создаётся запись на посту камеры. Включено: найденная запись
           переносится на пост камеры; не нашла ни на одном посту — создаётся новая на посту камеры.
           Включайте, когда на всех постах стоят свои камеры.
+        </p>
+
+        <div className="settings-field">
+          <label htmlFor="norm-hour-cost">Стоимость нормочаса (₽)</label>
+          <input
+            id="norm-hour-cost"
+            type="number"
+            min={1}
+            step={50}
+            value={normHourCost}
+            onChange={(event) => setNormHourCost(event.target.value)}
+          />
+        </div>
+
+        <p className="settings-description">
+          Стоимость работ заказ-наряда, делённая на эту цифру, даёт оплаченные нормочасы. Они
+          сравниваются со временем машины в цеху по камере (в рабочие часы цеха) — это
+          «Окупаемость» в списке заказ-нарядов: меньше 100% у закрытого заказ-наряда — минусовая
+          машина (жёлтая строка).
         </p>
       </div>
 

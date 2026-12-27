@@ -56,5 +56,6 @@ def write_settings(
         crm_board_refresh_sec=payload.crm_board_refresh_sec,
         planner_dialog_idle_sec=payload.planner_dialog_idle_sec,
         allocate_external=payload.allocate_external,
+        norm_hour_cost=payload.norm_hour_cost,
     )
     return AppSettingsResponse.model_validate(settings)

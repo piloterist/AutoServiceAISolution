@@ -2,6 +2,7 @@
 
 import re
 from datetime import date
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -56,6 +57,7 @@ class AppSettingsResponse(BaseModel):
     planner_refresh_sec: int
     crm_board_refresh_sec: int
     planner_dialog_idle_sec: int
+    norm_hour_cost: Decimal
 
     model_config = {"from_attributes": True}
 
@@ -97,6 +99,7 @@ class AppSettingsUpdate(BaseModel):
     planner_refresh_sec: int = Field(default=60, ge=0, le=3600)
     crm_board_refresh_sec: int = Field(default=120, ge=0, le=3600)
     planner_dialog_idle_sec: int = Field(default=120, ge=0, le=3600)
+    norm_hour_cost: Decimal = Field(default=Decimal("2500"), gt=0, le=1_000_000)
 
     @model_validator(mode="after")
     def _check_planner_refresh(self) -> "AppSettingsUpdate":

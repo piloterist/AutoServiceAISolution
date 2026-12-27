@@ -1337,6 +1337,21 @@ table.admin-data-table td.audit-changes-cell {
 /* Закрыт + нет оплат + контрагент физлицо (product ask, 2026-10-17) - a
    combination worth flagging, so the tint survives hover too instead of
    reverting to the generic .vt-row--body:hover background. */
+/* Минусовая машина (product ask, 2026-12-27): закрытый ЗН, окупаемость ниже 100% - жёлтая строка. */
+.vt-row--losing {
+  background: color-mix(in srgb, #ffd23f 28%, var(--surface));
+}
+
+.vt-row--losing:hover {
+  background: color-mix(in srgb, #ffd23f 40%, var(--surface));
+}
+
+.payback-losing {
+  background: color-mix(in srgb, #ffd23f 40%, transparent);
+  padding: 0 6px;
+  border-radius: 4px;
+}
+
 .vt-row--unpaid-individual {
   background: color-mix(in srgb, #ff4da6 16%, var(--surface));
 }

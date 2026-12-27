@@ -119,6 +119,13 @@ class WorkOrderListItem(BaseModel):
     request_issue: Literal["first", "second"] | None = None
     # The request was disqualified by staff (WorkOrder.request_disqualified_at is set).
     request_disqualified: bool = False
+    # Время в цеху по видеоконтролю (часы в рабочее время), оплаченные нормочасы и окупаемость, %
+    # (services/shop_time_service.py). None у ЗН цехов без видеоконтроля и у ЗН без заездов в бокс.
+    # is_losing: закрытый ЗН, окупаемость меньше 100% (жёлтая строка, фильтр «Минусовые машины»).
+    shop_hours: Decimal | None = None
+    norm_hours: Decimal | None = None
+    payback_percent: Decimal | None = None
+    is_losing: bool = False
 
     model_config = {"from_attributes": True}
 
