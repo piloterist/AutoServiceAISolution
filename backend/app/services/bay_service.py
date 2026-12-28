@@ -46,6 +46,7 @@ from app.models.employee import Employee
 from app.models.work_order import WorkOrder
 from app.models.workshop import Workshop
 from app.models.workshop_job import WorkshopJob
+from app.models.workshop_source_department import WorkshopSourceDepartment
 from app.services import file_store, telephony_settings_service, yandex_disk_client
 from app.services.yandex_disk_client import YaDiskError
 
@@ -157,17 +158,40 @@ def plate_from_description(description: str | None) -> str | None:
 
 # Заказ-наряды в этих статусах машину в боксе не объясняют: 2026-11-19 к заезду Peugeot подтянулся
 # закрытый ЗН от августа 2025. Номера ищем только среди остальных (в работе, ожидание и т. д.).
-INACTIVE_ORDER_STATUSES = ("Закрыт", "Отказ")
+# «Выполнен» - машину уже отдали/закончили, к боксу такой ЗН тоже не подтягиваем.
+INACTIVE_ORDER_STATUSES = ("Закрыт", "Выполнен", "Отказ")
+
+
+def camera_source_departments(db: Session) -> list[str] | None:
+    """Сырые WorkOrder.department всех цехов того подразделения, где у боксов есть камера
+    (сейчас - Каховка: и слесарный, и кузовной). Заказ-наряды других подразделений (Солнцево)
+    машину в наших боксах не объясняют: 2026-12-28 к боксу 5 подтянулся чужой ЗН. None - камер
+    нет вообще, тогда подразделением не фильтруем."""
+    department_ids = select(Workshop.department_id).where(
+        Workshop.id.in_(select(Bay.workshop_id).where(Bay.camera_code.is_not(None)))
+    )
+    if db.scalar(select(func.count()).select_from(department_ids.subquery())) == 0:
+        return None
+    return list(
+        db.scalars(
+            select(WorkshopSourceDepartment.source_department).where(
+                WorkshopSourceDepartment.workshop_id.in_(
+                    select(Workshop.id).where(Workshop.department_id.in_(department_ids))
+                )
+            )
+        )
+    )
 
 
 def known_plates(db: Session) -> list[dict]:
     """Номера из заказ-нарядов 1С - то, с чем узел сверяет прочитанное камерой.
 
-    Только заказ-наряды не в статусах «Закрыт» и «Отказ» (статус не указан - тоже подходит). По
-    одному номеру берётся самый свежий из них (по дате документа). Заявки на ремонт сюда не
-    попадают: ORM скрывает их, пока запрос не включит их явно.
+    Только заказ-наряды не в статусах «Закрыт», «Выполнен» и «Отказ» (статус не указан - тоже
+    подходит) и только цехов подразделения, где стоят камеры (Каховка). По одному номеру берётся
+    самый свежий из них (по дате документа). Заявки на ремонт сюда не попадают: ORM скрывает их,
+    пока запрос не включит их явно.
     """
-    rows = db.execute(
+    query = (
         select(WorkOrder.id, WorkOrder.external_number, WorkOrder.vehicle_description)
         .where(WorkOrder.vehicle_description.is_not(None))
         .where(
@@ -177,7 +201,11 @@ def known_plates(db: Session) -> list[dict]:
             )
         )
         .order_by(WorkOrder.document_date.desc())
-    ).all()
+    )
+    departments = camera_source_departments(db)
+    if departments is not None:
+        query = query.where(WorkOrder.department.in_(departments))
+    rows = db.execute(query).all()
     seen: dict[str, dict] = {}
     for work_order_id, number, description in rows:
         plate = plate_from_description(description)

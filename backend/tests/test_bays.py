@@ -518,6 +518,71 @@ def test_closed_and_refused_work_orders_do_not_make_a_plate_known(
     assert plates == {"К279КО777": "ЗН-РАБ", "Х222ХХ777": "ЗН-БЕЗ"}
 
 
+def test_done_work_orders_do_not_make_a_plate_known(
+    client: TestClient, auth_headers: dict, db_session: Session
+) -> None:
+    done = _work_order("ЗН-ВЫП", "Peugeot № Е370ВО197 VIN P", 1)
+    done.status = "Выполнен"
+    open_order = _work_order("ЗН-РАБ", "Audi № К279КО777 VIN A", 2)
+    open_order.status = "В работе"
+    db_session.add_all([done, open_order])
+    db_session.commit()
+    response = client.get("/api/v1/bays/known-plates", headers=auth_headers)
+    assert [p["work_order_number"] for p in response.json()["plates"]] == ["ЗН-РАБ"]
+
+
+def test_known_plates_are_limited_to_the_department_with_cameras(
+    client: TestClient, auth_headers: dict, db_session: Session, workshop: Workshop
+) -> None:
+    from app.models.bay import Bay
+    from app.models.workshop_source_department import WorkshopSourceDepartment
+
+    other_department = Department(name="Солнцево")
+    db_session.add(other_department)
+    db_session.flush()
+    other_shop = Workshop(
+        department_id=other_department.id,
+        workshop_type="Слесарный",
+        posts_count=1,
+        start_time="08:00:00",
+        end_time="20:00:00",
+        working_days=[0],
+    )
+    body_shop = Workshop(
+        department_id=workshop.department_id,
+        workshop_type="Кузовной",
+        posts_count=1,
+        start_time="08:00:00",
+        end_time="20:00:00",
+        working_days=[0],
+    )
+    db_session.add_all([other_shop, body_shop])
+    db_session.flush()
+    db_session.add_all(
+        [
+            Bay(workshop_id=workshop.id, name="Бокс 1", sort_order=1, camera_code="cam1"),
+            WorkshopSourceDepartment(workshop_id=workshop.id, source_department="Слесарный (К)"),
+            WorkshopSourceDepartment(workshop_id=body_shop.id, source_department="Кузовной (К)"),
+            WorkshopSourceDepartment(workshop_id=other_shop.id, source_department="Слесарный (С)"),
+        ]
+    )
+    orders = []
+    for number, car, day, department in [
+        ("ЗН-К1", "Audi № К279КО777 VIN A", 1, "Слесарный (К)"),
+        ("ЗН-К2", "Kia № М111ММ777 VIN K", 2, "Кузовной (К)"),
+        ("ЗН-С", "Ford № Х222ХХ777 VIN F", 3, "Слесарный (С)"),
+        ("ЗН-БЕЗ", "Opel № О333ОО777 VIN O", 4, None),
+    ]:
+        order = _work_order(number, car, day)
+        order.department = department
+        orders.append(order)
+    db_session.add_all(orders)
+    db_session.commit()
+    response = client.get("/api/v1/bays/known-plates", headers=auth_headers)
+    numbers = {p["work_order_number"] for p in response.json()["plates"]}
+    assert numbers == {"ЗН-К1", "ЗН-К2"}  # любой цех Каховки; Солнцево и ЗН без цеха - нет
+
+
 def test_known_plates_come_from_work_orders_latest_first(
     client: TestClient, auth_headers: dict, db_session: Session
 ) -> None:
