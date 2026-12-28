@@ -30,6 +30,7 @@ export function BonusCalculator({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [salary, setSalary] = useState("");
   const [rate, setRate] = useState("");
+  const [extraRate, setExtraRate] = useState("0");
   const [shops, setShops] = useState<ShopInput[]>([]);
   const [shown, setShown] = useState(false);
 
@@ -62,9 +63,10 @@ export function BonusCalculator({ onClose }: { onClose: () => void }) {
     });
     const cashTotal = rows.reduce((sum, row) => sum + row.cash, 0);
     const netTotal = rows.reduce((sum, row) => sum + row.net, 0);
-    const bonus = Math.max(0, cashTotal) * (asNumber(rate) / 100);
-    return { rows, cashTotal, netTotal, bonus, income: asNumber(salary) + bonus };
-  }, [defaults, shops, salary, rate]);
+    const totalRate = asNumber(rate) + asNumber(extraRate);
+    const bonus = Math.max(0, cashTotal) * (totalRate / 100);
+    return { rows, cashTotal, netTotal, totalRate, bonus, income: asNumber(salary) + bonus };
+  }, [defaults, shops, salary, rate, extraRate]);
 
   if (error) return <p className="admin-form-error">{error}</p>;
   if (!defaults || !result) return <p className="admin-hint">Загрузка…</p>;
@@ -84,6 +86,10 @@ export function BonusCalculator({ onClose }: { onClose: () => void }) {
         <label className="admin-field">
           <span>Процент от прибыли, %</span>
           <input type="text" inputMode="decimal" value={rate} onChange={(e) => { setRate(cleanPercent(e.target.value)); setShown(false); }} />
+        </label>
+        <label className="admin-field">
+          <span>Доп. % от прибыли</span>
+          <input type="text" inputMode="decimal" value={extraRate} onChange={(e) => { setExtraRate(cleanPercent(e.target.value)); setShown(false); }} />
         </label>
       </div>
 
@@ -173,7 +179,10 @@ export function BonusCalculator({ onClose }: { onClose: () => void }) {
             <strong>{rub(result.cashTotal)}</strong>
           </div>
           <div>
-            <span className="admin-hint">Бонус = денежная прибыль × {asNumber(rate)}%</span>
+            <span className="admin-hint">
+              Бонус = денежная прибыль × {result.totalRate.toLocaleString("ru-RU", { maximumFractionDigits: 2 })}%
+              {asNumber(extraRate) !== 0 && ` (${asNumber(rate)}% + доп. ${asNumber(extraRate)}%)`}
+            </span>
             <strong>{rub(result.bonus)}</strong>
           </div>
           <div className="bonus-calculator-income">
