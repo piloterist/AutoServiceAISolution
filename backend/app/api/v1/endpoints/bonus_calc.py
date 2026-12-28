@@ -115,6 +115,12 @@ def preview(group_key: str, payload: CalculateRequest, db: Session = Depends(get
         ) from exc
 
 
+@router.get("/manager/calculator-defaults")
+def manager_calculator_defaults(db: Session = Depends(get_db)) -> dict:
+    """Значения по умолчанию «Калькулятора» управляющего (Финансы -> Расчет бонусов)."""
+    return svc.manager_bonus_service.calculator_defaults(db, svc.get_config(db, "manager"))
+
+
 @router.get("/items/{item_id}")
 def read_item(item_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
     item = svc.get_version(db, item_id)

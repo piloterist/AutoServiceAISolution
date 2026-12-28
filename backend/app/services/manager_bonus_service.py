@@ -414,3 +414,75 @@ def calculate_month(
         "orders": revenue_rows,
         "late_orders": late_rows,
     }
+
+
+CALCULATOR_FIRST_YEAR = 2026
+CALCULATOR_FIRST_MONTH = (CALCULATOR_FIRST_YEAR, 1)
+
+
+def calculator_defaults(db: Session, config: dict, *, now: datetime | None = None) -> dict:
+    """Значения по умолчанию для «Калькулятора» бонуса управляющего (форма моделирования).
+
+    По каждому цеху расчёта из «Бонусного фонда»: средняя месячная выручка и средние расходы за
+    период с 01.01.2026 по последний целый месяц включительно; процент дебиторки - доля
+    неоплаченной выручки (по состоянию на сегодня) к выручке за тот же период без последнего
+    месяца (за свежий месяц оплаты ещё не пришли). Оклад и процент - из настроек расчёта."""
+    now = (now or datetime.now(UTC)).astimezone(MSK)
+    last_year, last_month = _shift(now.year, now.month, -1)  # последний целый месяц
+    debt_year, debt_month = _shift(last_year, last_month, -1)  # окно процента дебиторки
+    months = [
+        (year, month)
+        for year in range(CALCULATOR_FIRST_YEAR, last_year + 1)
+        for month in range(1, 13)
+        if (year, month) <= (last_year, last_month)
+    ]
+    by_workshop: dict[uuid.UUID, dict] = {}
+    for year in sorted({y for y, _ in months}):
+        for row in fund.get_bonus_fund_year(db, year, now=now):
+            entry = by_workshop.setdefault(
+                row.workshop_id,
+                {
+                    "label": row.workshop_label,
+                    "revenue": ZERO,
+                    "expenses": ZERO,
+                    "debt_revenue": ZERO,
+                    "unpaid": ZERO,
+                    "count": 0,
+                },
+            )
+            for item in row.months:
+                if (year, item.month) not in months:
+                    continue
+                entry["revenue"] += item.fact_revenue
+                entry["expenses"] += item.expenses
+                entry["count"] += 1
+                if (year, item.month) <= (debt_year, debt_month):
+                    entry["debt_revenue"] += item.fact_revenue
+                    entry["unpaid"] += item.revenue_unpaid
+    shops = []
+    for workshop in scope_workshops(db, config):
+        entry = by_workshop.get(workshop.id)
+        if entry is None or entry["count"] == 0:
+            continue
+        count = Decimal(entry["count"])
+        debt_percent = (
+            entry["unpaid"] / entry["debt_revenue"] * 100 if entry["debt_revenue"] > 0 else ZERO
+        )
+        shops.append(
+            {
+                "workshop_id": str(workshop.id),
+                "label": entry["label"],
+                "revenue": float(_money(entry["revenue"] / count)),
+                "expenses": float(_money(entry["expenses"] / count)),
+                "debt_percent": float(debt_percent.quantize(Decimal("0.01"))),
+            }
+        )
+    return {
+        "salary": float(config.get("salary", 120000)),
+        "rate": float(config.get("rate", 10)),
+        "period_from": f"{MONTHS_RU[CALCULATOR_FIRST_MONTH[1] - 1]} {CALCULATOR_FIRST_YEAR}",
+        "period_to": f"{MONTHS_RU[last_month - 1]} {last_year}",
+        "months": len(months),
+        "debt_period_to": f"{MONTHS_RU[debt_month - 1]} {debt_year}",
+        "workshops": shops,
+    }

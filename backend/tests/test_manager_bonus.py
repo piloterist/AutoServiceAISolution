@@ -133,3 +133,30 @@ def test_bonus_is_ten_percent_of_a_positive_base_and_zero_for_a_negative_one(
     assert (january["bonus"], january["total"]) == (100000.0, 220000.0)
     february = _calc(db_session, 2)  # ни выручки, ни расходов
     assert (february["base"], february["bonus"]) == (0.0, 0.0)
+
+
+def test_calculator_defaults_average_the_months_and_take_debt_up_to_the_month_before(
+    db_session, workshop
+) -> None:
+    """«Калькулятор»: выручка и расходы - среднее за месяц с 01.01.2026 по последний целый месяц,
+    процент дебиторки - неоплаченная доля выручки за период без последнего месяца."""
+    now = datetime(2026, 3, 28, 12, tzinfo=UTC)  # последний целый месяц - февраль
+    paid_january = _order(db_session, datetime(2026, 1, 15, 12, tzinfo=UTC), "1000000")
+    _pay(db_session, paid_january, datetime(2026, 1, 20, 12, tzinfo=UTC), "1000000")
+    _order(db_session, datetime(2026, 1, 16, 12, tzinfo=UTC), "100000")  # долг 100 000
+    _order(db_session, datetime(2026, 2, 10, 12, tzinfo=UTC), "900000")  # февраль не в окне долга
+
+    result = manager_bonus_service.calculator_defaults(
+        db_session, manager_bonus_service.default_config(), now=now
+    )
+
+    assert (result["salary"], result["rate"]) == (120000.0, 10.0)
+    assert (result["period_to"], result["debt_period_to"], result["months"]) == (
+        "Февраль 2026",
+        "Январь 2026",
+        2,
+    )
+    [shop] = result["workshops"]
+    assert shop["revenue"] == 1000000.0  # (1 100 000 + 900 000) / 2
+    assert shop["expenses"] == 0.0
+    assert shop["debt_percent"] == 9.09  # 100 000 / 1 100 000

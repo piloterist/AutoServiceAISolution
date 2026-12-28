@@ -3476,6 +3476,21 @@ export function previewBonus(
   return backendPost(`/api/v1/bonus-calc/groups/${group}/preview`, { year, month, excluded });
 }
 
+export type ManagerCalculatorDefaults = {
+  salary: number;
+  rate: number;
+  period_from: string;
+  period_to: string;
+  months: number;
+  debt_period_to: string;
+  workshops: { workshop_id: string; label: string; revenue: number; expenses: number; debt_percent: number }[];
+};
+
+/** Значения по умолчанию «Калькулятора» бонуса управляющего (форма моделирования). */
+export function getManagerCalculatorDefaults(): Promise<ManagerCalculatorDefaults> {
+  return backendGet("/api/v1/bonus-calc/manager/calculator-defaults");
+}
+
 export function getBonusCalcItem(id: string): Promise<BonusCalcDetail> {
   return backendGet(`/api/v1/bonus-calc/items/${id}`);
 }

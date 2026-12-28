@@ -1,0 +1,164 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+
+import type { ManagerCalculatorDefaults } from "@/lib/backend-api";
+
+const rub = (value: number) =>
+  `${value.toLocaleString("ru-RU", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ₽`;
+const asNumber = (text: string) => {
+  const value = Number(text.replace(/\s/g, "").replace(",", "."));
+  return Number.isFinite(value) ? value : 0;
+};
+
+type ShopInput = { revenue: string; debt: string };
+
+/** «Калькулятор» бонуса управляющего: моделирование расчёта. Выручка по цехам, процент дебиторки,
+ * оклад и процент от прибыли подставлены из данных и настроек, но редактируются; расходы -
+ * средние за период, не редактируются. Результат считается по кнопке «Посчитать».
+ *   чистая прибыль = выручка - расходы; денежная прибыль = выручка - процент дебиторки - расходы;
+ *   бонус = денежная прибыль x процент (при отрицательной - 0); доход = оклад + бонус. */
+export function BonusCalculator() {
+  const [defaults, setDefaults] = useState<ManagerCalculatorDefaults | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [salary, setSalary] = useState("");
+  const [rate, setRate] = useState("");
+  const [shops, setShops] = useState<ShopInput[]>([]);
+  const [shown, setShown] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/bonus-calc/manager/calculator-defaults", { cache: "no-store" })
+      .then(async (res) => {
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+        const data = body as ManagerCalculatorDefaults;
+        setDefaults(data);
+        setSalary(String(data.salary));
+        setRate(String(data.rate));
+        setShops(data.workshops.map((w) => ({ revenue: String(Math.round(w.revenue)), debt: String(w.debt_percent) })));
+      })
+      .catch((err: Error) => setError(err.message || "Не удалось загрузить значения"));
+  }, []);
+
+  const result = useMemo(() => {
+    if (!defaults) return null;
+    const rows = defaults.workshops.map((shop, index) => {
+      const revenue = asNumber(shops[index]?.revenue ?? "0");
+      const debtPercent = asNumber(shops[index]?.debt ?? "0");
+      const net = revenue - shop.expenses;
+      const cash = revenue - (revenue * debtPercent) / 100 - shop.expenses;
+      return { shop, revenue, debtPercent, net, cash };
+    });
+    const cashTotal = rows.reduce((sum, row) => sum + row.cash, 0);
+    const netTotal = rows.reduce((sum, row) => sum + row.net, 0);
+    const bonus = Math.max(0, cashTotal) * (asNumber(rate) / 100);
+    return { rows, cashTotal, netTotal, bonus, income: asNumber(salary) + bonus };
+  }, [defaults, shops, salary, rate]);
+
+  if (error) return <p className="admin-form-error">{error}</p>;
+  if (!defaults || !result) return <p className="admin-hint">Загрузка…</p>;
+
+  const setShop = (index: number, patch: Partial<ShopInput>) => {
+    setShops((current) => current.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+    setShown(false);
+  };
+
+  return (
+    <div className="bonus-calculator">
+      <div className="bonus-calculator-top">
+        <label className="admin-field">
+          <span>Фиксированный оклад, ₽</span>
+          <input type="text" inputMode="decimal" value={salary} onChange={(e) => { setSalary(e.target.value); setShown(false); }} />
+        </label>
+        <label className="admin-field">
+          <span>Процент от прибыли, %</span>
+          <input type="text" inputMode="decimal" value={rate} onChange={(e) => { setRate(e.target.value); setShown(false); }} />
+        </label>
+      </div>
+
+      <table className="bonus-calculator-table">
+        <thead>
+          <tr>
+            <th />
+            {defaults.workshops.map((shop) => (
+              <th key={shop.workshop_id}>{shop.label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Выручка в месяц, ₽</th>
+            {defaults.workshops.map((shop, index) => (
+              <td key={shop.workshop_id}>
+                <input type="text" inputMode="decimal" value={shops[index]?.revenue ?? ""} onChange={(e) => setShop(index, { revenue: e.target.value })} />
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th scope="row">Процент дебиторки, %</th>
+            {defaults.workshops.map((shop, index) => (
+              <td key={shop.workshop_id}>
+                <input type="text" inputMode="decimal" value={shops[index]?.debt ?? ""} onChange={(e) => setShop(index, { debt: e.target.value })} />
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th scope="row">Расходы в месяц, ₽</th>
+            {defaults.workshops.map((shop) => (
+              <td key={shop.workshop_id} className="bonus-calculator-fixed">{rub(shop.expenses)}</td>
+            ))}
+          </tr>
+          {shown && (
+            <>
+              <tr className="bonus-calculator-result">
+                <th scope="row">Чистая прибыль</th>
+                {result.rows.map((row) => (
+                  <td key={row.shop.workshop_id}>{rub(row.net)}</td>
+                ))}
+              </tr>
+              <tr className="bonus-calculator-result">
+                <th scope="row">Денежная прибыль</th>
+                {result.rows.map((row) => (
+                  <td key={row.shop.workshop_id}>{rub(row.cash)}</td>
+                ))}
+              </tr>
+            </>
+          )}
+        </tbody>
+      </table>
+
+      <p className="admin-hint">
+        Выручка и расходы - среднее за месяц с {defaults.period_from} по {defaults.period_to} (месяцев: {defaults.months});
+        процент дебиторки - неоплаченная доля выручки за период по {defaults.debt_period_to} (свежий месяц ещё не оплачен).
+        Расходы не редактируются. Чистая прибыль = выручка − расходы; денежная прибыль = выручка − дебиторка − расходы.
+      </p>
+
+      <div className="bonus-calculator-actions">
+        <button type="button" className="admin-btn admin-btn-primary" onClick={() => setShown(true)}>
+          Посчитать
+        </button>
+      </div>
+
+      {shown && (
+        <div className="bonus-calculator-summary">
+          <div>
+            <span className="admin-hint">Чистая прибыль (всего)</span>
+            <strong>{rub(result.netTotal)}</strong>
+          </div>
+          <div>
+            <span className="admin-hint">Денежная прибыль (всего)</span>
+            <strong>{rub(result.cashTotal)}</strong>
+          </div>
+          <div>
+            <span className="admin-hint">Бонус = денежная прибыль × {asNumber(rate)}%</span>
+            <strong>{rub(result.bonus)}</strong>
+          </div>
+          <div className="bonus-calculator-income">
+            <span className="admin-hint">Оклад + бонус</span>
+            <strong>{rub(result.income)}</strong>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

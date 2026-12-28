@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { AdminModal } from "@/components/settings/AdminModal";
+import { BonusCalculator } from "@/components/budget/BonusCalculator";
 import { BonusManagerForm } from "./BonusManagerForm";
 import { BonusSheetSnapshot } from "./BonusSheetSnapshot";
 import { BonusSlideForm } from "./BonusSlideForm";
@@ -74,6 +75,7 @@ export function BonusCalcView({ isAdmin = false }: { isAdmin?: boolean }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const [calcOpen, setCalcOpen] = useState(false);
+  const [calculatorOpen, setCalculatorOpen] = useState(false);
   const [calcYear, setCalcYear] = useState(() => previousMonth().year);
   const [calcMonth, setCalcMonth] = useState(() => previousMonth().month);
   const [calculating, setCalculating] = useState(false);
@@ -320,6 +322,11 @@ export function BonusCalcView({ isAdmin = false }: { isAdmin?: boolean }) {
         >
           Рассчитать бонус
         </button>
+        {group === "manager" && (
+          <button type="button" className="admin-btn" onClick={() => setCalculatorOpen(true)}>
+            Калькулятор
+          </button>
+        )}
         {loading && <span className="admin-hint">Загрузка…</span>}
       </div>
 
@@ -352,6 +359,16 @@ export function BonusCalcView({ isAdmin = false }: { isAdmin?: boolean }) {
           )}
         </tbody>
       </table>
+
+      <AdminModal
+        open={calculatorOpen}
+        wide
+        className="bonus-calc-modal"
+        title="Калькулятор бонуса: Управляющий"
+        onClose={() => setCalculatorOpen(false)}
+      >
+        {calculatorOpen && <BonusCalculator />}
+      </AdminModal>
 
       <AdminModal
         open={calcOpen}

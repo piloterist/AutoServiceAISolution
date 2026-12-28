@@ -10218,3 +10218,73 @@ a.task-detail-navbtn:hover {
   gap: 6px;
   white-space: nowrap;
 }
+
+.bonus-calculator-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.bonus-calculator-table {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: 52rem;
+}
+
+.bonus-calculator-table th,
+.bonus-calculator-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-weight: 500;
+}
+
+.bonus-calculator-table thead th {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.bonus-calculator-table input {
+  width: 11rem;
+}
+
+.bonus-calculator-fixed {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bonus-calculator-result td,
+.bonus-calculator-result th {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bonus-calculator-actions {
+  margin: 1rem 0;
+}
+
+.bonus-calculator-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 1rem;
+  max-width: 52rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.bonus-calculator-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.bonus-calculator-summary strong {
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bonus-calculator-income strong {
+  color: var(--accent);
+}
