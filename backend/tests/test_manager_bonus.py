@@ -8,6 +8,8 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.orm import Session
 
+from app.models.cost_expense import CostExpense
+from app.models.cost_item import CostItem
 from app.models.department import Department
 from app.models.work_order import WorkOrder
 from app.models.work_order_payment_event import WorkOrderPaymentEvent
@@ -146,6 +148,21 @@ def test_calculator_defaults_average_the_months_and_take_debt_up_to_the_month_be
     _order(db_session, datetime(2026, 1, 16, 12, tzinfo=UTC), "100000")  # долг 100 000
     _order(db_session, datetime(2026, 2, 10, 12, tzinfo=UTC), "900000")  # февраль не в окне долга
 
+    parts, rent = CostItem(name="Себестоимость"), CostItem(name="Аренда")
+    db_session.add_all([parts, rent])
+    db_session.flush()
+    for item, amount in ((parts, "600000"), (rent, "200000")):
+        db_session.add(
+            CostExpense(
+                cost_item_id=item.id,
+                workshop_id=workshop.id,
+                year=2026,
+                month=1,
+                amount=Decimal(amount),
+            )
+        )
+    db_session.commit()
+
     result = manager_bonus_service.calculator_defaults(
         db_session, manager_bonus_service.default_config(), now=now
     )
@@ -158,5 +175,7 @@ def test_calculator_defaults_average_the_months_and_take_debt_up_to_the_month_be
     )
     [shop] = result["workshops"]
     assert shop["revenue"] == 1000000.0  # (1 100 000 + 900 000) / 2
-    assert shop["expenses"] == 0.0
     assert shop["debt_percent"] == 9.09  # 100 000 / 1 100 000
+    # за два месяца: 600 000 (себестоимость растёт с выручкой) + 200 000 (аренда постоянная)
+    assert shop["expenses"] == 400000.0
+    assert (shop["variable_expenses"], shop["fixed_expenses"]) == (300000.0, 100000.0)

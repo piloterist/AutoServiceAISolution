@@ -52,9 +52,12 @@ export function BonusCalculator({ onClose }: { onClose: () => void }) {
     const rows = defaults.workshops.map((shop, index) => {
       const revenue = asNumber(shops[index]?.revenue ?? "0");
       const debtPercent = asNumber(shops[index]?.debt ?? "0");
-      const net = revenue - shop.expenses;
-      const cash = revenue - (revenue * debtPercent) / 100 - shop.expenses;
-      return { shop, revenue, debtPercent, net, cash };
+      // Расходы: постоянные + растущие x (выручка / средняя выручка). Дебиторка - процент от выручки.
+      const growth = shop.revenue > 0 ? revenue / shop.revenue : 1;
+      const expenses = shop.fixed_expenses + shop.variable_expenses * growth;
+      const net = revenue - expenses;
+      const cash = revenue - (revenue * debtPercent) / 100 - expenses;
+      return { shop, revenue, debtPercent, expenses, net, cash };
     });
     const cashTotal = rows.reduce((sum, row) => sum + row.cash, 0);
     const netTotal = rows.reduce((sum, row) => sum + row.net, 0);
@@ -111,8 +114,8 @@ export function BonusCalculator({ onClose }: { onClose: () => void }) {
           </tr>
           <tr>
             <th scope="row">Расходы в месяц, ₽</th>
-            {defaults.workshops.map((shop) => (
-              <td key={shop.workshop_id} className="bonus-calculator-fixed">{rub(shop.expenses)}</td>
+            {result.rows.map((row) => (
+              <td key={row.shop.workshop_id} className="bonus-calculator-fixed">{rub(row.expenses)}</td>
             ))}
           </tr>
           {shown && (
@@ -137,7 +140,10 @@ export function BonusCalculator({ onClose }: { onClose: () => void }) {
       <p className="admin-hint">
         Выручка и расходы - среднее за месяц с {defaults.period_from} по {defaults.period_to} (месяцев: {defaults.months});
         процент дебиторки - неоплаченная доля выручки за период по {defaults.debt_period_to} (свежий месяц ещё не оплачен).
-        Расходы не редактируются. Чистая прибыль = выручка − расходы; денежная прибыль = выручка − дебиторка − расходы.
+        Расходы не редактируются и меняются вместе с выручкой: постоянные статьи остаются прежними, растущие
+        (себестоимость, налоги, зарплата основных, премии, подряд, расходные материалы, откаты, банк и др.)
+        пересчитываются пропорционально выручке. Дебиторка - процент от выручки.
+        Чистая прибыль = выручка − расходы; денежная прибыль = выручка − дебиторка − расходы.
       </p>
 
       <div className="bonus-calculator-actions">

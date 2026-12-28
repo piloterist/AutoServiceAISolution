@@ -3483,7 +3483,15 @@ export type ManagerCalculatorDefaults = {
   period_to: string;
   months: number;
   debt_period_to: string;
-  workshops: { workshop_id: string; label: string; revenue: number; expenses: number; debt_percent: number }[];
+  workshops: {
+    workshop_id: string;
+    label: string;
+    revenue: number;
+    expenses: number; // средние расходы за месяц при средней выручке
+    variable_expenses: number; // из них растущие вместе с выручкой
+    fixed_expenses: number; // постоянные
+    debt_percent: number;
+  }[];
 };
 
 /** Значения по умолчанию «Калькулятора» бонуса управляющего (форма моделирования). */

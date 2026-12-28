@@ -23,10 +23,12 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.models.cost_expense import CostExpense
+from app.models.cost_item import CostItem
 from app.models.department import Department
 from app.models.work_order import WorkOrder
 from app.models.work_order_payment_event import WorkOrderPaymentEvent
@@ -416,8 +418,48 @@ def calculate_month(
     }
 
 
+# Статьи расходов, которые растут вместе с выручкой (в «Калькуляторе» меняются пропорционально
+# выручке); остальные расходы цеха постоянные.
+VARIABLE_COST_ITEMS = frozenset(
+    {
+        "Себестоимость",
+        "Налоги",
+        "Зарплата основных сотрудников",
+        "Премия сотрудникам",
+        "Комиссия поставщику (нал)",
+        "Рекламация",
+        "Подрядные работы",
+        "Расходные материалы для сервиса",
+        "Расходные материалы (колористика)",
+        "Откат",
+        "Мойка машин",
+        "Расходы на услуги банков",
+    }
+)
+
 CALCULATOR_FIRST_YEAR = 2026
 CALCULATOR_FIRST_MONTH = (CALCULATOR_FIRST_YEAR, 1)
+
+
+def _variable_expenses(db: Session, months: list[tuple[int, int]]) -> dict[uuid.UUID, Decimal]:
+    """Сумма «растущих» статей расходов по цехам за месяцы периода (без статей «только для бюджета»,
+    как в «Бонусном фонде»)."""
+    totals: dict[uuid.UUID, Decimal] = {}
+    for year in sorted({y for y, _ in months}):
+        rows = db.execute(
+            select(CostExpense.workshop_id, CostExpense.month, func.sum(CostExpense.amount))
+            .join(CostItem, CostItem.id == CostExpense.cost_item_id)
+            .where(
+                CostExpense.year == year,
+                CostExpense.budget_only.is_(False),
+                CostItem.name.in_(VARIABLE_COST_ITEMS),
+            )
+            .group_by(CostExpense.workshop_id, CostExpense.month)
+        ).all()
+        for workshop_id, month, amount in rows:
+            if (year, month) in months:
+                totals[workshop_id] = totals.get(workshop_id, ZERO) + Decimal(amount)
+    return totals
 
 
 def calculator_defaults(db: Session, config: dict, *, now: datetime | None = None) -> dict:
@@ -459,6 +501,7 @@ def calculator_defaults(db: Session, config: dict, *, now: datetime | None = Non
                 if (year, item.month) <= (debt_year, debt_month):
                     entry["debt_revenue"] += item.fact_revenue
                     entry["unpaid"] += item.revenue_unpaid
+    variable_by_workshop = _variable_expenses(db, months)
     shops = []
     for workshop in scope_workshops(db, config):
         entry = by_workshop.get(workshop.id)
@@ -468,12 +511,16 @@ def calculator_defaults(db: Session, config: dict, *, now: datetime | None = Non
         debt_percent = (
             entry["unpaid"] / entry["debt_revenue"] * 100 if entry["debt_revenue"] > 0 else ZERO
         )
+        variable = min(variable_by_workshop.get(workshop.id, ZERO), entry["expenses"])
         shops.append(
             {
                 "workshop_id": str(workshop.id),
                 "label": entry["label"],
                 "revenue": float(_money(entry["revenue"] / count)),
                 "expenses": float(_money(entry["expenses"] / count)),
+                # расходы при другой выручке: постоянные + переменные x (выручка / средняя выручка)
+                "variable_expenses": float(_money(variable / count)),
+                "fixed_expenses": float(_money((entry["expenses"] - variable) / count)),
                 "debt_percent": float(debt_percent.quantize(Decimal("0.01"))),
             }
         )
