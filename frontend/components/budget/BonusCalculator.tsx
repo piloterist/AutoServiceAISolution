@@ -10,6 +10,13 @@ const asNumber = (text: string) => {
   const value = Number(text.replace(/\s/g, "").replace(",", "."));
   return Number.isFinite(value) ? value : 0;
 };
+/** Целая сумма в поле: «7711064» показывается как «7 711 064» (обычные пробелы между разрядами). */
+const groupDigits = (text: string) => {
+  const digits = text.replace(/\D/g, "");
+  return digits === "" ? "" : Number(digits).toLocaleString("ru-RU").replace(/\s/g, " ");
+};
+/** Процент: цифры и один разделитель (запятая или точка). */
+const cleanPercent = (text: string) => text.replace(/[^\d.,]/g, "").replace(/([.,]).*?[.,]/g, "$1");
 
 type ShopInput = { revenue: string; debt: string };
 
@@ -33,7 +40,7 @@ export function BonusCalculator() {
         if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
         const data = body as ManagerCalculatorDefaults;
         setDefaults(data);
-        setSalary(String(data.salary));
+        setSalary(String(Math.round(data.salary)));
         setRate(String(data.rate));
         setShops(data.workshops.map((w) => ({ revenue: String(Math.round(w.revenue)), debt: String(w.debt_percent) })));
       })
@@ -68,11 +75,11 @@ export function BonusCalculator() {
       <div className="bonus-calculator-top">
         <label className="admin-field">
           <span>Фиксированный оклад, ₽</span>
-          <input type="text" inputMode="decimal" value={salary} onChange={(e) => { setSalary(e.target.value); setShown(false); }} />
+          <input type="text" inputMode="numeric" value={groupDigits(salary)} onChange={(e) => { setSalary(e.target.value.replace(/\D/g, "")); setShown(false); }} />
         </label>
         <label className="admin-field">
           <span>Процент от прибыли, %</span>
-          <input type="text" inputMode="decimal" value={rate} onChange={(e) => { setRate(e.target.value); setShown(false); }} />
+          <input type="text" inputMode="decimal" value={rate} onChange={(e) => { setRate(cleanPercent(e.target.value)); setShown(false); }} />
         </label>
       </div>
 
@@ -90,7 +97,7 @@ export function BonusCalculator() {
             <th scope="row">Выручка в месяц, ₽</th>
             {defaults.workshops.map((shop, index) => (
               <td key={shop.workshop_id}>
-                <input type="text" inputMode="decimal" value={shops[index]?.revenue ?? ""} onChange={(e) => setShop(index, { revenue: e.target.value })} />
+                <input type="text" inputMode="numeric" value={groupDigits(shops[index]?.revenue ?? "")} onChange={(e) => setShop(index, { revenue: e.target.value.replace(/\D/g, "") })} />
               </td>
             ))}
           </tr>
@@ -98,7 +105,7 @@ export function BonusCalculator() {
             <th scope="row">Процент дебиторки, %</th>
             {defaults.workshops.map((shop, index) => (
               <td key={shop.workshop_id}>
-                <input type="text" inputMode="decimal" value={shops[index]?.debt ?? ""} onChange={(e) => setShop(index, { debt: e.target.value })} />
+                <input type="text" inputMode="decimal" value={shops[index]?.debt ?? ""} onChange={(e) => setShop(index, { debt: cleanPercent(e.target.value) })} />
               </td>
             ))}
           </tr>
