@@ -366,8 +366,13 @@ export function BonusCalcView({ isAdmin = false }: { isAdmin?: boolean }) {
         className="bonus-calc-modal"
         title="Калькулятор бонуса: Управляющий"
         onClose={() => setCalculatorOpen(false)}
+        headerActions={
+          <button type="button" className="admin-btn" onClick={() => setCalculatorOpen(false)}>
+            Закрыть
+          </button>
+        }
       >
-        {calculatorOpen && <BonusCalculator />}
+        {calculatorOpen && <BonusCalculator onClose={() => setCalculatorOpen(false)} />}
       </AdminModal>
 
       <AdminModal

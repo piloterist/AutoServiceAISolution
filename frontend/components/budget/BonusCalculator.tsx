@@ -25,7 +25,7 @@ type ShopInput = { revenue: string; debt: string };
  * средние за период, не редактируются. Результат считается по кнопке «Посчитать».
  *   чистая прибыль = выручка - расходы; денежная прибыль = выручка - процент дебиторки - расходы;
  *   бонус = денежная прибыль x процент (при отрицательной - 0); доход = оклад + бонус. */
-export function BonusCalculator() {
+export function BonusCalculator({ onClose }: { onClose: () => void }) {
   const [defaults, setDefaults] = useState<ManagerCalculatorDefaults | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [salary, setSalary] = useState("");
@@ -143,6 +143,9 @@ export function BonusCalculator() {
       <div className="bonus-calculator-actions">
         <button type="button" className="admin-btn admin-btn-primary" onClick={() => setShown(true)}>
           Посчитать
+        </button>
+        <button type="button" className="admin-btn" onClick={onClose}>
+          Закрыть
         </button>
       </div>
 
