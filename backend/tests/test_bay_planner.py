@@ -3,7 +3,7 @@
 
 import base64
 import uuid
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1022,14 +1022,14 @@ def test_a_misread_of_the_same_plate_with_a_matching_series_is_the_same_car(
     assert len(db_session.scalars(select(WorkshopJob)).all()) == 1
 
 
-def test_a_short_stay_of_another_car_between_two_entries_is_not_a_car(
+def test_a_one_minute_stay_of_another_car_between_two_entries_is_not_a_car(
     client, auth_headers, bay_id, workshop, statuses, db_session
 ) -> None:
     for kind, plate, at in (
         ("entry_confirmed", "С151СА99", moment(10, 0)),
         ("exit_confirmed", "С151СА99", moment(11, 0)),
         ("entry_confirmed", "К279КО777", moment(12, 0)),
-        ("exit_confirmed", "К279КО777", moment(12, 6)),  # 6 минут: ложное срабатывание
+        ("exit_confirmed", "К279КО777", moment(12, 1)),  # минута: ложное срабатывание
         ("entry_confirmed", "С151СА99", moment(15, 0)),
     ):
         _event_with_confidence(client, auth_headers, bay_id, kind, plate, 0.95, at)
@@ -1093,7 +1093,7 @@ def test_a_solidly_read_car_with_a_badly_read_exit_still_separates_the_two_stays
     assert stays[0].ended_at is not None and stays[1].ended_at is None
 
 
-def test_a_weakly_read_short_stay_between_does_not_separate_the_stays(
+def test_a_weakly_read_stay_between_with_the_box_empty_around_separates_the_stays(
     client, auth_headers, bay_id, workshop, statuses, db_session
 ) -> None:
     _toyota_mercedes_toyota(
@@ -1101,7 +1101,9 @@ def test_a_weakly_read_short_stay_between_does_not_separate_the_stays(
     )
     db_session.expire_all()
     stays = db_session.scalars(select(BayOccupancy).where(BayOccupancy.plate == "Р442АК125")).all()
-    assert len(stays) == 1  # шум, а не машина: заезды склеены, как и раньше
+    # 8 минут при пустом боксе с обеих сторон (оба выезда по треку номера) - это машина, какой бы
+    # слабой ни была запись: заезды не склеиваются
+    assert len(stays) == 2
 
 
 def _plateless(client, headers, bay, kind, at):
@@ -1244,6 +1246,90 @@ def test_an_overnight_return_does_not_continue_the_stay_after_another_car(
     )
     db_session.expire_all()
     assert len(db_session.scalars(select(BayOccupancy)).all()) == 3  # другая машина между ними
+
+
+def test_a_short_unsure_stay_with_a_manually_corrected_plate_still_separates_a_return(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """2026-12-11, Бокс 1: Mazda уехала, другая машина простояла 4 минуты (чтение 31 %), номер ей
+    исправили вручную, Mazda вернулась - три заезда, а не один поверх другого."""
+
+    def event(kind: str, plate: str, confidence: float, at):
+        return _event_with_confidence(client, auth_headers, bay_id, kind, plate, confidence, at)
+
+    car = "Т933ХМ799"
+    event("entry_confirmed", car, 0.95, moment(9))
+    event("exit_confirmed", car, 0.95, moment(9, 30))
+    event("entry_confirmed", "С122АО17", 0.31, moment(9, 40))
+    event("exit_confirmed", "С122АО17", 0.31, moment(9, 44))
+    db_session.expire_all()
+    stays = db_session.scalars(select(BayOccupancy).order_by(BayOccupancy.started_at)).all()
+    assert _patch_plate(client, auth_headers, stays[1].id, plate="О102АО197").status_code == 200
+
+    event("entry_confirmed", car, 0.95, moment(9, 50))
+
+    db_session.expire_all()
+    assert len(db_session.scalars(select(BayOccupancy)).all()) == 3
+
+
+def _short_unsure_stay_between(
+    client, headers, bay, *, exit_note=None, gap_before=600, gap_after=360
+):
+    """Машина А (9:00-9:30), между её въездами - слабая короткая Б, затем возврат А."""
+
+    def post(kind, plate, confidence, at, note=None):
+        body = {
+            "event_type": kind,
+            "plate": plate,
+            "ocr_confidence": confidence,
+            "occurred_at": at.isoformat(),
+        }
+        if note:
+            body["note"] = note
+        response = client.post(f"/api/v1/bays/{bay}/events", json=body, headers=headers)
+        assert response.status_code == 201, response.text
+
+    car = "Т933ХМ799"
+    exit_a = moment(9, 30)
+    entry_b = exit_a + timedelta(seconds=gap_before)
+    exit_b = entry_b + timedelta(minutes=4)
+    post("entry_confirmed", car, 0.95, moment(9))
+    post("exit_confirmed", car, 0.95, exit_a)
+    post("entry_confirmed", "С122АО17", 0.31, entry_b)
+    post("exit_confirmed", "С122АО17", 0.31, exit_b, exit_note)
+    post("entry_confirmed", car, 0.95, exit_b + timedelta(seconds=gap_after))
+
+
+def test_a_short_unsure_stay_with_the_box_empty_on_both_sides_separates_a_return(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """2026-12-11, Бокс 1: между выездом Mazda и въездом другой машины бокс был пуст, и после
+    её выезда тоже (оба выезда по треку номера) - другая машина, хоть она и стояла 4 минуты."""
+    _short_unsure_stay_between(client, auth_headers, bay_id)
+
+    db_session.expire_all()
+    assert len(db_session.scalars(select(BayOccupancy)).all()) == 3
+
+
+def test_a_short_stay_that_left_by_a_frame_check_does_not_separate_a_return(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    """Выезд «номер не виден, машины в боксе нет (проверка кадром)» ошибается (машина на
+    подъёмнике): такой выезд не доказывает пустой бокс."""
+    note = "номер не виден, машины в боксе нет (проверка кадром)"
+    _short_unsure_stay_between(client, auth_headers, bay_id, exit_note=note)
+
+    db_session.expire_all()
+    assert len(db_session.scalars(select(BayOccupancy)).all()) == 2
+
+
+def test_a_short_stay_with_less_than_30_seconds_of_empty_box_does_not_separate_a_return(
+    client, auth_headers, bay_id, workshop, statuses, db_session
+) -> None:
+    _short_unsure_stay_between(client, auth_headers, bay_id, gap_before=100, gap_after=20)
+
+    db_session.expire_all()
+    assert len(db_session.scalars(select(BayOccupancy)).all()) == 2
 
 
 def test_an_overnight_return_after_more_than_16_hours_is_a_new_stay(

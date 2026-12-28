@@ -580,6 +580,20 @@ OFFLINE_NOTE = "узел видеоконтроля не был на связи 
 NO_PLATE_NOTE = "машина без номера (отмечено вручную)"
 # Другая машина между двумя въездами - только если она простояла в боксе не меньше этого: короткий
 # «заезд» - ложное срабатывание (опустили подъёмник, номер закрыли), а не реальная машина.
+# Пометка в заметке въезда: номер заезда исправил человек (bay_planner.correct_stay_plate). Такой
+# заезд - настоящая машина, какой бы короткой и неуверенной ни была запись камеры (2026-12-11,
+# Бокс 1: машина простояла 4 минуты с чтением 31 %, номер исправили вручную, а повторный въезд
+# Mazda всё равно склеился с её прежним заездом поверх).
+MANUAL_PLATE_NOTE = "номер исправлен вручную"
+# Между машинами бокс был пуст: выезд прежней и въезд этой, выезд этой и возврат первой разделяет
+# не меньше этого, а оба выезда зафиксированы по треку номера («машина уехала вдаль»), а не по
+# проверке кадром без номера (она ошибается: машину на подъёмнике детектор «не видит»). Тогда это
+# другая машина, как бы коротко и неуверенно её ни прочитали, - без порога по времени стоянки.
+EMPTY_BOX_MIN_GAP = timedelta(seconds=30)
+# Нижняя граница стоянки для такого пути: в базе почти нет «заездов» короче двух минут (шум узел
+# отсеивает до заезда: 2 из 25 заездов короче 3 минут за месяц), но минутные «машины» с мусорным
+# номером между выездом и возвратом той же машины разделять заезд не должны.
+EMPTY_BOX_MIN_STAY = timedelta(minutes=2)
 OTHER_CAR_MIN_STAY = timedelta(minutes=10)
 # Если въезд другой машины прочитан очень надёжно (в заметке: 80 %+ на 5+ кадрах), ей хватает
 # и этого срока, а выезд может быть прочитан плохо (2026-12-10, Бокс 5: Мерседес простоял
@@ -684,18 +698,59 @@ def same_car_interval(db: Session, event: BayEvent) -> BayOccupancy | None:
         ).first()
     ):
         return None  # заезд прошлых суток продолжаем, только если после него в боксе никого не было
-    for other in intervals:
-        if other.id == prior.id or other.started_at <= prior.started_at or same_car(other):
-            continue
-        if _is_real_other_car(db, other):
+    between = sorted(
+        (
+            other
+            for other in intervals
+            if other.id != prior.id and other.started_at > prior.started_at and not same_car(other)
+        ),
+        key=lambda other: other.started_at,
+    )
+    chain = [prior, *between]
+    for index, other in enumerate(between, start=1):
+        next_start = between[index].started_at if index < len(between) else event.occurred_at
+        if _is_real_other_car(db, other, previous=chain[index - 1], next_start=next_start):
             return None  # между въездами была другая машина
     return prior
 
 
-def _is_real_other_car(db: Session, stay: BayOccupancy) -> bool:
+def _exit_by_plate_track(exit_event: BayEvent | None) -> bool:
+    """Выезд зафиксирован, пока номер был виден (машина уехала вдаль), либо человеком вручную, а
+    не по проверке кадром «номера нет» и не автозакрытием при потере связи с узлом."""
+    note = exit_event.note or "" if exit_event is not None else ""
+    return exit_event is not None and "номер не виден" not in note and OFFLINE_NOTE not in note
+
+
+def _box_was_empty_around(
+    db: Session, stay: BayOccupancy, previous: BayOccupancy, next_start: datetime
+) -> bool:
+    """До заезда бокс был пуст (прежняя машина уехала по треку номера, и до этой прошло не меньше
+    EMPTY_BOX_MIN_GAP), и после её выезда (тоже по треку) - снова не меньше, до следующего
+    въезда."""
+    if previous.ended_at is None or stay.ended_at is None:
+        return False
+    if stay.ended_at - stay.started_at < EMPTY_BOX_MIN_STAY:
+        return False
+    previous_exit = db.get(BayEvent, previous.exit_event_id) if previous.exit_event_id else None
+    stay_exit = db.get(BayEvent, stay.exit_event_id) if stay.exit_event_id else None
+    return (
+        _exit_by_plate_track(previous_exit)
+        and _exit_by_plate_track(stay_exit)
+        and stay.started_at - previous.ended_at >= EMPTY_BOX_MIN_GAP
+        and next_start - stay.ended_at >= EMPTY_BOX_MIN_GAP
+    )
+
+
+def _is_real_other_car(
+    db: Session, stay: BayOccupancy, *, previous: BayOccupancy, next_start: datetime
+) -> bool:
     """Закрытый заезд - настоящая машина, а не ложное срабатывание: простоял достаточно и номер
     прочитан уверенно (при очень надёжном чтении на въезде плохо прочитанный выезд не мешает)."""
     entry = db.get(BayEvent, stay.entry_event_id)
+    if entry is not None and MANUAL_PLATE_NOTE in (entry.note or ""):
+        return True  # номер исправил человек: он видел эту машину, это не ложное срабатывание
+    if _box_was_empty_around(db, stay, previous, next_start):
+        return True
     exit_event = db.get(BayEvent, stay.exit_event_id) if stay.exit_event_id else None
     solid = _is_confident_read(entry) if entry is not None else False
     stayed = stay.ended_at - stay.started_at

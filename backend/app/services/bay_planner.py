@@ -52,6 +52,7 @@ from app.services.bay_service import (
     _CONSENSUS,
     CANCELLED_EXIT_MARK,
     IGNORED_MARK,
+    MANUAL_PLATE_NOTE,
     NO_PLATE_NOTE,
     OFFLINE_NOTE,
     OTHER_CAR_MIN_STAY,
@@ -855,7 +856,7 @@ def correct_plate(
     elif automatic:
         mark = f"номер найден повторным распознаванием: {new_plate}"
     else:
-        mark = f"номер исправлен вручную ({who}) на {new_plate}"
+        mark = f"{MANUAL_PLATE_NOTE} ({who}) на {new_plate}"
     entry.note = f"{entry.note}; {mark}; {read}" if entry.note else f"{mark}; {read}"
 
     # Заказ-наряд, найденный по ложному номеру, больше не верен.
@@ -998,12 +999,15 @@ def correct_plate(
 
 def _is_real_stay(db: Session, stay: BayOccupancy) -> bool:
     """Настоящая машина, а не ложное срабатывание: простояла не меньше OTHER_CAR_MIN_STAY (или ещё
-    стоит), номер прочитан уверенно при въезде и выезде либо заезд подтвердил оператор."""
+    стоит), номер прочитан уверенно при въезде и выезде либо заезд подтвердил оператор. Заезд с
+    номером, исправленным вручную, - настоящий всегда, каким бы коротким он ни был."""
+    entry = db.get(BayEvent, stay.entry_event_id)
+    if entry is not None and MANUAL_PLATE_NOTE in (entry.note or ""):
+        return True
     if stay.ended_at is not None and stay.ended_at - stay.started_at < OTHER_CAR_MIN_STAY:
         return False
     if stay.review_status == REVIEW_CONFIRMED:
         return True
-    entry = db.get(BayEvent, stay.entry_event_id)
     exit_event = db.get(BayEvent, stay.exit_event_id) if stay.exit_event_id else None
     return _confident(entry) and (stay.ended_at is None or _confident(exit_event))
 
