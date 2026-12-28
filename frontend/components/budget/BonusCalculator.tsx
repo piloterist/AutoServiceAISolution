@@ -52,12 +52,13 @@ export function BonusCalculator({ onClose }: { onClose: () => void }) {
     const rows = defaults.workshops.map((shop, index) => {
       const revenue = asNumber(shops[index]?.revenue ?? "0");
       const debtPercent = asNumber(shops[index]?.debt ?? "0");
-      // Расходы: постоянные + растущие x (выручка / средняя выручка). Дебиторка - процент от выручки.
+      // Расходы: постоянные + растущие x (выручка / средняя выручка). Дебиторка в рублях = выручка × процент: при росте выручки растёт пропорционально, поэтому сам процент не меняется (его можно поправить руками).
       const growth = shop.revenue > 0 ? revenue / shop.revenue : 1;
       const expenses = shop.fixed_expenses + shop.variable_expenses * growth;
       const net = revenue - expenses;
       const cash = revenue - (revenue * debtPercent) / 100 - expenses;
-      return { shop, revenue, debtPercent, expenses, net, cash };
+      const debt = (revenue * debtPercent) / 100;
+      return { shop, revenue, debtPercent, debt, expenses, net, cash };
     });
     const cashTotal = rows.reduce((sum, row) => sum + row.cash, 0);
     const netTotal = rows.reduce((sum, row) => sum + row.net, 0);
@@ -110,6 +111,12 @@ export function BonusCalculator({ onClose }: { onClose: () => void }) {
               <td key={shop.workshop_id}>
                 <input type="text" inputMode="decimal" value={shops[index]?.debt ?? ""} onChange={(e) => setShop(index, { debt: cleanPercent(e.target.value) })} />
               </td>
+            ))}
+          </tr>
+          <tr>
+            <th scope="row">Дебиторка в месяц, ₽</th>
+            {result.rows.map((row) => (
+              <td key={row.shop.workshop_id} className="bonus-calculator-fixed">{rub(row.debt)}</td>
             ))}
           </tr>
           <tr>
