@@ -7,6 +7,7 @@ import pytest
 from app.core.config import get_settings
 from app.models.bay import Bay, BayEvent
 from app.models.department import Department
+from app.models.mechanic_video import MechanicVideo
 from app.models.website_lead import WebsiteLead
 from app.models.workshop import Workshop
 from app.services import yandex_disk_client
@@ -38,6 +39,8 @@ def disk(tmp_path, monkeypatch, db_session):
     monkeypatch.setattr(storage_sync, "PAUSE_SECONDS", 0)
     remote = {
         "disk:/Bays/b1/e1.jpg": b"frame-1",
+        "disk:/MechanicVideos/2026-12/v1.mp4": b"video-bytes",
+        "disk:/MechanicVideos/2026-12/v1.jpg": b"thumb",
         "disk:/Leads/11111111-1111-1111-1111-111111111111/photo.jpg": b"photo",
         "/Calls/18.12.2026/audio/a.mp3": b"audio",
         "/Calls/18.12.2026/text/a.json": b"{}",
@@ -144,3 +147,24 @@ def test_a_failed_download_is_counted_and_never_raised(disk, monkeypatch) -> Non
     stats = storage_sync.Stats()
     storage_sync._copy(None, "t", "disk:/Bays/b1/e1.jpg", None, stats)
     assert (stats.copied, stats.failed) == (0, 1)
+
+
+def test_mechanic_videos_and_thumbnails_come_from_the_database_paths(disk, db_session) -> None:
+    root, downloads = disk
+    db_session.add(
+        MechanicVideo(
+            plate="А787РА199",
+            author_name="Иван",
+            seconds=5,
+            size_bytes=len(b"video-bytes"),
+            mime_type="video/mp4",
+            disk_path="disk:/MechanicVideos/2026-12/v1.mp4",
+            thumb_path="disk:/MechanicVideos/2026-12/v1.jpg",
+        )
+    )
+    db_session.commit()
+    stats = storage_sync.Stats()
+    storage_sync.sync_mechanic_videos(None, "t", stats)
+    assert (root / "MechanicVideos" / "2026-12" / "v1.mp4").read_bytes() == b"video-bytes"
+    assert (root / "MechanicVideos" / "2026-12" / "v1.jpg").read_bytes() == b"thumb"
+    assert (stats.copied, stats.failed) == (2, 0)

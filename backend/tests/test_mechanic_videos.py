@@ -1,0 +1,113 @@
+import base64
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.models.work_order import WorkOrder
+from app.services import bay_service
+
+ACTOR = {"X-Actor-User-Id": str(uuid.uuid4()), "X-Actor-Name": "%D0%98%D0%B2%D0%B0%D0%BD"}
+PAYLOAD = bytes(range(256)) * 40  # 10 240 байт: два куска
+THUMB = base64.b64encode(b"\xff\xd8\xff\xe0fakejpeg").decode()
+
+
+@pytest.fixture(autouse=True)
+def _local_storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bay_service._known_cache = None
+    settings = get_settings()
+    monkeypatch.setattr(settings, "storage_local_dir", str(tmp_path / "store"))
+    monkeypatch.setattr(settings, "storage_mode", "local")
+
+
+def _upload(client: TestClient, headers: dict, upload_id: str, parts: list[bytes]) -> None:
+    for index, part in enumerate(parts):
+        response = client.post(
+            f"/api/v1/mobile/video/chunk?upload_id={upload_id}&index={index}",
+            content=part,
+            headers={**headers, "Content-Type": "application/octet-stream"},
+        )
+        assert response.status_code == 204
+
+
+def test_video_is_uploaded_in_chunks_listed_and_streamed_with_range(
+    client: TestClient, auth_headers: dict, db_session: Session
+) -> None:
+    order = WorkOrder(
+        external_number="ПС00077777",
+        document_date=datetime.now(UTC),
+        amount=0,
+        vehicle_description="LEXUS № А787РА199 VIN X",
+        status="В работе",
+    )
+    db_session.add(order)
+    db_session.commit()
+
+    upload_id = uuid.uuid4().hex
+    _upload(client, auth_headers, upload_id, [PAYLOAD[:6000], PAYLOAD[6000:]])
+    done = client.post(
+        "/api/v1/mobile/video",
+        json={
+            "upload_id": upload_id,
+            "chunks": 2,
+            "plate": "а787ра199",
+            "seconds": 12,
+            "mime_type": "video/mp4;codecs=avc1.42E01E",
+            "thumbnail_base64": THUMB,
+        },
+        headers={**auth_headers, **ACTOR},
+    )
+    assert done.status_code == 201, done.text
+    saved = done.json()
+    assert saved["linked_work_order"] and saved["work_order_number"] == "ПС00077777"
+    assert (
+        saved["size_bytes"] == len(PAYLOAD)
+        and saved["has_thumbnail"]
+        and saved["author_name"] == "Иван"
+    )
+
+    listed = client.get(
+        "/api/v1/mechanic-videos", params={"work_order_id": str(order.id)}, headers=auth_headers
+    ).json()
+    assert [item["id"] for item in listed] == [saved["id"]]
+
+    full = client.get(f"/api/v1/mechanic-videos/{saved['id']}/stream", headers=auth_headers)
+    assert full.status_code == 200 and full.content == PAYLOAD
+    assert full.headers["accept-ranges"] == "bytes" and full.headers["content-type"] == "video/mp4"
+
+    part = client.get(
+        f"/api/v1/mechanic-videos/{saved['id']}/stream",
+        headers={**auth_headers, "Range": "bytes=100-199"},
+    )
+    assert part.status_code == 206 and part.content == PAYLOAD[100:200]
+    assert part.headers["content-range"] == f"bytes 100-199/{len(PAYLOAD)}"
+
+    tail = client.get(
+        f"/api/v1/mechanic-videos/{saved['id']}/stream",
+        headers={**auth_headers, "Range": "bytes=-50"},
+    )
+    assert tail.status_code == 206 and tail.content == PAYLOAD[-50:]
+
+    thumb = client.get(f"/api/v1/mechanic-videos/{saved['id']}/thumbnail", headers=auth_headers)
+    assert thumb.status_code == 200 and thumb.content.startswith(b"\xff\xd8")
+
+
+def test_video_with_missing_chunk_is_rejected(client: TestClient, auth_headers: dict) -> None:
+    upload_id = uuid.uuid4().hex
+    _upload(client, auth_headers, upload_id, [PAYLOAD[:6000]])
+    response = client.post(
+        "/api/v1/mobile/video",
+        json={"upload_id": upload_id, "chunks": 2, "plate": "А787РА199", "seconds": 3},
+        headers=auth_headers,
+    )
+    assert response.status_code == 400
+    bad_id = client.post(
+        "/api/v1/mobile/video",
+        json={"upload_id": "../evil", "chunks": 1, "plate": "А787РА199"},
+        headers=auth_headers,
+    )
+    assert bad_id.status_code == 422

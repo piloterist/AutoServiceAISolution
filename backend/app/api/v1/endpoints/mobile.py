@@ -2,15 +2,16 @@
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import verify_api_token
 from app.api.v1.endpoints.planner import actor
 from app.db.session import get_db
 from app.schemas.mechanic_comment import MechanicCommentCreate, MechanicCommentSaved
+from app.schemas.mechanic_video import MechanicVideoFinish, MechanicVideoSaved
 from app.schemas.mobile import MobilePlateResponse, MobileWorkOrder
-from app.services import bay_service, mechanic_comment_service, plate_reader
+from app.services import bay_service, mechanic_comment_service, mechanic_video_service, plate_reader
 
 logger = logging.getLogger(__name__)
 
@@ -92,4 +93,56 @@ def save_comment(
         linked_work_order=comment.work_order_id is not None,
         linked_job=has_job,
         linked_stay=has_stay,
+    )
+
+
+@router.post("/video/chunk", status_code=status.HTTP_204_NO_CONTENT)
+async def upload_video_chunk(
+    request: Request,
+    upload_id: str = Query(..., pattern=r"^[0-9a-f-]{16,64}$"),
+    index: int = Query(..., ge=0, le=199),
+) -> Response:
+    """Один кусок видео (телефон шлёт по 2 МБ: так проходит и слабая сеть, и лимиты прокси)."""
+    try:
+        mechanic_video_service.save_chunk(upload_id, index, await request.body())
+    except mechanic_video_service.VideoError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/video", response_model=MechanicVideoSaved, status_code=status.HTTP_201_CREATED)
+def finish_video(
+    payload: MechanicVideoFinish,
+    who: tuple = Depends(actor),
+    db: Session = Depends(get_db),
+) -> MechanicVideoSaved:
+    """Куски загружены: собрать видео, сохранить в хранилище и привязать к ЗН/записи/заезду."""
+    user_id, user_name = who
+    try:
+        video, links = mechanic_video_service.save_video(
+            db,
+            upload_id=payload.upload_id,
+            chunks=payload.chunks,
+            plate=payload.plate,
+            seconds=payload.seconds,
+            mime_type=payload.mime_type,
+            thumbnail_base64=payload.thumbnail_base64,
+            author_id=user_id,
+            author_name=user_name,
+        )
+    except mechanic_video_service.VideoError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return MechanicVideoSaved(
+        id=video.id,
+        plate=video.plate,
+        author_name=video.author_name,
+        seconds=video.seconds,
+        size_bytes=video.size_bytes,
+        mime_type=video.mime_type,
+        has_thumbnail=video.thumb_path is not None,
+        created_at=video.created_at,
+        work_order_number=links.work_order_number,
+        linked_work_order=links.work_order_id is not None,
+        linked_job=links.workshop_job_id is not None,
+        linked_stay=links.occupancy_id is not None,
     )

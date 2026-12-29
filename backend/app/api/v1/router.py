@@ -19,6 +19,7 @@ from app.api.v1.endpoints import (
     insurance,
     leads,
     mechanic_comments,
+    mechanic_videos,
     mirror,
     mobile,
     planner,
@@ -56,3 +57,4 @@ api_router.include_router(plate_labeling.router)
 api_router.include_router(mirror.router)
 api_router.include_router(mobile.router)
 api_router.include_router(mechanic_comments.router)
+api_router.include_router(mechanic_videos.router)

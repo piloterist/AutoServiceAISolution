@@ -49,6 +49,107 @@ async function shrink(file: File): Promise<Blob> {
   return file;
 }
 
+const CHUNK_BYTES = 2 * 1024 * 1024; // куски по 2 МБ: проходят и слабую сеть, и лимиты прокси
+
+type RecordedVideo = { blob: Blob; seconds: number };
+
+/** Первый кадр видео в маленький JPEG (base64 без префикса) - миниатюра для списка; не вышло - null. */
+async function videoThumbnail(blob: Blob): Promise<string | null> {
+  const url = URL.createObjectURL(blob);
+  try {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.src = url;
+    await new Promise<void>((resolve, reject) => {
+      video.onloadeddata = () => resolve();
+      video.onerror = () => reject(new Error("video"));
+      setTimeout(() => reject(new Error("timeout")), 6000);
+    });
+    video.currentTime = Math.min(0.5, (video.duration || 1) / 2);
+    await new Promise<void>((resolve) => {
+      video.onseeked = () => resolve();
+      setTimeout(resolve, 2000);
+    });
+    const width = Math.min(320, video.videoWidth || 320);
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = Math.round((width * (video.videoHeight || 180)) / (video.videoWidth || 320));
+    canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.7).split(",")[1] ?? null;
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function postWithRetry(url: string, init: RequestInit, attempts = 3): Promise<Response> {
+  let last: unknown = null;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const res = await fetch(url, init);
+      if (res.status < 500) return res;
+      last = new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      last = err;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
+  }
+  throw last instanceof Error ? last : new Error("Нет связи с сервером");
+}
+
+/** Загружает видео кусками и просит сервер собрать его и привязать к ЗН / записи / заезду. */
+async function uploadVideo(
+  video: RecordedVideo,
+  plate: string,
+  onProgress: (fraction: number) => void,
+): Promise<void> {
+  const uploadId = crypto.randomUUID();
+  const chunks = Math.max(1, Math.ceil(video.blob.size / CHUNK_BYTES));
+  for (let index = 0; index < chunks; index++) {
+    const part = video.blob.slice(index * CHUNK_BYTES, (index + 1) * CHUNK_BYTES);
+    const res = await postWithRetry(`/api/mobile/video/chunk?upload_id=${uploadId}&index=${index}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: part,
+    });
+    if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`);
+    onProgress((index + 1) / (chunks + 1));
+  }
+  const thumbnail = await videoThumbnail(video.blob);
+  const res = await postWithRetry("/api/mobile/video", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      upload_id: uploadId,
+      chunks,
+      plate,
+      seconds: video.seconds,
+      mime_type: video.blob.type || "video/mp4",
+      thumbnail_base64: thumbnail,
+    }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((body as { detail?: string; error?: string }).detail ?? (body as { error?: string }).error ?? `HTTP ${res.status}`);
+  onProgress(1);
+}
+
+function describeLinks(body: {
+  linked_work_order?: boolean;
+  work_order_number?: string | null;
+  linked_job?: boolean;
+  linked_stay?: boolean;
+}): string {
+  const found = [
+    body.linked_work_order ? `ЗН ${body.work_order_number}` : null,
+    body.linked_job ? "запись планировщика" : null,
+    body.linked_stay ? "заезд" : null,
+  ].filter(Boolean);
+  return found.length ? found.join(", ") : "по номеру (ЗН, записи и заезда пока нет)";
+}
+
 const seconds = (ms: number) => (ms / 1000).toFixed(1).replace(".", ",");
 const duration = (ms: number) => (ms < 1000 ? `${Math.max(1, Math.round(ms))} мс` : `${seconds(ms)} с`);
 
@@ -65,7 +166,8 @@ export function MobilePlateForm() {
   const [draft, setDraft] = useState("");
   // Введённое (пока только в памяти страницы - дальше ничего никуда не отправляется).
   const [comment, setComment] = useState("");
-  const [video, setVideo] = useState<{ blob: Blob; seconds: number } | null>(null);
+  const [videos, setVideos] = useState<RecordedVideo[]>([]);
+  const [progress, setProgress] = useState<string | null>(null);
   // Итог последнего «Сохранить» (остаётся на экране после сброса формы).
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -153,7 +255,7 @@ export function MobilePlateForm() {
 
   const onVideoFile = (file: File | undefined) => {
     if (!file) return;
-    setVideo({ blob: file, seconds: 0 });
+    setVideos((current) => [...current, { blob: file, seconds: 0 }]);
     setSaveMessage(null);
     if (videoInput.current) videoInput.current.value = "";
   };
@@ -180,38 +282,54 @@ export function MobilePlateForm() {
     setTiming(null);
     setComment("");
     setDraft("");
-    setVideo(null);
+    setVideos([]);
+    setProgress(null);
     setSaveMessage(null);
     setSaveError(null);
   };
 
   const save = async () => {
     setSaveError(null);
-    if (!comment.trim()) {
-      setSaveError("Нечего сохранять: добавьте комментарий.");
+    const text = comment.trim();
+    if (!text && videos.length === 0) {
+      setSaveError("Нечего сохранять: добавьте комментарий или видео.");
       return;
     }
     setSaving(true);
+    const parts: string[] = [];
+    let linked = "";
     try {
-      const res = await fetch("/api/mobile/comment", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plate: plate.trim(), text: comment.trim() }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.detail ?? body.error ?? `HTTP ${res.status}`);
-      const parts = [
-        body.linked_work_order ? `ЗН ${body.work_order_number}` : null,
-        body.linked_job ? "запись планировщика" : null,
-        body.linked_stay ? "заезд" : null,
-      ].filter(Boolean);
-      const message = `Комментарий сохранён: ${parts.length ? parts.join(", ") : "по номеру (ЗН, записи и заезда пока нет)"}.`;
+      if (text) {
+        const res = await fetch("/api/mobile/comment", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ plate: plate.trim(), text }),
+        });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.detail ?? body.error ?? `HTTP ${res.status}`);
+        setComment(""); // уже сохранён: повторное «Сохранить» его не задвоит
+        parts.push("комментарий");
+        linked = describeLinks(body);
+      }
+      const pending = [...videos];
+      for (let index = 0; index < pending.length; index++) {
+        const label = `Загружаю видео ${index + 1} из ${pending.length}`;
+        setProgress(`${label}…`);
+        await uploadVideo(pending[index], plate.trim(), (fraction) =>
+          setProgress(`${label}: ${Math.round(fraction * 100)}%`),
+        );
+        setVideos((current) => current.filter((item) => item !== pending[index]));
+      }
+      if (pending.length) parts.push(`видео: ${pending.length}`);
       cancelAll();
-      setSaveMessage(message);
+      setSaveMessage(`Сохранено (${parts.join(", ")})${linked ? `: ${linked}` : ""}.`);
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Не удалось сохранить");
+      setSaveError(
+        `${err instanceof Error ? err.message : "Не удалось сохранить"}${parts.length ? ` (${parts.join(", ")} уже сохранено)` : ""}`,
+      );
     } finally {
       setSaving(false);
+      setProgress(null);
     }
   };
 
@@ -292,7 +410,7 @@ export function MobilePlateForm() {
       {hasPlate && !busy && (
         <div className="mobile-actions">
           <button type="button" className="mobile-action mobile-action--wide" onClick={openVideo}>
-            {video ? `Видео ✓${video.seconds ? ` (${video.seconds} с)` : ""}` : "Видео"}
+            {videos.length ? `Видео ✓ (${videos.length})` : "Видео"}
           </button>
           <button
             type="button"
@@ -310,13 +428,12 @@ export function MobilePlateForm() {
             disabled={saving}
             onClick={() => void save()}
           >
-            {saving ? "Сохраняю…" : "Сохранить"}
+            {saving ? (progress ?? "Сохраняю…") : "Сохранить"}
           </button>
           <button type="button" className="mobile-action" onClick={cancelAll}>
             Отмена
           </button>
           {saveError && <p className="admin-form-error mobile-actions-note">{saveError}</p>}
-          {video && <p className="mobile-hint mobile-actions-note">Видео пока остаётся на телефоне и не отправляется.</p>}
         </div>
       )}
 
@@ -330,7 +447,7 @@ export function MobilePlateForm() {
             setBusy(false);
           }}
           onVideo={(blob, secs) => {
-            setVideo({ blob, seconds: secs });
+            setVideos((current) => [...current, { blob, seconds: secs }]);
             setSaveMessage(null);
             setCamera(null);
           }}

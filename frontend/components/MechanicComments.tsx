@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { MechanicVideoButton } from "@/components/MechanicVideos";
 import { AdminModal } from "@/components/settings/AdminModal";
 
 export type MechanicComment = {
@@ -75,7 +76,10 @@ export function MechanicCommentsCard({ workOrderId }: { workOrderId: string }) {
   const { items, error } = useMechanicComments({ workOrderId });
   return (
     <div className="card">
-      <h2 className="chart-title">Комментарий механика</h2>
+      <div className="mech-card-head">
+        <h2 className="chart-title">Комментарий механика</h2>
+        <MechanicVideoButton workOrderId={workOrderId} />
+      </div>
       <CommentList items={items} error={error} />
     </div>
   );

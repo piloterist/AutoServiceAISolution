@@ -3,8 +3,8 @@
     python -m app.tools.storage_sync --loop --interval 300   # the mirror: forever, every 5 minutes
     python -m app.tools.storage_sync --once --full           # one complete pass (the first run)
 
-What is copied: bay snapshots and lead photos (the paths come from the database, no folder
-walking) and the call archive (day folders under the Yandex.Disk base path: audio and
+What is copied: bay snapshots, lead photos and mechanic videos (the paths come from the database,
+no folder walking) and the call archive (day folders under the Yandex.Disk base path: audio and
 transcripts). A file that is already stored with the same size is skipped, so a pass only
 downloads what is new. Nothing on Yandex.Disk is ever changed or deleted. The 1C exchange folder
 is not touched.
@@ -24,6 +24,7 @@ from sqlalchemy import select
 
 from app.db.session import SessionLocal
 from app.models.bay import BayEvent
+from app.models.mechanic_video import MechanicVideo
 from app.models.website_lead import WebsiteLead
 from app.services import file_store, telephony_settings_service, yandex_disk_client
 from app.services.yandex_disk_client import YaDiskError
@@ -77,6 +78,20 @@ def sync_bays(client: httpx.Client, token: str, stats: Stats) -> None:
         _copy(client, token, ref, None, stats)
 
 
+def sync_mechanic_videos(client: httpx.Client, token: str, stats: Stats) -> None:
+    """Видео механика (ESP Mobile) и их миниатюры: пути и размеры - из базы."""
+    with SessionLocal() as db:
+        rows = list(
+            db.execute(
+                select(MechanicVideo.disk_path, MechanicVideo.size_bytes, MechanicVideo.thumb_path)
+            )
+        )
+    for path, size, thumb in rows:
+        _copy(client, token, path, size, stats)
+        if thumb:
+            _copy(client, token, thumb, None, stats)
+
+
 def sync_leads(client: httpx.Client, token: str, stats: Stats) -> None:
     with SessionLocal() as db:
         rows = list(
@@ -126,6 +141,7 @@ def run_pass(full: bool) -> Stats:
         for name, action in (
             ("bays", lambda: sync_bays(client, token, stats)),
             ("leads", lambda: sync_leads(client, token, stats)),
+            ("mechanic_videos", lambda: sync_mechanic_videos(client, token, stats)),
             ("calls", lambda: sync_calls(client, token, base, full, stats) if base else None),
         ):
             try:

@@ -1,6 +1,7 @@
 "use client";
 
 import { MechanicCommentButton } from "@/components/MechanicComments";
+import { MechanicVideoButton } from "@/components/MechanicVideos";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -218,10 +219,20 @@ export function WorkshopJobDialog({
         className="admin-modal--job"
         onClose={onClose}
         headerActions={
-          form.workOrderId && (
-            <Link href={`/work-orders/${form.workOrderId}`} className="admin-btn" onClick={(e) => e.stopPropagation()}>
-              Перейти к ЗН
-            </Link>
+          (form.jobId || form.workOrderId) && (
+            <div className="admin-modal-header-actions">
+              {form.jobId && <MechanicCommentButton workshopJobId={form.jobId} />}
+              {form.jobId && <MechanicVideoButton workshopJobId={form.jobId} />}
+              {form.workOrderId && (
+                <Link
+                  href={`/work-orders/${form.workOrderId}`}
+                  className="admin-btn"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  Перейти к ЗН
+                </Link>
+              )}
+            </div>
           )
         }
       >
@@ -409,7 +420,6 @@ export function WorkshopJobDialog({
               Фото
             </a>
           )}
-          {form.jobId && <MechanicCommentButton workshopJobId={form.jobId} />}
           <span className="admin-form-actions-spacer" />
           <button type="button" className="admin-btn" onClick={onClose}>
             Отмена

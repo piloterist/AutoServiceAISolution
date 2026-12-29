@@ -1,0 +1,25 @@
+import "server-only";
+
+import { NextRequest, NextResponse } from "next/server";
+
+import { API_URL } from "@/lib/config";
+import { getCurrentUser } from "@/lib/session";
+
+/** Прокси бинарных ответов бэкенда (видео, миниатюры): проверяет вход, пробрасывает Range и отдаёт
+ * поток как есть - без загрузки файла целиком в память (видео бывает десятки МБ). */
+export async function binaryProxy(request: NextRequest, backendPath: string): Promise<NextResponse> {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${process.env.BACKEND_API_TOKEN ?? ""}`,
+  };
+  const range = request.headers.get("range");
+  if (range) headers.Range = range;
+  const res = await fetch(new URL(backendPath, API_URL), { headers, cache: "no-store" });
+  const out = new Headers();
+  for (const name of ["content-type", "content-length", "content-range", "accept-ranges", "cache-control"]) {
+    const value = res.headers.get(name);
+    if (value) out.set(name, value);
+  }
+  return new NextResponse(res.body, { status: res.status, headers: out });
+}

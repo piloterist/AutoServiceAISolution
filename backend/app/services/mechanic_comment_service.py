@@ -1,6 +1,7 @@
 """Комментарии механика из ESP Mobile: запись с привязкой к ЗН / записи планировщика / заезду."""
 
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
@@ -60,17 +61,23 @@ def _find_job(
     return min(candidates, key=distance)
 
 
-def add_comment(
-    db: Session,
-    *,
-    plate: str,
-    text: str,
-    author_id: uuid.UUID | None,
-    author_name: str,
-) -> tuple[MechanicComment, str | None, bool, bool]:
-    """Сохраняет комментарий: (комментарий, номер ЗН, есть запись планировщика, есть заезд)."""
-    if author_id is not None and db.get(User, author_id) is None:
-        author_id = None  # пользователя уже нет: сохраняем только имя
+@dataclass(frozen=True)
+class Links:
+    """К чему привязывается запись механика (комментарий, видео) по номеру машины."""
+
+    plate: str
+    work_order_id: uuid.UUID | None
+    work_order_number: str | None
+    workshop_job_id: uuid.UUID | None
+    occupancy_id: uuid.UUID | None
+
+
+def _known_user(db: Session, user_id: uuid.UUID | None) -> uuid.UUID | None:
+    """Пользователя уже нет - сохраняем только имя автора."""
+    return user_id if user_id is not None and db.get(User, user_id) is not None else None
+
+
+def resolve_links(db: Session, plate: str) -> Links:
     now = datetime.now(UTC)
     normalized = bay_service.normalize_plate(plate) or plate.strip().upper()
     order = bay_service.open_work_order_for_plate(db, normalized)
@@ -82,22 +89,47 @@ def add_comment(
         job_id = job.id if job else None
     if work_order_id is None and job_id is not None:
         work_order_id = db.scalar(select(WorkshopJob.work_order_id).where(WorkshopJob.id == job_id))
-    comment = MechanicComment(
+    number = None
+    if work_order_id is not None:
+        number = db.scalar(select(WorkOrder.external_number).where(WorkOrder.id == work_order_id))
+    return Links(
         plate=normalized,
-        text=text.strip(),
         work_order_id=work_order_id,
+        work_order_number=number,
         workshop_job_id=job_id,
         occupancy_id=stay.id if stay is not None else None,
+    )
+
+
+def add_comment(
+    db: Session,
+    *,
+    plate: str,
+    text: str,
+    author_id: uuid.UUID | None,
+    author_name: str,
+) -> tuple[MechanicComment, str | None, bool, bool]:
+    """Сохраняет комментарий: (комментарий, номер ЗН, есть запись планировщика, есть заезд)."""
+    author_id = _known_user(db, author_id)
+    links = resolve_links(db, plate)
+    comment = MechanicComment(
+        plate=links.plate,
+        text=text.strip(),
+        work_order_id=links.work_order_id,
+        workshop_job_id=links.workshop_job_id,
+        occupancy_id=links.occupancy_id,
         author_id=author_id,
         author_name=author_name,
     )
     db.add(comment)
     db.commit()
     db.refresh(comment)
-    number = None
-    if work_order_id is not None:
-        number = db.scalar(select(WorkOrder.external_number).where(WorkOrder.id == work_order_id))
-    return comment, number, job_id is not None, stay is not None
+    return (
+        comment,
+        links.work_order_number,
+        links.workshop_job_id is not None,
+        (links.occupancy_id is not None),
+    )
 
 
 def list_comments(

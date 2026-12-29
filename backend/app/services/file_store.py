@@ -27,6 +27,11 @@ def _mode() -> str:
     return mode if mode in MODES else "yandex"
 
 
+def mode() -> str:
+    """Режим хранилища: "yandex", "dual" (Диск + локально) или "local" (только локально)."""
+    return _mode()
+
+
 def local_path(ref: str) -> Path | None:
     """Where the file lives locally; None when no local folder is set or the path is unsafe."""
     root = get_settings().storage_local_dir

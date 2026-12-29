@@ -30,6 +30,7 @@ from app.models.employee import Employee
 from app.models.import_batch import ImportBatch
 from app.models.leads_settings import LeadsSettings
 from app.models.mechanic_comment import MechanicComment
+from app.models.mechanic_video import MechanicVideo
 from app.models.phone_source import PhoneSource
 from app.models.planner_day_master import PlannerDayMaster
 from app.models.plate_label import PlateLabelFrame
@@ -55,6 +56,7 @@ from app.models.workshop_source_department import WorkshopSourceDepartment
 
 __all__ = [
     "MechanicComment",
+    "MechanicVideo",
     "WorkOrder",
     "ImportBatch",
     "WorkOrderExecutor",

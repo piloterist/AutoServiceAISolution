@@ -1,6 +1,7 @@
 "use client";
 
 import { MechanicCommentButton } from "@/components/MechanicComments";
+import { MechanicVideoButton } from "@/components/MechanicVideos";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -400,8 +401,9 @@ export function BayHistoryView({
             {item.no_plate && !item.work_order_id && (
               <div className="settings-description">Заказ-наряд привяжите в записи планировщика</div>
             )}
-            <div style={{ marginTop: 6 }}>
+            <div style={{ marginTop: 6, display: "flex", gap: 6, flexWrap: "wrap" }}>
               <MechanicCommentButton occupancyId={item.id} />
+              <MechanicVideoButton occupancyId={item.id} />
             </div>
             {cancellable.has(item.id) && <CancelExit item={item} onDone={() => void load()} />}
             <PlateFix
