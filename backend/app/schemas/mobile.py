@@ -15,3 +15,5 @@ class MobilePlateResponse(BaseModel):
     confidence: float = 1.0
     reliable: bool = True
     work_order: MobileWorkOrder | None = None
+    method: str | None = None  # как прочитан номер: "ocr" (по рамке) или "detector"
+    elapsed_ms: int | None = None  # время чтения номера на сервере

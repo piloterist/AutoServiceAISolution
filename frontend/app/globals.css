@@ -10592,3 +10592,220 @@ main:has(.mobile-page) {
   font-size: 1.05rem;
   color: var(--text-muted);
 }
+
+.mobile-timing {
+  margin-top: 0.3rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+/* Четыре крупные кнопки под номером: Видео и Комментарий на всю ширину, Сохранить / Отмена рядом. */
+.mobile-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+}
+
+.mobile-action {
+  min-height: 4.2rem;
+  font-size: 1.2rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface, #fff);
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-action--wide {
+  grid-column: 1 / -1;
+}
+
+.mobile-action--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.mobile-action:active {
+  filter: brightness(0.92);
+}
+
+.mobile-actions-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+/* Окно комментария: большое поле, снизу только две кнопки. */
+.mobile-comment {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.6rem;
+  background: var(--bg, #f6f7f9);
+  height: 100vh;
+  height: 100dvh;
+}
+
+.mobile-comment-text {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  resize: none;
+  padding: 0.8rem;
+  font-size: 1.2rem;
+  line-height: 1.4;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface, #fff);
+  color: inherit;
+  font-family: inherit;
+}
+
+.mobile-comment-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+/* Камера внутри страницы: видоискатель, рамка для номера, круглые кнопки как в телефоне. */
+.cam-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  background: #000;
+  height: 100vh;
+  height: 100dvh;
+  color: #fff;
+}
+
+.cam-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3rem;
+  padding: 0 0.5rem;
+}
+
+.cam-close {
+  width: 3rem;
+  height: 3rem;
+  border: none;
+  background: transparent;
+  color: #fff;
+  font-size: 1.5rem;
+}
+
+.cam-timer {
+  color: #ff5a5a;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.cam-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cam-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+
+.cam-review-video {
+  object-fit: contain;
+}
+
+.cam-guide {
+  position: absolute;
+  left: 7%;
+  width: 86%;
+  top: 50%;
+  aspect-ratio: 3.6 / 1;
+  transform: translateY(-50%);
+  border: 3px solid rgba(255, 255, 255, 0.9);
+  border-radius: 12px;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.cam-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 12%;
+  text-align: center;
+  font-size: 1.05rem;
+  text-shadow: 0 1px 4px #000;
+  pointer-events: none;
+}
+
+.cam-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 7rem;
+  padding: 0.6rem 0 calc(0.6rem + env(safe-area-inset-bottom));
+}
+
+.cam-shutter,
+.cam-record {
+  width: 4.6rem;
+  height: 4.6rem;
+  border-radius: 50%;
+  border: 4px solid #fff;
+  background: #fff;
+  box-shadow: inset 0 0 0 4px #000;
+}
+
+.cam-record {
+  background: #e53935;
+  box-shadow: inset 0 0 0 4px #000;
+}
+
+.cam-record--on {
+  border-radius: 14px;
+  width: 4rem;
+  height: 4rem;
+}
+
+.cam-shutter:disabled,
+.cam-record:disabled {
+  opacity: 0.5;
+}
+
+.cam-review-buttons {
+  display: flex;
+  gap: 4rem;
+}
+
+.cam-round {
+  width: 4.4rem;
+  height: 4.4rem;
+  border-radius: 50%;
+  border: none;
+  font-size: 2rem;
+  line-height: 1;
+  color: #fff;
+}
+
+.cam-round--no {
+  background: #555;
+}
+
+.cam-round--yes {
+  background: #2e9e4f;
+}

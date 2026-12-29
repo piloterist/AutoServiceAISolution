@@ -36,6 +36,7 @@ PREFIX_LEN = 6
 CROP_PADS = (0.0, 0.05)  # доли ширины/высоты номера, добавляемые к рамке детектора
 MAX_SIDE = 960  # номер снимают вплотную и крупно; детектор всё равно сжимает вход до ~640
 RELIABLE_MIN_CONFIDENCE = 0.80
+TIGHT_MIN_CONFIDENCE = 0.90  # быстрый путь (без детектора) принимаем только при такой уверенности
 
 
 class PlateReaderUnavailable(Exception):
@@ -47,6 +48,8 @@ class PlateReading:
     plate: str | None  # кириллицей, без пробелов; None - номер на фото не найден
     confidence: float  # минимум уверенности по первым 6 позициям, 0..1
     reliable: bool
+    method: str = "detector"  # "ocr" - снимок уже вырезан по рамке, детектор не нужен
+    elapsed_ms: int = 0
 
 
 def decode(mean) -> tuple[str, list[float]]:
@@ -109,8 +112,11 @@ def warm_up() -> None:
         logger.warning("plate reader warm-up failed", exc_info=True)
 
 
-def read_plate(image_bytes: bytes) -> PlateReading:
-    """Номер с фотографии: самая крупная рамка номера, OCR по двум вырезкам, усреднение."""
+def read_plate(image_bytes: bytes, tight: bool = False) -> PlateReading:
+    """Номер с фотографии: самая крупная рамка номера, OCR по двум вырезкам, усреднение.
+
+    tight=True - снимок вырезан телефоном по рамке «номер сюда»: сначала OCR прямо по нему
+    (около 10 мс вместо ~300 мс на детектор); не уверен - обычный путь с детектором."""
     started = time.monotonic()
     models = _get_models()
     import cv2
@@ -126,9 +132,18 @@ def read_plate(image_bytes: bytes) -> PlateReading:
         frame = cv2.resize(frame, (round(width * scale), round(height * scale)))
         height, width = frame.shape[:2]
 
+    if tight:
+        probs = models.probs(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        plate, confidences = decode(probs)
+        confidence = min(confidences[:PREFIX_LEN])
+        if len(plate) >= 8 and confidence >= TIGHT_MIN_CONFIDENCE:
+            elapsed = int((time.monotonic() - started) * 1000)
+            logger.info("plate read (ocr only) in %d ms (%dx%d)", elapsed, width, height)
+            return PlateReading(plate, confidence, True, "ocr", elapsed)
+
     results = models.detector.predict(frame)
     if not results:
-        return PlateReading(None, 0.0, False)
+        return PlateReading(None, 0.0, False, "detector", int((time.monotonic() - started) * 1000))
     best = max(results, key=lambda r: (r.bounding_box.x2 - r.bounding_box.x1) * r.confidence)
     box = best.bounding_box
     plate_w, plate_h = box.x2 - box.x1, box.y2 - box.y1
@@ -145,5 +160,8 @@ def read_plate(image_bytes: bytes) -> PlateReading:
         return PlateReading(None, 0.0, False)
     plate, confidences = decode(np.mean(variants, axis=0))
     confidence = min(confidences[:PREFIX_LEN])
-    logger.info("plate read in %.2f s (%dx%d)", time.monotonic() - started, width, height)
-    return PlateReading(plate or None, confidence, confidence >= RELIABLE_MIN_CONFIDENCE)
+    elapsed = int((time.monotonic() - started) * 1000)
+    logger.info("plate read (detector) in %d ms (%dx%d)", elapsed, width, height)
+    return PlateReading(
+        plate or None, confidence, confidence >= RELIABLE_MIN_CONFIDENCE, "detector", elapsed
+    )

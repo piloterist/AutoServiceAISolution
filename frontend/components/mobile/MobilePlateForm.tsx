@@ -2,17 +2,20 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { CameraCapture } from "@/components/mobile/CameraCapture";
+
 type PlateResult = {
   plate: string | null;
   confidence: number;
   reliable: boolean;
   work_order: { work_order_id: string; work_order_number: string; plate: string } | null;
+  method?: string | null;
+  elapsed_ms?: number | null;
 };
 
-const MAX_SIDE = 960; // перед отправкой фото сжимаем (с телефона оно бывает 5-10 МБ): номер снимают вплотную и крупно
+const MAX_SIDE = 960; // запасной путь (обычная съёмка): фото сжимаем, с телефона оно бывает 5-10 МБ
 
-/** Загружает фото в <img>: так и Safari (iOS), и Chrome (Android) сами учитывают поворот из EXIF
- * (createImageBitmap с параметрами в старом Safari не поддерживается). */
+/** Загружает фото в <img>: так и Safari (iOS), и Chrome (Android) сами учитывают поворот из EXIF. */
 function loadImage(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
@@ -29,17 +32,14 @@ function loadImage(file: File): Promise<HTMLImageElement> {
   });
 }
 
-/** Уменьшает фото до MAX_SIDE по длинной стороне и перекодирует в JPEG. Не вышло (редкий браузер) -
- * отправляем исходный файл как есть: сервер сам его уменьшит. */
+/** Уменьшает фото до MAX_SIDE по длинной стороне и перекодирует в JPEG. Не вышло - исходный файл. */
 async function shrink(file: File): Promise<Blob> {
   try {
     const image = await loadImage(file);
-    const width = image.naturalWidth;
-    const height = image.naturalHeight;
-    const scale = Math.min(1, MAX_SIDE / Math.max(width, height));
+    const scale = Math.min(1, MAX_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
     const canvas = document.createElement("canvas");
-    canvas.width = Math.round(width * scale);
-    canvas.height = Math.round(height * scale);
+    canvas.width = Math.round(image.naturalWidth * scale);
+    canvas.height = Math.round(image.naturalHeight * scale);
     canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
     if (blob) return blob;
@@ -49,15 +49,34 @@ async function shrink(file: File): Promise<Blob> {
   return file;
 }
 
+const seconds = (ms: number) => (ms / 1000).toFixed(1).replace(".", ",");
+const duration = (ms: number) => (ms < 1000 ? `${Math.max(1, Math.round(ms))} мс` : `${seconds(ms)} с`);
+
 export function MobilePlateForm() {
   const [plate, setPlate] = useState("");
   const [result, setResult] = useState<PlateResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const [timing, setTiming] = useState<string | null>(null);
+  // Что открыто поверх главного экрана.
+  const [camera, setCamera] = useState<"photo" | "video" | null>(null);
+  const [commentOpen, setCommentOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  // Введённое (пока только в памяти страницы - дальше ничего никуда не отправляется).
+  const [comment, setComment] = useState("");
+  const [video, setVideo] = useState<{ blob: Blob; seconds: number } | null>(null);
+  const [saved, setSaved] = useState(false);
+  // Встроенная камера недоступна (нет https/разрешения) - откроется обычная съёмка телефона.
+  const [fallbackPhoto, setFallbackPhoto] = useState(false);
+  const [fallbackVideo, setFallbackVideo] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
   // Номер, подставленный из фото: по нему ЗН уже найден, повторный поиск по вводу не нужен.
   const fromPhoto = useRef<string | null>(null);
+  // Номер запроса на распознавание: ответ на отменённый снимок игнорируем.
+  const requestId = useRef(0);
+  const startedAt = useRef(0);
 
   // Поиск ЗН по набранному вручную номеру (с небольшой задержкой после последнего символа).
   useEffect(() => {
@@ -65,6 +84,7 @@ export function MobilePlateForm() {
     if (fromPhoto.current === value) return;
     setResult(null);
     setNote(null);
+    setTiming(null);
     if (value.length < 6) return;
     const timer = setTimeout(async () => {
       try {
@@ -80,37 +100,88 @@ export function MobilePlateForm() {
     return () => clearTimeout(timer);
   }, [plate]);
 
-  const onPhoto = async (file: File | undefined) => {
-    if (!file) return;
+  const applyReading = (data: PlateResult, clientMs: number) => {
+    setBusy(false);
+    if (!data.plate) {
+      setNote("Номер на фото не найден. Снимите ещё раз крупнее или введите номер вручную.");
+      return;
+    }
+    fromPhoto.current = data.plate;
+    setPlate(data.plate);
+    setResult(data);
+    setSaved(false);
+    if (!data.reliable) setNote("Номер прочитан неуверенно - проверьте цифры и буквы.");
+    setTiming(
+      `Распознано за ${duration(clientMs)}` +
+        (data.elapsed_ms != null ? ` (на сервере ${duration(data.elapsed_ms)})` : ""),
+    );
+  };
+
+  const recognize = async (blob: Blob, tight: boolean) => {
+    const id = ++requestId.current;
+    startedAt.current = Date.now();
     setBusy(true);
     setError(null);
     setNote(null);
-    setResult(null);
+    setTiming(null);
     try {
-      const blob = await shrink(file);
-      const res = await fetch("/api/mobile/plate", {
+      const res = await fetch(`/api/mobile/plate${tight ? "?tight=1" : ""}`, {
         method: "POST",
         headers: { "Content-Type": blob.type || "image/jpeg" },
         body: blob,
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-      const data = body as PlateResult;
-      if (!data.plate) {
-        setNote("Номер на фото не найден. Снимите ближе и ровнее или введите номер вручную.");
-        return;
-      }
-      fromPhoto.current = data.plate;
-      setPlate(data.plate);
-      setResult(data);
-      if (!data.reliable) setNote("Номер прочитан неуверенно - проверьте цифры и буквы.");
+      if (id === requestId.current) applyReading(body as PlateResult, Date.now() - startedAt.current);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось прочитать номер");
-    } finally {
+      if (id !== requestId.current) return;
       setBusy(false);
-      if (fileInput.current) fileInput.current.value = "";
+      setError(err instanceof Error ? err.message : "Не удалось прочитать номер");
     }
   };
+
+  // Запасной путь: обычная съёмка телефона (весь кадр, на сервере ищется рамка номера).
+  const onPhotoFile = async (file: File | undefined) => {
+    if (!file) return;
+    setResult(null);
+    await recognize(await shrink(file), false);
+    if (photoInput.current) photoInput.current.value = "";
+  };
+
+  const onVideoFile = (file: File | undefined) => {
+    if (!file) return;
+    setVideo({ blob: file, seconds: 0 });
+    setSaved(false);
+    if (videoInput.current) videoInput.current.value = "";
+  };
+
+  const openPhoto = () => {
+    setSaved(false);
+    if (fallbackPhoto) photoInput.current?.click();
+    else setCamera("photo");
+  };
+
+  const openVideo = () => {
+    if (fallbackVideo) videoInput.current?.click();
+    else setCamera("video");
+  };
+
+  const cancelAll = () => {
+    requestId.current++;
+    fromPhoto.current = null;
+    setPlate("");
+    setResult(null);
+    setBusy(false);
+    setError(null);
+    setNote(null);
+    setTiming(null);
+    setComment("");
+    setDraft("");
+    setVideo(null);
+    setSaved(false);
+  };
+
+  const hasPlate = plate.trim().length >= 6;
 
   return (
     <div className="card mobile-card">
@@ -129,6 +200,7 @@ export function MobilePlateForm() {
           placeholder="А123ВС77"
           onChange={(event) => {
             fromPhoto.current = null;
+            setSaved(false);
             setPlate(event.target.value.toUpperCase());
           }}
         />
@@ -137,7 +209,7 @@ export function MobilePlateForm() {
           className="mobile-camera-btn"
           aria-label="Сфотографировать номер"
           disabled={busy}
-          onClick={() => fileInput.current?.click()}
+          onClick={openPhoto}
         >
           {busy ? (
             "…"
@@ -149,12 +221,20 @@ export function MobilePlateForm() {
           )}
         </button>
         <input
-          ref={fileInput}
+          ref={photoInput}
           type="file"
           accept="image/*"
           capture="environment"
           hidden
-          onChange={(event) => onPhoto(event.target.files?.[0])}
+          onChange={(event) => onPhotoFile(event.target.files?.[0])}
+        />
+        <input
+          ref={videoInput}
+          type="file"
+          accept="video/*"
+          capture="environment"
+          hidden
+          onChange={(event) => onVideoFile(event.target.files?.[0])}
         />
       </div>
 
@@ -162,14 +242,102 @@ export function MobilePlateForm() {
       {error && <p className="admin-form-error">{error}</p>}
       {note && <p className="mobile-hint mobile-hint--warn">{note}</p>}
 
-      {result && (
+      {(result || hasPlate) && !busy && (
         <div className="mobile-result">
           <div className="mobile-label">Заказ-наряд</div>
-          {result.work_order ? (
+          {result?.work_order ? (
             <div className="mobile-wo-number">{result.work_order.work_order_number}</div>
-          ) : (
+          ) : result ? (
             <div className="mobile-wo-none">Открытый заказ-наряд по этому номеру не найден</div>
+          ) : null}
+          {timing && <div className="mobile-timing">{timing}</div>}
+        </div>
+      )}
+
+      {hasPlate && !busy && (
+        <div className="mobile-actions">
+          <button type="button" className="mobile-action mobile-action--wide" onClick={openVideo}>
+            {video ? `Видео ✓${video.seconds ? ` (${video.seconds} с)` : ""}` : "Видео"}
+          </button>
+          <button
+            type="button"
+            className="mobile-action mobile-action--wide"
+            onClick={() => {
+              setDraft(comment);
+              setCommentOpen(true);
+            }}
+          >
+            {comment ? "Комментарий ✓" : "Комментарий"}
+          </button>
+          <button type="button" className="mobile-action mobile-action--primary" onClick={() => setSaved(true)}>
+            Сохранить
+          </button>
+          <button type="button" className="mobile-action" onClick={cancelAll}>
+            Отмена
+          </button>
+          {saved && (
+            <p className="mobile-hint mobile-actions-note">
+              Принято. Отправка на сервер пока не подключена.
+            </p>
           )}
+        </div>
+      )}
+
+      {camera && (
+        <CameraCapture
+          mode={camera}
+          onShutter={(crop) => recognize(crop, true)}
+          onAccept={() => setCamera(null)}
+          onReject={() => {
+            requestId.current++;
+            setBusy(false);
+          }}
+          onVideo={(blob, secs) => {
+            setVideo({ blob, seconds: secs });
+            setSaved(false);
+            setCamera(null);
+          }}
+          onClose={() => {
+            if (camera === "photo") {
+              requestId.current++;
+              setBusy(false);
+            }
+            setCamera(null);
+          }}
+          onUnavailable={(reason) => {
+            if (camera === "photo") setFallbackPhoto(true);
+            else setFallbackVideo(true);
+            setCamera(null);
+            setNote(`${reason}. Нажмите кнопку ещё раз - откроется обычная съёмка телефона.`);
+          }}
+        />
+      )}
+
+      {commentOpen && (
+        <div className="mobile-comment">
+          <textarea
+            className="mobile-comment-text"
+            value={draft}
+            autoFocus
+            placeholder="Комментарий"
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <div className="mobile-comment-buttons">
+            <button
+              type="button"
+              className="mobile-action mobile-action--primary"
+              onClick={() => {
+                setComment(draft.trim());
+                setSaved(false);
+                setCommentOpen(false);
+              }}
+            >
+              Сохранить
+            </button>
+            <button type="button" className="mobile-action" onClick={() => setCommentOpen(false)}>
+              Отмена
+            </button>
+          </div>
         </div>
       )}
     </div>

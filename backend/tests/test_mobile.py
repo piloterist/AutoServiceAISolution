@@ -68,7 +68,9 @@ def test_photo_is_read_and_matched(
     db_session.add(_order("ПС00011001", "Skoda № Е560КС977 VIN S", "В работе"))
     db_session.commit()
     monkeypatch.setattr(
-        plate_reader, "read_plate", lambda image: plate_reader.PlateReading("Е560КС97", 0.95, True)
+        plate_reader,
+        "read_plate",
+        lambda image, tight=False: plate_reader.PlateReading("Е560КС97", 0.95, True),
     )
     response = client.post(
         "/api/v1/mobile/plate-recognition",
@@ -86,12 +88,14 @@ def test_photo_without_plate_and_unavailable_reader(
 ) -> None:
     headers = {**auth_headers, "Content-Type": "image/jpeg"}
     monkeypatch.setattr(
-        plate_reader, "read_plate", lambda image: plate_reader.PlateReading(None, 0.0, False)
+        plate_reader,
+        "read_plate",
+        lambda image, tight=False: plate_reader.PlateReading(None, 0.0, False),
     )
     empty = client.post("/api/v1/mobile/plate-recognition", content=b"x", headers=headers)
     assert empty.status_code == 200 and empty.json()["plate"] is None
 
-    def unavailable(image: bytes):
+    def unavailable(image: bytes, tight: bool = False):
         raise plate_reader.PlateReaderUnavailable("no onnx")
 
     monkeypatch.setattr(plate_reader, "read_plate", unavailable)
@@ -103,6 +107,26 @@ def test_photo_without_plate_and_unavailable_reader(
         client.post("/api/v1/mobile/plate-recognition", content=b"", headers=headers).status_code
         == 400
     )
+
+
+def test_tight_crop_is_passed_to_the_reader(
+    client: TestClient, auth_headers: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = {}
+
+    def fake(image: bytes, tight: bool = False):
+        seen["tight"] = tight
+        return plate_reader.PlateReading("Е560КС97", 0.99, True, "ocr", 12)
+
+    monkeypatch.setattr(plate_reader, "read_plate", fake)
+    response = client.post(
+        "/api/v1/mobile/plate-recognition?tight=true",
+        content=b"x",
+        headers={**auth_headers, "Content-Type": "image/jpeg"},
+    )
+    assert response.status_code == 200
+    assert seen["tight"] is True
+    assert response.json()["method"] == "ocr" and response.json()["elapsed_ms"] == 12
 
 
 def test_decode_reads_a_russian_plate_from_probabilities() -> None:

@@ -24,7 +24,10 @@ export async function POST(request: NextRequest) {
   try {
     const image = await request.arrayBuffer();
     if (image.byteLength === 0) return NextResponse.json({ error: "Пустое фото" }, { status: 400 });
-    return NextResponse.json(await recognizePlatePhoto(image, request.headers.get("content-type") ?? "image/jpeg"));
+    const tight = request.nextUrl.searchParams.get("tight") === "1";
+    return NextResponse.json(
+      await recognizePlatePhoto(image, request.headers.get("content-type") ?? "image/jpeg", tight),
+    );
   } catch (err) {
     return failure(err);
   }

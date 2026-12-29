@@ -35,7 +35,11 @@ def work_order_by_plate(
 
 
 @router.post("/plate-recognition", response_model=MobilePlateResponse)
-async def recognize_plate(request: Request, db: Session = Depends(get_db)) -> MobilePlateResponse:
+async def recognize_plate(
+    request: Request,
+    tight: bool = Query(False, description="снимок уже вырезан по рамке номера"),
+    db: Session = Depends(get_db),
+) -> MobilePlateResponse:
     """Фото (тело запроса - JPEG/PNG) -> номер -> открытый заказ-наряд."""
     image = await request.body()
     if not image:
@@ -43,7 +47,7 @@ async def recognize_plate(request: Request, db: Session = Depends(get_db)) -> Mo
     if len(image) > MAX_PHOTO_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Фото слишком большое")
     try:
-        reading = plate_reader.read_plate(image)
+        reading = plate_reader.read_plate(image, tight=tight)
     except plate_reader.PlateReaderUnavailable as exc:
         logger.warning("plate reader unavailable: %s", exc)
         raise HTTPException(
@@ -53,5 +57,10 @@ async def recognize_plate(request: Request, db: Session = Depends(get_db)) -> Mo
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return _with_work_order(
-        db, reading.plate, confidence=reading.confidence, reliable=reading.reliable
+        db,
+        reading.plate,
+        confidence=reading.confidence,
+        reliable=reading.reliable,
+        method=reading.method,
+        elapsed_ms=reading.elapsed_ms,
     )

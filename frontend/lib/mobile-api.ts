@@ -5,6 +5,8 @@ export type MobilePlateResult = {
   plate: string | null;
   confidence: number;
   reliable: boolean;
+  method?: string | null;
+  elapsed_ms?: number | null;
   work_order: { work_order_id: string; work_order_number: string; plate: string } | null;
 };
 
@@ -33,8 +35,14 @@ export async function lookupWorkOrderByPlate(plate: string): Promise<MobilePlate
   return parse(await fetch(url, { headers: headers(), cache: "no-store" }));
 }
 
-export async function recognizePlatePhoto(image: ArrayBuffer, contentType: string): Promise<MobilePlateResult> {
-  const res = await fetch(new URL("/api/v1/mobile/plate-recognition", API_URL), {
+export async function recognizePlatePhoto(
+  image: ArrayBuffer,
+  contentType: string,
+  tight = false,
+): Promise<MobilePlateResult> {
+  const url = new URL("/api/v1/mobile/plate-recognition", API_URL);
+  if (tight) url.searchParams.set("tight", "true");
+  const res = await fetch(url, {
     method: "POST",
     headers: headers({ "Content-Type": contentType || "image/jpeg" }),
     body: image,
