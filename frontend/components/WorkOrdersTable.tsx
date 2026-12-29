@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { DateInput } from "@/components/DateInput";
 import { MultiSelectDropdown } from "@/components/MultiSelectDropdown";
+import { RecommendationLamp } from "@/components/RecommendationLamp";
 import type { WorkOrderListItem } from "@/lib/backend-api";
 import { BUDGET_REVENUE_TITLES } from "@/lib/budget-revenue";
 import type { ConversionWorkOrdersKind } from "@/lib/conversion-cohorts";
@@ -1430,6 +1431,9 @@ export function WorkOrdersTable({
                       >
                         ₽
                       </span>
+                    )}
+                    {row.item.doc_type !== "repair_request" && (
+                      <RecommendationLamp workOrderId={row.item.id} state={row.item.recommendation_state} compact />
                     )}
                     {row.number}
                   </div>

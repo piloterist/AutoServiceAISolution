@@ -12,12 +12,14 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import verify_api_token
 from app.api.v1.endpoints.planner import actor
 from app.core.config import get_settings
 from app.db.session import get_db
+from app.models.work_order_executor import WorkOrderExecutor
 from app.schemas.work_order import (
     DepartmentListResponse,
     DepartmentSummaryItem,
@@ -32,6 +34,8 @@ from app.schemas.work_order import (
     PaymentTrendItem,
     PaymentTrendResponse,
     PlannerRecordOut,
+    RecommendationItem,
+    RecommendationTotals,
     RepairTypeListResponse,
     RevenuePaidSummaryResponse,
     StatusHistoryItem,
@@ -42,16 +46,19 @@ from app.schemas.work_order import (
     WorkOrderClosedWithoutPaymentUpdate,
     WorkOrderCommentUpdate,
     WorkOrderDetail,
+    WorkOrderExecutorItem,
     WorkOrderLaborLineItem,
     WorkOrderListItem,
     WorkOrderListResponse,
     WorkOrderPartLineItem,
+    WorkOrderRecommendations,
 )
 from app.services import (
     bonus_fund_service,
     budget_service,
     manual_payments,
     planner_service,
+    recommendation_service,
     request_control_service,
     shop_time_service,
 )
@@ -237,7 +244,9 @@ def get_work_orders(
     control_enabled = get_app_settings(db).request_control_enabled
     payments_totals = payment_event_totals(db, [item.id for item in items])
     shop_time_service.attach_shop_times(db, items)
+    lamps = recommendation_service.lamp_states(db, [item.car_key for item in items])
     for item in items:
+        item.recommendation_state = lamps.get(item.car_key, "none")
         item.payments_total = payments_totals.get(item.id)
         # Not a real column - see WorkOrderListItem.is_scheduled's own
         # comment for why a plain transient attribute works fine here.
@@ -477,6 +486,9 @@ def get_work_order_detail(work_order_id: UUID, db: Session = Depends(get_db)) ->
     work_order.is_individual_customer = is_physical_person(work_order.customer_name)
     work_order.payments_total = payment_event_totals(db, [work_order_id]).get(work_order_id)
     shop_time_service.attach_shop_times(db, [work_order])
+    work_order.recommendation_state = recommendation_service.lamp_states(
+        db, [work_order.car_key]
+    ).get(work_order.car_key, "none")
 
     return WorkOrderDetail(
         **WorkOrderListItem.model_validate(work_order).model_dump(),
@@ -495,6 +507,14 @@ def get_work_order_detail(work_order_id: UUID, db: Session = Depends(get_db)) ->
             WorkOrderLaborLineItem.model_validate(line)
             for line in list_labor_lines(db, work_order_id)
         ],
+        executors=[
+            WorkOrderExecutorItem.model_validate(row)
+            for row in db.scalars(
+                select(WorkOrderExecutor)
+                .where(WorkOrderExecutor.work_order_id == work_order_id)
+                .order_by(WorkOrderExecutor.employee_name)
+            )
+        ],
         parts=[
             WorkOrderPartLineItem.model_validate(line)
             for line in list_part_lines(db, work_order_id)
@@ -510,6 +530,50 @@ def get_work_order_detail(work_order_id: UUID, db: Session = Depends(get_db)) ->
             PaymentEventItem.model_validate(row) for row in list_payment_events(db, work_order_id)
         ],
         invoices=[InvoiceItem.from_model(row) for row in list_invoices(db, work_order_id)],
+    )
+
+
+@router.get("/work-orders/{work_order_id}/recommendations", response_model=WorkOrderRecommendations)
+def get_work_order_recommendations(
+    work_order_id: UUID, db: Session = Depends(get_db)
+) -> WorkOrderRecommendations:
+    """Рекомендации по автомобилю заказ-наряда (окно по «лампочке» в карточке ЗН)."""
+    work_order = get_work_order(db, work_order_id)
+    if work_order is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Work order not found")
+    records = (
+        recommendation_service.list_for_car(db, work_order.car_key) if work_order.car_key else []
+    )
+    items = [
+        RecommendationItem(
+            id=rec.id,
+            item_name=rec.item_name,
+            comment=rec.comment,
+            item_kind=rec.item_kind,
+            quantity=rec.quantity,
+            amount=rec.amount,
+            damage=rec.damage,
+            criticality=rec.criticality,
+            period=rec.period,
+            actual_until=rec.actual_until,
+            status=recommendation_service.status_of(rec),
+            done_date=rec.done_date,
+            refusal_reason=rec.refusal_reason,
+            author=rec.author,
+            executor=rec.executor,
+            work_order_number=rec.work_order_number,
+        )
+        for rec in records
+    ]
+    actual = [rec for rec in records if recommendation_service.status_of(rec) == "actual"]
+    state = "none" if not records else ("actual" if actual else "stale")
+    return WorkOrderRecommendations(
+        vehicle_description=records[0].vehicle_description
+        if records
+        else work_order.vehicle_description,
+        state=state,
+        items=items,
+        totals=RecommendationTotals(**recommendation_service.totals(actual)),
     )
 
 

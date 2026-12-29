@@ -9,8 +9,16 @@ from sqlalchemy.orm import Session
 from app.api.deps import verify_api_token
 from app.db.session import get_db
 from app.models.import_batch import ImportBatch
-from app.schemas.import_work_order import ImportWorkOrdersRequest, ImportWorkOrdersResponse
+from app.schemas.import_work_order import (
+    ImportCarRecommendationsRequest,
+    ImportWorkOrdersRequest,
+    ImportWorkOrdersResponse,
+)
 from app.services.import_service import ImportProcessingError, process_work_order_import
+from app.services.recommendation_service import (
+    RecommendationImportError,
+    process_recommendations_import,
+)
 
 router = APIRouter(tags=["import"])
 
@@ -32,6 +40,31 @@ def import_work_orders(
             detail=f"Import failed: {exc}",
         ) from exc
 
+    return ImportWorkOrdersResponse(
+        status="ok",
+        received=batch.records_received,
+        inserted=batch.records_inserted,
+        updated=batch.records_updated,
+        batch_id=batch.batch_id,
+    )
+
+
+@router.post(
+    "/import/car-recommendations",
+    response_model=ImportWorkOrdersResponse,
+    dependencies=[Depends(verify_api_token)],
+)
+def import_car_recommendations(
+    payload: ImportCarRecommendationsRequest,
+    db: Session = Depends(get_db),
+) -> ImportWorkOrdersResponse:
+    try:
+        batch = process_recommendations_import(db, payload)
+    except RecommendationImportError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Import failed: {exc}",
+        ) from exc
     return ImportWorkOrdersResponse(
         status="ok",
         received=batch.records_received,

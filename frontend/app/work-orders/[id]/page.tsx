@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { WorkOrderClosedWithoutPayment } from "@/components/WorkOrderClosedWithoutPayment";
 import { RequestControlCard } from "@/components/RequestControlCard";
+import { RecommendationLamp } from "@/components/RecommendationLamp";
 import { WorkOrderComment } from "@/components/WorkOrderComment";
 import { WorkOrderLineTabs } from "@/components/WorkOrderLineTabs";
 import { ROLE_ADMIN } from "@/lib/auth";
@@ -117,6 +118,9 @@ export default async function WorkOrderDetailPage({
               {workOrder.doc_type === "repair_request" ? "Заявка на ремонт" : "Заказ-наряд"}{" "}
               {workOrder.external_number}
             </h1>
+            {workOrder.doc_type !== "repair_request" && (
+              <RecommendationLamp workOrderId={workOrder.id} state={workOrder.recommendation_state} inCard />
+            )}
             {(workOrder.linked_work_order_refs ?? []).map((linked) => (
               <Link
                 key={linked.id}
@@ -256,10 +260,12 @@ export default async function WorkOrderDetailPage({
               workOrderId={workOrder.id}
               canManualPayment={canManualPayment && workOrder.doc_type !== "repair_request"}
               labor={workOrder.labor}
+              executors={workOrder.executors}
               parts={workOrder.parts}
               statusHistory={workOrder.status_history}
               paymentEvents={workOrder.payment_events}
               invoices={workOrder.invoices}
+              recommendationState={workOrder.recommendation_state}
             />
           </div>
         </>

@@ -20,6 +20,7 @@ from app.models.bonus_fund_entry import BonusFundEntry
 from app.models.budget_entry import BudgetEntry
 from app.models.call_record import CallRecord
 from app.models.camera import Camera
+from app.models.car_recommendation import CarRecommendation
 from app.models.cash_entry import CashEntry
 from app.models.cost_expense import CostExpense
 from app.models.cost_item import CostItem
@@ -40,6 +41,7 @@ from app.models.user import User
 from app.models.video_clip import VideoClip
 from app.models.website_lead import WebsiteLead
 from app.models.work_order import WorkOrder
+from app.models.work_order_executor import WorkOrderExecutor
 from app.models.work_order_invoice import WorkOrderInvoice
 from app.models.work_order_line import WorkOrderLaborLine, WorkOrderPartLine
 from app.models.work_order_payment_event import WorkOrderPaymentEvent
@@ -53,6 +55,7 @@ from app.models.workshop_source_department import WorkshopSourceDepartment
 __all__ = [
     "WorkOrder",
     "ImportBatch",
+    "WorkOrderExecutor",
     "WorkOrderLaborLine",
     "WorkOrderPartLine",
     "WorkOrderStatusHistory",
@@ -72,6 +75,7 @@ __all__ = [
     "RoleTabVisibility",
     "CashEntry",
     "CostItem",
+    "CarRecommendation",
     "CostExpense",
     "WorkshopJob",
     "BodyCar",

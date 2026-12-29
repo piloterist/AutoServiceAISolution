@@ -126,6 +126,9 @@ class WorkOrderListItem(BaseModel):
     norm_hours: Decimal | None = None
     payback_percent: Decimal | None = None
     is_losing: bool = False
+    # «Лампочка» рекомендаций по автомобилю ЗН: none - нет, stale - есть, но нет актуальных,
+    # actual - есть актуальные (services/recommendation_service.py). Времянка, как is_scheduled.
+    recommendation_state: Literal["none", "stale", "actual"] = "none"
 
     model_config = {"from_attributes": True}
 
@@ -221,7 +224,18 @@ class StatusSummaryResponse(BaseModel):
     items: list[StatusSummaryItem]
 
 
+class WorkOrderExecutorItem(BaseModel):
+    line_key: str | None = None
+    employee_name: str | None = None
+    workshop_name: str | None = None
+    percent: Decimal | None = None
+
+    model_config = {"from_attributes": True}
+
+
 class WorkOrderLaborLineItem(BaseModel):
+    # 1С «Идентификатор строки работы»: по нему к строке привязаны исполнители.
+    line_key: str | None = None
     operation_name: str | None
     price: Decimal | None
     amount: Decimal | None  # before the discount
@@ -374,7 +388,6 @@ class WorkOrderDetail(WorkOrderListItem):
         # payments_total): второй раз выбор не повторяем, иначе платежи «потеряются».
         return self
 
-
     vin: str | None
     # Free-text staff note - see models/work_order.py's own docstring.
     # Shown/edited on the detail card only, like `vin` above.
@@ -383,6 +396,8 @@ class WorkOrderDetail(WorkOrderListItem):
     # linked_work_orders whose work order is not imported yet is left out).
     linked_work_order_refs: list[LinkedWorkOrder] = []
     labor: list[WorkOrderLaborLineItem]
+    # Исполнители строк работ (связь со строкой - по line_key).
+    executors: list[WorkOrderExecutorItem] = []
     parts: list[WorkOrderPartLineItem]
     status_history: list[StatusHistoryItem]
     payment_history: list[PaymentHistoryItem]
@@ -397,3 +412,36 @@ class WorkOrderCommentUpdate(BaseModel):
 
 class WorkOrderClosedWithoutPaymentUpdate(BaseModel):
     closed_without_payment: bool
+
+
+class RecommendationItem(BaseModel):
+    id: UUID
+    item_name: str | None
+    comment: str | None
+    item_kind: str | None
+    quantity: Decimal | None
+    amount: Decimal | None
+    damage: Decimal | None
+    criticality: str | None
+    period: date
+    actual_until: date | None
+    # actual / done / refused / stale - считается при чтении
+    status: str
+    done_date: datetime | None
+    refusal_reason: str | None
+    author: str | None
+    executor: str | None
+    work_order_number: str | None
+
+
+class RecommendationTotals(BaseModel):
+    work: Decimal
+    part: Decimal
+    total: Decimal
+
+
+class WorkOrderRecommendations(BaseModel):
+    vehicle_description: str | None
+    state: Literal["none", "stale", "actual"]
+    items: list[RecommendationItem]
+    totals: RecommendationTotals  # по актуальным

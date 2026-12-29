@@ -39,6 +39,9 @@ class WorkOrderLaborLine(Base):
     discount_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     total_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     discount_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # 1С: «Идентификатор строки работы» - по нему к строке привязаны исполнители
+    # (models/work_order_executor.py). NULL у строк, импортированных до этой выгрузки.
+    line_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class WorkOrderPartLine(Base):

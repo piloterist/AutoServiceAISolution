@@ -20,6 +20,17 @@ class ImportLaborLineRecord(BaseModel):
     total: Decimal | None = None
     # The discount applied to the line, by name ("5% на работы") - the reason.
     discount_name: str | None = None
+    # 1C «Идентификатор строки работы»: к нему привязаны исполнители (ImportExecutorRecord).
+    line_key: str | None = None
+
+
+class ImportExecutorRecord(BaseModel):
+    """One row of the work order's «Исполнители» tabular section: who did which labor line."""
+
+    line_key: str | None = None  # = ImportLaborLineRecord.line_key строки работ
+    employee: str | None = None
+    workshop: str | None = None
+    percent: Decimal | None = None
 
 
 class ImportPartLineRecord(BaseModel):
@@ -169,6 +180,46 @@ class ImportWorkOrderRecord(BaseModel):
     # doesn't send them (older BSL versions, or a work order with no
     # invoices at all). See ImportInvoiceRecord above.
     invoices: list[ImportInvoiceRecord] = Field(default_factory=list)
+    # Исполнители строк работ: заменяются целиком, только если выгрузка их прислала (старые
+    # выгрузки поле не шлют - тогда прежний список не трогаем).
+    executors: list[ImportExecutorRecord] = Field(default_factory=list)
+
+
+class ImportRecommendationRecord(BaseModel):
+    """One row of the register «РекомендацииПоАвтомобилю» (rec. for a car, not for a work order)."""
+
+    period: datetime
+    item: str | None = None
+    comment: str | None = None
+    item_kind: Literal["work", "part"] | None = None
+    quantity: Decimal | None = None
+    amount: Decimal | None = None
+    damage: Decimal | None = None
+    criticality: str | None = None
+    actual_until: datetime | None = None
+    done: bool = False
+    done_date: datetime | None = None
+    refusal_reason: str | None = None
+    author: str | None = None
+    executor: str | None = None
+    work_order_number: str | None = None
+    source_key: str | None = None
+
+
+class ImportCarRecommendationsCar(BaseModel):
+    vin: str
+    vehicle: str | None = None
+    # Все записи регистра по автомобилю с 01.01.2025: заменяют прежние целиком.
+    records: list[ImportRecommendationRecord] = Field(default_factory=list)
+
+
+class ImportCarRecommendationsRequest(BaseModel):
+    source: str
+    branch: str | None = None
+    entity: Literal["car_recommendations"]
+    exported_at: datetime
+    batch_id: str
+    cars: list[ImportCarRecommendationsCar] = Field(default_factory=list)
 
 
 class ImportWorkOrdersRequest(BaseModel):

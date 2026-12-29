@@ -1,13 +1,17 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 
 import { ManualPaymentDialog } from "@/components/ManualPaymentDialog";
+import { OPEN_RECOMMENDATIONS_EVENT } from "@/components/RecommendationLamp";
+import { RecommendationsPanel, useRecommendations } from "@/components/RecommendationsPanel";
 import type {
   InvoiceItem,
   PaymentEventItem,
+  RecommendationState,
   StatusHistoryItem,
+  WorkOrderExecutorItem,
   WorkOrderLaborLineItem,
   WorkOrderPartLineItem,
 } from "@/lib/backend-api";
@@ -108,21 +112,25 @@ function formatPercent(value: string | null): string {
   return `${Number(value).toLocaleString("ru-RU", { maximumFractionDigits: 2 })}%`;
 }
 
-type Tab = "labor" | "parts" | "history" | "payments" | "invoices";
+type Tab = "labor" | "parts" | "invoices" | "recommendations" | "history" | "payments";
 
 export function WorkOrderLineTabs({
   workOrderId,
   canManualPayment = false,
   labor,
+  executors = [],
   parts,
   statusHistory,
   paymentEvents,
   invoices,
+  recommendationState,
 }: {
   workOrderId: string;
   /** Право «Ручная оплата ЗН»: кнопка «Внести оплату» и правка ручных строк. */
   canManualPayment?: boolean;
   labor: WorkOrderLaborLineItem[];
+  /** Исполнители строк работ (связь со строкой - по line_key). */
+  executors?: WorkOrderExecutorItem[];
   parts: WorkOrderPartLineItem[];
   statusHistory: StatusHistoryItem[];
   /** Real, dated payments (work_order_payment_events) - each row's date is
@@ -133,8 +141,28 @@ export function WorkOrderLineTabs({
    * сумму") - distinct from paymentEvents above: a Счёт is what was
    * billed, not a real dated money-in movement. */
   invoices: InvoiceItem[];
+  /** Состояние «лампочки» рекомендаций автомобиля (none - рекомендаций нет). */
+  recommendationState?: RecommendationState;
 }) {
   const [tab, setTab] = useState<Tab>("labor");
+  // Раскрытые строки работ: под ними показаны исполнители (иерархия).
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const toggleLine = (index: number) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  const hasRecommendations = recommendationState !== undefined && recommendationState !== "none";
+  const { data: recData, error: recError } = useRecommendations(workOrderId, hasRecommendations);
+  const actualRecCount = recData ? recData.items.filter((item) => item.status === "actual").length : null;
+  // Клик по «лампочке» в шапке карточки открывает закладку «Рекомендации».
+  useEffect(() => {
+    const open = () => setTab("recommendations");
+    window.addEventListener(OPEN_RECOMMENDATIONS_EVENT, open);
+    return () => window.removeEventListener(OPEN_RECOMMENDATIONS_EVENT, open);
+  }, []);
   const now = Date.now();
   const router = useRouter();
   // Окно «Внести оплату»: null - закрыто, "new" - новая, иначе правка ручной строки.
@@ -164,6 +192,24 @@ export function WorkOrderLineTabs({
         <button
           type="button"
           role="tab"
+          aria-selected={tab === "invoices"}
+          className={tab === "invoices" ? "tab tab-active" : "tab"}
+          onClick={() => setTab("invoices")}
+        >
+          Счета на оплату ({invoices.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "recommendations"}
+          className={tab === "recommendations" ? "tab tab-active" : "tab"}
+          onClick={() => setTab("recommendations")}
+        >
+          Рекомендации{actualRecCount !== null ? ` (${actualRecCount})` : ""}
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={tab === "history"}
           className={tab === "history" ? "tab tab-active" : "tab"}
           onClick={() => setTab("history")}
@@ -178,15 +224,6 @@ export function WorkOrderLineTabs({
           onClick={() => setTab("payments")}
         >
           История оплат ({paymentEvents.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "invoices"}
-          className={tab === "invoices" ? "tab tab-active" : "tab"}
-          onClick={() => setTab("invoices")}
-        >
-          Счета на оплату ({invoices.length})
         </button>
       </div>
 
@@ -205,17 +242,56 @@ export function WorkOrderLineTabs({
               </tr>
             </thead>
             <tbody>
-              {labor.map((line, index) => (
-                <tr key={index}>
-                  <td>{line.operation_name || "—"}</td>
-                  <td className="num">{formatMoney(line.price)}</td>
-                  <td className="num">{formatMoney(line.amount)}</td>
-                  <td className="num">{formatPercent(line.discount_percent)}</td>
-                  <td className="num">{formatMoney(line.discount_amount)}</td>
-                  <td>{line.discount_name || "—"}</td>
-                  <td className="num">{formatMoney(String(lineTotal(line)))}</td>
-                </tr>
-              ))}
+              {labor.map((line, index) => {
+                const lineExecutors = line.line_key
+                  ? executors.filter((executor) => executor.line_key === line.line_key)
+                  : [];
+                const canExpand = lineExecutors.length > 0;
+                const isOpen = canExpand && expanded.has(index);
+                return (
+                  <Fragment key={index}>
+                    <tr
+                      className={canExpand ? "labor-row labor-row--expandable" : "labor-row"}
+                      onClick={canExpand ? () => toggleLine(index) : undefined}
+                    >
+                      <td>
+                        <span className={`labor-chevron${isOpen ? " labor-chevron--open" : ""}`} aria-hidden="true">
+                          {canExpand ? "▸" : ""}
+                        </span>
+                        {line.operation_name || "—"}
+                        {canExpand && (
+                          <span className="labor-executors-count">
+                            {" "}
+                            · исполнителей: {lineExecutors.length}
+                          </span>
+                        )}
+                      </td>
+                      <td className="num">{formatMoney(line.price)}</td>
+                      <td className="num">{formatMoney(line.amount)}</td>
+                      <td className="num">{formatPercent(line.discount_percent)}</td>
+                      <td className="num">{formatMoney(line.discount_amount)}</td>
+                      <td>{line.discount_name || "—"}</td>
+                      <td className="num">{formatMoney(String(lineTotal(line)))}</td>
+                    </tr>
+                    {isOpen &&
+                      lineExecutors.map((executor, executorIndex) => (
+                        <tr key={executorIndex} className="executor-row">
+                          <td colSpan={7}>
+                            <div className="executor-line">
+                              <span className="executor-name">{executor.employee_name || "—"}</span>
+                              <span className="executor-workshop">{executor.workshop_name || "—"}</span>
+                              <span className="executor-percent">
+                                {executor.percent !== null
+                                  ? `${Number(executor.percent).toLocaleString("ru-RU", { maximumFractionDigits: 2 })}%`
+                                  : "—"}
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                  </Fragment>
+                );
+              })}
               {labor.length === 0 && (
                 <tr>
                   <td colSpan={7} className="table-empty">
@@ -292,6 +368,16 @@ export function WorkOrderLineTabs({
               </tfoot>
             )}
           </table>
+        </div>
+      )}
+
+      {tab === "recommendations" && (
+        <div className="rec-tab">
+          {hasRecommendations ? (
+            <RecommendationsPanel data={recData} error={recError} />
+          ) : (
+            <p className="table-empty">Рекомендаций по автомобилю нет.</p>
+          )}
         </div>
       )}
 

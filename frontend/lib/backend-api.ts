@@ -85,7 +85,11 @@ export type WorkOrderListItem = {
   norm_hours?: string | null;
   payback_percent?: string | null;
   is_losing?: boolean;
+  // «Лампочка» рекомендаций по автомобилю ЗН: none - нет, stale - есть, но нет актуальных, actual - есть актуальные.
+  recommendation_state?: RecommendationState;
 };
+
+export type RecommendationState = "none" | "stale" | "actual";
 
 export type RequestIssueKind = "first" | "second";
 
@@ -243,7 +247,16 @@ export type PaymentTrendResponse = {
   granularity: "day" | "week" | "month";
 };
 
+export type WorkOrderExecutorItem = {
+  line_key: string | null;
+  employee_name: string | null;
+  workshop_name: string | null;
+  percent: string | null;
+};
+
 export type WorkOrderLaborLineItem = {
+  // 1С «Идентификатор строки работы»: по нему к строке привязаны исполнители.
+  line_key?: string | null;
   operation_name: string | null;
   price: string | null;
   amount: string | null; // before the discount
@@ -336,6 +349,7 @@ export type WorkOrderDetail = WorkOrderListItem & {
   // Repair requests: the work orders made from it that exist in the system.
   linked_work_order_refs?: { id: string; external_number: string }[];
   labor: WorkOrderLaborLineItem[];
+  executors?: WorkOrderExecutorItem[];
   parts: WorkOrderPartLineItem[];
   status_history: StatusHistoryItem[];
   payment_history: PaymentHistoryItem[];
@@ -343,6 +357,37 @@ export type WorkOrderDetail = WorkOrderListItem & {
   invoices: InvoiceItem[];
   planner_record: PlannerRecordRef | null;
 };
+
+export type RecommendationItem = {
+  id: string;
+  item_name: string | null;
+  comment: string | null;
+  item_kind: string | null;
+  quantity: string | null;
+  amount: string | null;
+  damage: string | null;
+  criticality: string | null;
+  period: string;
+  actual_until: string | null;
+  status: "actual" | "done" | "refused" | "stale";
+  done_date: string | null;
+  refusal_reason: string | null;
+  author: string | null;
+  executor: string | null;
+  work_order_number: string | null;
+};
+
+export type WorkOrderRecommendations = {
+  vehicle_description: string | null;
+  state: RecommendationState;
+  items: RecommendationItem[];
+  totals: { work: string; part: string; total: string };
+};
+
+/** Рекомендации по автомобилю заказ-наряда (окно по «лампочке»). */
+export function getWorkOrderRecommendations(id: string): Promise<WorkOrderRecommendations> {
+  return backendGet<WorkOrderRecommendations>(`/api/v1/work-orders/${id}/recommendations`);
+}
 
 /** Status of the local mirror (banner): `mirror: false` on the real site. */
 export async function getMirrorStatus(): Promise<{

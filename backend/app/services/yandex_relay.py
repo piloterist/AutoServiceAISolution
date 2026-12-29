@@ -28,8 +28,12 @@ from pydantic import ValidationError
 
 from app.core.config import get_settings
 from app.db.session import SessionLocal
-from app.schemas.import_work_order import ImportWorkOrdersRequest
+from app.schemas.import_work_order import ImportCarRecommendationsRequest, ImportWorkOrdersRequest
 from app.services.import_service import ImportProcessingError, process_work_order_import
+from app.services.recommendation_service import (
+    RecommendationImportError,
+    process_recommendations_import,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -121,7 +125,12 @@ async def _import_one_file(client: httpx.AsyncClient, watch_path: str, item: dic
 
     try:
         raw_bytes = await _download_file(client, file_path)
-        payload = ImportWorkOrdersRequest.model_validate_json(raw_bytes)
+        # Файл рекомендаций по автомобилям (entity = car_recommendations) идёт тем же каналом.
+        is_recommendations = json.loads(raw_bytes).get("entity") == "car_recommendations"
+        if is_recommendations:
+            payload = ImportCarRecommendationsRequest.model_validate_json(raw_bytes)
+        else:
+            payload = ImportWorkOrdersRequest.model_validate_json(raw_bytes)
     except (httpx.HTTPError, ValidationError, json.JSONDecodeError) as exc:
         # Leave the file in place - a malformed/unreachable file should not
         # silently disappear; it stays visible for manual investigation and
@@ -131,7 +140,10 @@ async def _import_one_file(client: httpx.AsyncClient, watch_path: str, item: dic
 
     db = SessionLocal()
     try:
-        batch = process_work_order_import(db, payload)
+        if is_recommendations:
+            batch = process_recommendations_import(db, payload)
+        else:
+            batch = process_work_order_import(db, payload)
         logger.info(
             "yandex_relay_import_completed",
             file=file_name,
@@ -139,7 +151,7 @@ async def _import_one_file(client: httpx.AsyncClient, watch_path: str, item: dic
             inserted=batch.records_inserted,
             updated=batch.records_updated,
         )
-    except ImportProcessingError as exc:
+    except (ImportProcessingError, RecommendationImportError) as exc:
         logger.error("yandex_relay_import_failed", file=file_name, error=str(exc))
         return
     finally:

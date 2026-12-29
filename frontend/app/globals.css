@@ -10326,6 +10326,159 @@ a.task-detail-navbtn:hover {
   color: var(--accent);
 }
 
+/* Лампочка рекомендаций по автомобилю ЗН: серая - нет, жёлтая - есть, но нет актуальных, зелёная - есть актуальные. */
+.rec-lamp {
+  all: unset;
+  display: inline-block;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0 0.5rem;
+  border-radius: 50%;
+  vertical-align: middle;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, currentColor 35%, transparent);
+  cursor: pointer;
+}
+
+.rec-lamp--compact {
+  width: 0.85rem;
+  height: 0.85rem;
+  margin: 0 0.4rem 0 0;
+}
+
+.rec-lamp--none {
+  color: #9ca3af;
+  background: #d1d5db;
+  cursor: default;
+}
+
+.rec-lamp--stale {
+  color: #d97706;
+  background: #fbbf24;
+}
+
+.rec-lamp--actual {
+  color: #15803d;
+  background: #22c55e;
+}
+
+.rec-lamp:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.rec-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.rec-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+}
+
+.rec-table-wrap {
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.rec-comment {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.rec-row--stale,
+.rec-row--refused {
+  color: var(--text-muted);
+}
+
+.rec-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  margin-top: 0.75rem;
+  font-size: 0.95rem;
+}
+
+/* Строка работ раскрывается: ниже с отступом - её исполнители. */
+.labor-row--expandable {
+  cursor: pointer;
+}
+
+.labor-row--expandable:hover {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.labor-chevron {
+  display: inline-block;
+  width: 1.1rem;
+  color: var(--text-muted);
+  transition: transform 0.12s;
+}
+
+.labor-chevron--open {
+  transform: rotate(90deg);
+}
+
+.labor-executors-count {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.executor-row td {
+  padding-top: 0.2rem;
+  padding-bottom: 0.2rem;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  border-top: none;
+}
+
+.executor-line {
+  display: flex;
+  gap: 1.5rem;
+  padding-left: 2.2rem;
+  font-size: 0.9rem;
+}
+
+.executor-name {
+  min-width: 16rem;
+}
+
+.executor-workshop {
+  min-width: 10rem;
+  color: var(--text-muted);
+}
+
+.executor-percent {
+  font-variant-numeric: tabular-nums;
+}
+
+.rec-table {
+  width: auto;
+  max-width: 100%;
+  table-layout: auto;
+}
+
+.rec-table .rec-col-name {
+  width: 30rem;
+  min-width: 30rem;
+}
+
+.rec-table .rec-col-fit {
+  width: auto;
+}
+
+.rec-table th,
+.rec-table td:not(.rec-col-name) {
+  white-space: nowrap;
+}
+
+.rec-tab .rec-table-wrap {
+  max-height: none;
+}
+
 .settings-subchecks {
   display: flex;
   flex-wrap: wrap;

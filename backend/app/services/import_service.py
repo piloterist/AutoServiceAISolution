@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.models.import_batch import ImportBatch
 from app.models.work_order import WorkOrder
+from app.models.work_order_executor import WorkOrderExecutor
 from app.models.work_order_invoice import WorkOrderInvoice
 from app.models.work_order_line import WorkOrderLaborLine, WorkOrderPartLine
 from app.models.work_order_payment_event import WorkOrderPaymentEvent
@@ -512,6 +513,7 @@ def _replace_line_items(
                 discount_amount=line.discount,
                 total_amount=line.total,
                 discount_name=(line.discount_name or None),
+                line_key=(line.line_key or None),
             )
         )
 
@@ -527,6 +529,26 @@ def _replace_line_items(
                 discount_amount=line.discount,
                 total_amount=line.total,
                 discount_name=(line.discount_name or None),
+            )
+        )
+
+
+def _replace_executors(
+    db: Session, work_order_id: uuid.UUID, record: ImportWorkOrderRecord
+) -> None:
+    """Исполнители строк работ: заменяются целиком, если выгрузка их прислала (даже пустым
+    списком: в 1С исполнителей убрали). Старые выгрузки поле не шлют - тогда не трогаем."""
+    if "executors" not in record.model_fields_set:
+        return
+    db.execute(delete(WorkOrderExecutor).where(WorkOrderExecutor.work_order_id == work_order_id))
+    for executor in record.executors:
+        db.add(
+            WorkOrderExecutor(
+                work_order_id=work_order_id,
+                line_key=executor.line_key or None,
+                employee_name=executor.employee or None,
+                workshop_name=executor.workshop or None,
+                percent=executor.percent,
             )
         )
 
@@ -651,6 +673,7 @@ def process_work_order_import(db: Session, payload: ImportWorkOrdersRequest) -> 
                     db, payload.source, payload.exported_at, record
                 )
                 _replace_line_items(db, work_order_id, record)
+                _replace_executors(db, work_order_id, record)
                 _record_status_history(db, work_order_id, record.status_history)
                 _record_payment_history(
                     db,
