@@ -1,5 +1,11 @@
 import { FinanceView } from "@/components/budget/FinanceView";
-import { getBonusFundYear, getBudgetYear, getReceivablesAging, roleHasFlag } from "@/lib/backend-api";
+import {
+  getBonusFundYear,
+  getBudgetYear,
+  getReceivablesAging,
+  roleBonusCalcGroups,
+  roleFinanceBonusOnly,
+} from "@/lib/backend-api";
 import { ROLE_ADMIN } from "@/lib/auth";
 import { getCurrentUser } from "@/lib/session";
 
@@ -16,18 +22,22 @@ export default async function FinancePage({
   const year = new Date().getFullYear();
   const user = await getCurrentUser();
   const isAdmin = user?.role === ROLE_ADMIN;
-  const canBonusCalc = user ? await roleHasFlag(user.role, "bonus_calc") : false;
+  const bonusCalcGroups = user ? await roleBonusCalcGroups(user.role) : [];
+  const canBonusCalc = bonusCalcGroups.length > 0;
+  const bonusOnly = user ? await roleFinanceBonusOnly(user.role) : false;
   let budget;
   let bonusFund;
   let receivables;
   let error: string | null = null;
 
   try {
-    [budget, bonusFund, receivables] = await Promise.all([
-      getBudgetYear(year),
-      getBonusFundYear(year),
-      getReceivablesAging(),
-    ]);
+    if (!bonusOnly) {
+      [budget, bonusFund, receivables] = await Promise.all([
+        getBudgetYear(year),
+        getBonusFundYear(year),
+        getReceivablesAging(),
+      ]);
+    }
   } catch (err) {
     error = err instanceof Error ? err.message : "Unknown error";
   }
@@ -42,12 +52,18 @@ export default async function FinancePage({
         </div>
       )}
 
+      {bonusOnly && canBonusCalc && (
+        // Лист «Финансы» закрыт роли: открыта только закладка «Расчет бонусов» (данные других закладок не грузятся).
+        <FinanceView bonusOnly canBonusCalc bonusCalcGroups={bonusCalcGroups} isAdmin={isAdmin} initialTab="bonus_calc" />
+      )}
+
       {budget && bonusFund && receivables && (
         <FinanceView
           initialBudget={budget}
           initialBonusFund={bonusFund}
           initialReceivables={receivables}
           canBonusCalc={canBonusCalc}
+          bonusCalcGroups={bonusCalcGroups}
           isAdmin={isAdmin}
           initialTab={
             tab === "receivables"

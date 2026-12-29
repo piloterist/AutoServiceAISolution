@@ -46,6 +46,7 @@ export async function POST(request: NextRequest) {
     workshopId: user.workshop_id,
     defaultRepairType: user.default_repair_type,
     allowedTabs: user.allowed_tabs,
+    financeBonusOnly: user.finance_bonus_only,
     logoutAt: nextDailyBoundary(dailyLogoutTime),
   });
   const response = NextResponse.redirect(absoluteUrl(next, request), { status: 303 });

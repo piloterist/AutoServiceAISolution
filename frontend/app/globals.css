@@ -10325,3 +10325,14 @@ a.task-detail-navbtn:hover {
 .bonus-calculator-income strong {
   color: var(--accent);
 }
+
+.settings-subchecks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0.25rem 0 0.25rem 1.6rem;
+}
+
+.settings-checkbox--sub {
+  font-size: 0.9rem;
+}

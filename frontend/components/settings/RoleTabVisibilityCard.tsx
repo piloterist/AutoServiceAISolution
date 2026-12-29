@@ -21,6 +21,9 @@ type FormState = {
   cashView: boolean;
   plannerAnyStatusOrders: boolean;
   bonusCalc: boolean;
+  bonusCalcManager: boolean;
+  bonusCalcInsurance: boolean;
+  bonusCalcReceptionist: boolean;
   videoArchive: boolean;
 };
 
@@ -36,6 +39,9 @@ function emptyForm(takenRoles: string[]): FormState {
     cashView: true,
     plannerAnyStatusOrders: false,
     bonusCalc: false,
+    bonusCalcManager: false,
+    bonusCalcInsurance: false,
+    bonusCalcReceptionist: false,
     videoArchive: false,
   };
 }
@@ -53,8 +59,22 @@ function toForm(row: RoleTabVisibility): FormState {
     cashView: row.cash_view,
     plannerAnyStatusOrders: row.planner_any_status_orders,
     bonusCalc: row.bonus_calc,
+    bonusCalcManager: row.bonus_calc_manager,
+    bonusCalcInsurance: row.bonus_calc_insurance,
+    bonusCalcReceptionist: row.bonus_calc_receptionist,
     videoArchive: row.video_archive,
   };
+}
+
+/** Колонка «Расчет бонусов» в таблице прав: «Нет» или какие закладки открыты. */
+function bonusSummary(row: RoleTabVisibility): string {
+  if (!row.bonus_calc) return "Нет";
+  const tabs = [
+    row.bonus_calc_manager ? "Управляющий" : null,
+    row.bonus_calc_insurance ? "Страховщик" : null,
+    row.bonus_calc_receptionist ? "Мастер приемщик" : null,
+  ].filter(Boolean);
+  return tabs.length > 0 ? `Да: ${tabs.join(", ")}` : "Да, закладки не выбраны";
 }
 
 function tabLabels(keys: string[]): string {
@@ -120,6 +140,9 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
         cash_view: form.cashView,
         planner_any_status_orders: form.plannerAnyStatusOrders,
         bonus_calc: form.bonusCalc,
+        bonus_calc_manager: form.bonusCalc && form.bonusCalcManager,
+        bonus_calc_insurance: form.bonusCalc && form.bonusCalcInsurance,
+        bonus_calc_receptionist: form.bonusCalc && form.bonusCalcReceptionist,
         video_archive: form.videoArchive,
       };
       if (editing === "new") {
@@ -208,7 +231,7 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
               <td>{row.video_jobs_manage ? "Да" : "Нет"}</td>
               <td>{row.cash_view ? "Да" : "Нет"}</td>
               <td>{row.planner_any_status_orders ? "Да" : "Нет"}</td>
-              <td>{row.bonus_calc ? "Да" : "Нет"}</td>
+              <td>{bonusSummary(row)}</td>
               <td>{row.video_archive ? "Да" : "Нет"}</td>
             </tr>
           ))}
@@ -384,8 +407,30 @@ export function RoleTabVisibilityCard({ initialRows }: { initialRows: RoleTabVis
             />
             Расчет бонусов (Финансы)
           </label>
+          <div className="settings-subchecks">
+            {(
+              [
+                ["bonusCalcManager", "Управляющий"],
+                ["bonusCalcInsurance", "Страховщик"],
+                ["bonusCalcReceptionist", "Мастер приемщик"],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="settings-checkbox settings-checkbox--sub">
+                <input
+                  type="checkbox"
+                  disabled={!form.bonusCalc}
+                  checked={form.bonusCalc && form[key]}
+                  onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.checked }))}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
           <p className="settings-description">
-            Пользователи этой роли видят на странице «Финансы» закладку «Расчет бонусов».
+            Отметьте закладки, которые увидит роль на листе «Финансы» → «Расчет бонусов». Если лист «Финансы»
+            закрыт в закладках роли, он откроется только ради закладки «Расчет бонусов»: останутся лишь
+            отмеченные плашки, а Прибыль, Бонусный фонд, Страховые, Расходы и Дебиторка скрыты. Если лист
+            «Финансы» открыт, видны все его закладки, а в «Расчете бонусов» только отмеченные плашки.
           </p>
 
           <label className="settings-checkbox">

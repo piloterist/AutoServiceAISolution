@@ -66,8 +66,20 @@ type Period = { key: string; latest: BonusCalcRow; older: BonusCalcRow[] };
  * Приемщики), в каждой список расчётов по месяцам: свежая версия строкой, предыдущие версии
  * раскрываются по клику. «Рассчитать бонус» создаёт новую версию за выбранный месяц, «Показать расчет»
  * открывает слепок цифр и формулы, «Утвердить» ставит «Выплачено». */
-export function BonusCalcView({ isAdmin = false }: { isAdmin?: boolean }) {
-  const [group, setGroup] = useState<BonusCalcGroupKey>("manager");
+export function BonusCalcView({
+  isAdmin = false,
+  allowedGroups,
+  canApprove = true,
+}: {
+  isAdmin?: boolean;
+  /** «Утвердить» (отметка «Выплачено»): только при доступе к листу «Финансы». Роль, которой открыт один
+   * «Расчет бонусов», видит кнопку неактивной. */
+  canApprove?: boolean;
+  /** Закладки, видимые роли; без значения - все три. */
+  allowedGroups?: BonusCalcGroupKey[];
+}) {
+  const visibleGroups = GROUPS.filter((g) => !allowedGroups || allowedGroups.includes(g.key));
+  const [group, setGroup] = useState<BonusCalcGroupKey>(visibleGroups[0]?.key ?? "manager");
   const [rows, setRows] = useState<BonusCalcRow[]>([]);
   const [config, setConfig] = useState<BonusCalcConfig | null>(null);
   const [loading, setLoading] = useState(true);
@@ -276,7 +288,8 @@ export function BonusCalcView({ isAdmin = false }: { isAdmin?: boolean }) {
         <button
           type="button"
           className="admin-btn admin-btn-primary"
-          disabled={row.paid || approvingId === row.id}
+          disabled={!canApprove || row.paid || approvingId === row.id}
+          title={canApprove ? undefined : "Утверждать расчёты можно при доступе к листу «Финансы»"}
           onClick={() => approve(row.id)}
         >
           Утвердить
@@ -296,7 +309,7 @@ export function BonusCalcView({ isAdmin = false }: { isAdmin?: boolean }) {
   return (
     <div className="card budget-card">
       <div className="admin-tabs planner-workshop-type-tabs">
-        {GROUPS.map((g) => (
+        {visibleGroups.map((g) => (
           <button
             key={g.key}
             type="button"

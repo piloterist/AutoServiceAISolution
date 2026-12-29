@@ -22,6 +22,7 @@ ROLE_ADMIN = "Админ"
 ROLE_MANAGER = "Управляющий"
 ROLE_DIRECTOR = "Директор"  # копия «Управляющего» (25.12.2026)
 ROLE_SERVICE_ADVISOR = "Мастер приёмщик"
+ROLE_INSURER = "Страховщик"  # копия «Мастера приёмщика» (29.12.2026)
 ROLE_ACCOUNTANT = "Бухгалтер"
 ROLE_EMPLOYEE = "Сотрудник"
 ROLES = (
@@ -29,6 +30,7 @@ ROLES = (
     ROLE_MANAGER,
     ROLE_DIRECTOR,
     ROLE_SERVICE_ADVISOR,
+    ROLE_INSURER,
     ROLE_ACCOUNTANT,
     ROLE_EMPLOYEE,
 )

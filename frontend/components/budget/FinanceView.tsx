@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import type { BudgetYear, ReceivablesAging } from "@/lib/backend-api";
+import type { BonusCalcGroupKey, BudgetYear, ReceivablesAging } from "@/lib/backend-api";
 
 import { BonusCalcView } from "./BonusCalcView";
 import { BonusFundView } from "./BonusFundView";
@@ -26,16 +26,22 @@ export function FinanceView({
   initialBudget,
   initialBonusFund,
   initialReceivables,
+  bonusOnly = false,
   initialTab = "budgets",
   canBonusCalc = false,
+  bonusCalcGroups = [],
   isAdmin = false,
 }: {
-  initialBudget: BudgetYear;
-  initialBonusFund: BudgetYear;
-  initialReceivables: ReceivablesAging;
+  initialBudget?: BudgetYear;
+  initialBonusFund?: BudgetYear;
+  initialReceivables?: ReceivablesAging;
+  /** Лист «Финансы» закрыт роли: на нём только закладка «Расчет бонусов». */
+  bonusOnly?: boolean;
   initialTab?: TabKey;
   /** Право роли «Расчет бонусов» (Настройки -> Права доступа). */
   canBonusCalc?: boolean;
+  /** Какие закладки «Расчета бонусов» видны роли (Настройки -> Права доступа). */
+  bonusCalcGroups?: BonusCalcGroupKey[];
   isAdmin?: boolean;
 }) {
   const [tab, setTab] = useState<TabKey>(initialTab);
@@ -43,7 +49,7 @@ export function FinanceView({
   return (
     <div>
       <div className="admin-tabs">
-        {TABS.filter((t) => t.key !== "bonus_calc" || canBonusCalc).map((t) => (
+        {TABS.filter((t) => (bonusOnly ? t.key === "bonus_calc" : t.key !== "bonus_calc" || canBonusCalc)).map((t) => (
           <button
             key={t.key}
             type="button"
@@ -55,12 +61,12 @@ export function FinanceView({
         ))}
       </div>
 
-      {tab === "budgets" && <BudgetView initialData={initialBudget} />}
-      {tab === "bonus" && <BonusFundView initialData={initialBonusFund} />}
-      {tab === "insurance" && <InsuranceView />}
-      {tab === "expenses" && <ExpensesView />}
-      {tab === "receivables" && <ReceivablesAgingView data={initialReceivables} />}
-      {tab === "bonus_calc" && canBonusCalc && <BonusCalcView isAdmin={isAdmin} />}
+      {!bonusOnly && tab === "budgets" && initialBudget && <BudgetView initialData={initialBudget} />}
+      {!bonusOnly && tab === "bonus" && initialBonusFund && <BonusFundView initialData={initialBonusFund} />}
+      {!bonusOnly && tab === "insurance" && <InsuranceView />}
+      {!bonusOnly && tab === "expenses" && <ExpensesView />}
+      {!bonusOnly && tab === "receivables" && initialReceivables && <ReceivablesAgingView data={initialReceivables} />}
+      {tab === "bonus_calc" && canBonusCalc && <BonusCalcView isAdmin={isAdmin} allowedGroups={bonusCalcGroups} canApprove={!bonusOnly} />}
     </div>
   );
 }

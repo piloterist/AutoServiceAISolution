@@ -414,6 +414,9 @@ def create_role_tab_visibility(
     cash_view: bool = True,
     planner_any_status_orders: bool = False,
     bonus_calc: bool = False,
+    bonus_calc_manager: bool = False,
+    bonus_calc_insurance: bool = False,
+    bonus_calc_receptionist: bool = False,
     video_archive: bool = False,
 ) -> RoleTabVisibility:
     row = RoleTabVisibility(
@@ -428,6 +431,9 @@ def create_role_tab_visibility(
         cash_view=cash_view,
         planner_any_status_orders=planner_any_status_orders,
         bonus_calc=bonus_calc,
+        bonus_calc_manager=bonus_calc_manager,
+        bonus_calc_insurance=bonus_calc_insurance,
+        bonus_calc_receptionist=bonus_calc_receptionist,
         video_archive=video_archive,
     )
     db.add(row)
@@ -451,6 +457,9 @@ def update_role_tab_visibility(
     cash_view: bool = True,
     planner_any_status_orders: bool = False,
     bonus_calc: bool = False,
+    bonus_calc_manager: bool = False,
+    bonus_calc_insurance: bool = False,
+    bonus_calc_receptionist: bool = False,
     video_archive: bool = False,
 ) -> RoleTabVisibility | None:
     row = db.get(RoleTabVisibility, row_id)
@@ -467,6 +476,9 @@ def update_role_tab_visibility(
     row.cash_view = cash_view
     row.planner_any_status_orders = planner_any_status_orders
     row.bonus_calc = bonus_calc
+    row.bonus_calc_manager = bonus_calc_manager
+    row.bonus_calc_insurance = bonus_calc_insurance
+    row.bonus_calc_receptionist = bonus_calc_receptionist
     row.video_archive = video_archive
     db.commit()
     db.refresh(row)

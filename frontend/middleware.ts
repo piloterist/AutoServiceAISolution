@@ -74,6 +74,15 @@ export async function middleware(request: NextRequest) {
   // cookie is stale and the user needs to log back in anyway to pick up a
   // fresh one (see lib/auth.ts's SessionUser.allowedTabs comment).
   const allowedTabs = user.allowedTabs ?? [];
+  // Лист «Финансы» открыт роли только ради «Расчета бонусов»: данные остальных закладок листа закрыты.
+  if (
+    user.financeBonusOnly &&
+    ["/api/budget", "/api/bonus-fund", "/api/receivables", "/api/expenses", "/api/insurance"].some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+    )
+  ) {
+    return NextResponse.json({ error: "Доступ к этому разделу ограничен" }, { status: 403 });
+  }
   const tab = tabForPath(pathname);
   if (tab && !allowedTabs.includes(tab)) {
     if (pathname.startsWith("/api/")) {

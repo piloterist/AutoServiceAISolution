@@ -92,6 +92,17 @@ class RoleTabVisibility(Base):
     bonus_calc: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # Закладки «Расчета бонусов» (product ask, 2026-12-29): какие из трёх видны роли, если стоит
+    # «Расчет бонусов» (bonus_calc) и открыта страница Финансы.
+    bonus_calc_manager: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    bonus_calc_insurance: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    bonus_calc_receptionist: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     # "Видеоархив" (product ask, 2026-12-27): закладка «Видео» бокса - просмотр записи камер за
     # последние дни и сохранение клипов. По умолчанию только Админ и Директор.
     video_archive: Mapped[bool] = mapped_column(

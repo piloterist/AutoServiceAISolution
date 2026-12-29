@@ -820,6 +820,7 @@ export type AuthenticatedUser = {
   workshop_id: string | null;
   default_repair_type: string | null;
   allowed_tabs: string[];
+  finance_bonus_only?: boolean;
 };
 
 /** Throws with a message the login form can show as-is on 401; any other
@@ -1155,6 +1156,10 @@ export type RoleTabVisibility = {
   planner_any_status_orders: boolean;
   // "Расчет бонусов": вкладка «Расчет бонусов» на странице Финансы.
   bonus_calc: boolean;
+  // Какие закладки «Расчета бонусов» видны (при bonus_calc и открытом листе Финансы).
+  bonus_calc_manager: boolean;
+  bonus_calc_insurance: boolean;
+  bonus_calc_receptionist: boolean;
   // "Видеоархив": закладка «Видео» бокса (запись камер, сохранение клипов).
   video_archive: boolean;
 };
@@ -1171,6 +1176,9 @@ export type RoleTabVisibilityWrite = {
   cash_view: boolean;
   planner_any_status_orders: boolean;
   bonus_calc: boolean;
+  bonus_calc_manager: boolean;
+  bonus_calc_insurance: boolean;
+  bonus_calc_receptionist: boolean;
   video_archive: boolean;
 };
 
@@ -1191,6 +1199,39 @@ export async function roleHasFlag(
     return flag === "video_archive"
       ? role === "Админ" || role === "Директор"
       : role === "Админ" || role === "Управляющий" || role === "Директор";
+  } catch {
+    return false;
+  }
+}
+
+const BONUS_CALC_GROUP_FLAGS = {
+  manager: "bonus_calc_manager",
+  insurance: "bonus_calc_insurance",
+  receptionist: "bonus_calc_receptionist",
+} as const;
+
+/** Какие закладки «Расчета бонусов» видны роли: стоит галка «Расчет бонусов» и отмечена сама закладка.
+ * Лист «Финансы» для этого открывать не нужно (см. roleFinanceBonusOnly). Роль без строки: все три у
+ * Админа, Управляющего и Директора. Сбой чтения - ничего. */
+export async function roleBonusCalcGroups(role: string): Promise<BonusCalcGroupKey[]> {
+  const all = Object.keys(BONUS_CALC_GROUP_FLAGS) as BonusCalcGroupKey[];
+  try {
+    const row = (await getRoleTabVisibility()).find((r) => r.role === role);
+    if (!row) return role === "Админ" || role === "Управляющий" || role === "Директор" ? all : [];
+    if (!row.bonus_calc) return [];
+    return all.filter((group) => row[BONUS_CALC_GROUP_FLAGS[group]]);
+  } catch {
+    return [];
+  }
+}
+
+/** Лист «Финансы» закрыт в закладках роли, но ей открыты закладки «Расчета бонусов»: на листе видна
+ * только закладка «Расчет бонусов» (без Прибыли, Бонусного фонда, Расходов и остального). */
+export async function roleFinanceBonusOnly(role: string): Promise<boolean> {
+  try {
+    const row = (await getRoleTabVisibility()).find((r) => r.role === role);
+    if (!row || row.visible_tabs.includes("/budget")) return false;
+    return (await roleBonusCalcGroups(role)).length > 0;
   } catch {
     return false;
   }

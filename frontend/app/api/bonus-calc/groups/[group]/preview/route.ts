@@ -2,17 +2,20 @@
 // (цифры формы и строки листа «Прибыльность» за месяц с учётом исключённых блоков).
 import { NextRequest, NextResponse } from "next/server";
 
-import { type BonusCalcGroupKey, previewBonus, roleHasFlag } from "@/lib/backend-api";
+import { type BonusCalcGroupKey, previewBonus, roleBonusCalcGroups } from "@/lib/backend-api";
 import { cashErrorResponse } from "@/lib/cash-errors";
 import { getCurrentUser } from "@/lib/session";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ group: string }> }) {
   const user = await getCurrentUser();
-  if (!user || !(await roleHasFlag(user.role, "bonus_calc"))) {
+  if (!user) {
     return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
   }
   try {
     const { group } = await params;
+    if (!(await roleBonusCalcGroups(user.role)).includes(group as BonusCalcGroupKey)) {
+      return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
+    }
     const body = (await request.json()) as { year?: number; month?: number; excluded?: number[] };
     if (!body.year || !body.month) {
       return NextResponse.json({ error: "Укажите год и месяц" }, { status: 400 });

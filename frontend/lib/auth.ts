@@ -39,6 +39,8 @@ export type SessionUser = {
   // staleness tradeoff `role` itself already has (no revocation short of
   // re-login or the cookie expiring).
   allowedTabs: string[];
+  // Лист «Финансы» открыт только ради закладки «Расчет бонусов» (остальные закладки и их данные скрыты).
+  financeBonusOnly?: boolean;
   // Epoch ms of the next daily auto-logout boundary (AppSettings.
   // daily_logout_time, Moscow time) at/after login - see
   // nextDailyBoundary below and middleware.ts, which redirects to /login
@@ -161,6 +163,7 @@ export async function readSessionToken(
       workshopId: payload.workshopId,
       defaultRepairType: payload.defaultRepairType,
       allowedTabs: payload.allowedTabs,
+      financeBonusOnly: payload.financeBonusOnly,
       logoutAt: payload.logoutAt,
     };
   } catch {

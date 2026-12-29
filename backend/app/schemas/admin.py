@@ -224,6 +224,9 @@ class RoleTabVisibilityOut(BaseModel):
     cash_view: bool
     planner_any_status_orders: bool
     bonus_calc: bool
+    bonus_calc_manager: bool
+    bonus_calc_insurance: bool
+    bonus_calc_receptionist: bool
     video_archive: bool
 
     model_config = {"from_attributes": True}
@@ -251,6 +254,10 @@ class RoleTabVisibilityWrite(BaseModel):
     planner_any_status_orders: bool = False
     # "Расчет бонусов": вкладка «Расчет бонусов» на странице Финансы.
     bonus_calc: bool = False
+    # Какие закладки «Расчета бонусов» видны (имеют смысл только при bonus_calc).
+    bonus_calc_manager: bool = False
+    bonus_calc_insurance: bool = False
+    bonus_calc_receptionist: bool = False
     # "Видеоархив": закладка «Видео» бокса (запись камер за последние дни, сохранение клипов).
     video_archive: bool = False
 
@@ -319,5 +326,7 @@ class AuthenticatedUser(BaseModel):
     # Baked in at login time from RoleTabVisibility - see
     # services/admin_service.get_visible_tabs_for_role.
     allowed_tabs: list[str]
+    # Лист «Финансы» открыт роли только ради закладки «Расчет бонусов» (остальные закладки скрыты).
+    finance_bonus_only: bool = False
 
     model_config = {"from_attributes": True}
