@@ -533,13 +533,13 @@ export function CashView({ context }: { context: CashContext }) {
                             .join(" ")}
                           onClick={() => setDialog({ entry, kind: entry.kind })}
                         >
-                          {/* Плашка всегда из 4 строк: дата, цех и номер ЗН / признаки (и получатель зарплаты) /
+                          {/* Плашка всегда из 4 строк: дата, номер ЗН и цех / признаки (и получатель зарплаты) /
                               комментарий / тонкая строка с личной картой. */}
                           <span className="cash-entry-main">
                             <span className="cash-entry-line cash-entry-line--head">
                               <span className="cash-entry-date">{formatDay(entry.entry_date)}</span>
-                              <span>{(workshopLabels.get(entry.workshop_id) ?? "").replace(" — ", " - ")}</span>
                               {entry.work_order_number && <span className="cash-entry-wo">{entry.work_order_number}</span>}
+                              <span>{(workshopLabels.get(entry.workshop_id) ?? "").replace(" — ", " - ")}</span>
                             </span>
                             <span className="cash-entry-line cash-entry-line--tags">
                               {entry.is_salary && <span className="cash-entry-tag cash-entry-tag--salary">Зарплата</span>}
