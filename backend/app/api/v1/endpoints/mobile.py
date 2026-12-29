@@ -1,0 +1,57 @@
+"""ESP Mobile: номер машины с телефона механика (фото -> номер -> заказ-наряд)."""
+
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy.orm import Session
+
+from app.api.deps import verify_api_token
+from app.db.session import get_db
+from app.schemas.mobile import MobilePlateResponse, MobileWorkOrder
+from app.services import bay_service, plate_reader
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/mobile", tags=["mobile"], dependencies=[Depends(verify_api_token)])
+
+MAX_PHOTO_BYTES = 15 * 1024 * 1024
+
+
+def _with_work_order(db: Session, plate: str | None, **extra) -> MobilePlateResponse:
+    match = bay_service.open_work_order_for_plate(db, plate)
+    return MobilePlateResponse(
+        plate=plate,
+        work_order=MobileWorkOrder(**match) if match else None,
+        **extra,
+    )
+
+
+@router.get("/work-order", response_model=MobilePlateResponse)
+def work_order_by_plate(
+    plate: str = Query(..., min_length=1, max_length=20), db: Session = Depends(get_db)
+) -> MobilePlateResponse:
+    """Номер введён руками: нормализуем и ищем открытый заказ-наряд."""
+    return _with_work_order(db, bay_service.normalize_plate(plate))
+
+
+@router.post("/plate-recognition", response_model=MobilePlateResponse)
+async def recognize_plate(request: Request, db: Session = Depends(get_db)) -> MobilePlateResponse:
+    """Фото (тело запроса - JPEG/PNG) -> номер -> открытый заказ-наряд."""
+    image = await request.body()
+    if not image:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Пустое изображение")
+    if len(image) > MAX_PHOTO_BYTES:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Фото слишком большое")
+    try:
+        reading = plate_reader.read_plate(image)
+    except plate_reader.PlateReaderUnavailable as exc:
+        logger.warning("plate reader unavailable: %s", exc)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Распознавание номера на сервере недоступно, введите номер вручную",
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return _with_work_order(
+        db, reading.plate, confidence=reading.confidence, reliable=reading.reliable
+    )

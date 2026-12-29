@@ -29,6 +29,7 @@ from app.services import (
     bay_planner_relay,
     call_transcription_relay,
     planner_match_relay,
+    plate_reader,
     telephony_relay,
     yandex_relay,
 )
@@ -69,8 +70,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Продление записей планировщика, пока машина в боксе, и автозакрытие ошибок видеоконтроля.
     bay_planner_task = asyncio.create_task(bay_planner_relay.run_relay_loop())
 
+    # Модели чтения номера с фото (ESP Mobile) грузим в фоне: не задерживают старт.
+    warm_up_task = asyncio.create_task(asyncio.to_thread(plate_reader.warm_up))
+
     yield
 
+    warm_up_task.cancel()
     if background_task is not None:
         background_task.cancel()
     telephony_task.cancel()

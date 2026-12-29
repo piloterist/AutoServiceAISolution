@@ -19,6 +19,7 @@ from app.api.v1.endpoints import (
     insurance,
     leads,
     mirror,
+    mobile,
     planner,
     plate_labeling,
     receivables,
@@ -52,3 +53,4 @@ api_router.include_router(repair_requests.router)
 api_router.include_router(crm_tasks.router)
 api_router.include_router(plate_labeling.router)
 api_router.include_router(mirror.router)
+api_router.include_router(mobile.router)

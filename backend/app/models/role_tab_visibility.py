@@ -39,6 +39,7 @@ NAV_TAB_KEYS = (
     "/cash",
     "/bays",
     "/errors",
+    "/mobile",
 )
 
 

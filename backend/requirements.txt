@@ -10,3 +10,8 @@ structlog==24.4.0
 python-dotenv==1.0.1
 httpx==0.28.1
 openpyxl==3.1.5
+numpy
+opencv-python-headless
+onnxruntime
+open-image-models
+fast-plate-ocr==1.1.0

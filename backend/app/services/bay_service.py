@@ -249,6 +249,20 @@ def _match_known_plate(db: Session, plate: str | None) -> dict | None:
     return candidates[0] if len(candidates) == 1 else None
 
 
+def open_work_order_for_plate(db: Session, plate: str | None) -> dict | None:
+    """Открытый заказ-наряд для номера - тем же правилом, что при въезде машины в бокс
+    (то же сопоставление `_match_known_plate`). Нужен вводу номера с телефона механика."""
+    normalized = normalize_plate(plate)
+    match = _match_known_plate(db, normalized)
+    if match is None:
+        return None
+    return {
+        "work_order_id": match["work_order_id"],
+        "work_order_number": match["work_order_number"],
+        "plate": match["plate"],
+    }
+
+
 def _work_order_id_for_plate(db: Session, plate: str | None) -> uuid.UUID | None:
     match = _match_known_plate(db, plate)
     return match["work_order_id"] if match else None

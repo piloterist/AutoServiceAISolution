@@ -25,6 +25,7 @@ export const NAV_TABS = [
   { key: "/cash", label: "Касса" },
   { key: "/bays", label: "Боксы" },
   { key: "/errors", label: "Ошибки" },
+  { key: "/mobile", label: "ESP Mobile" },
 ] as const;
 
 export type NavTabKey = (typeof NAV_TABS)[number]["key"];
