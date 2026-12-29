@@ -13,6 +13,7 @@ import { readPeriodOverride } from "@/lib/period-override";
 
 const ROLE_ADMIN = "Админ";
 const ERRORS_TAB = "/errors";
+const MOBILE_TAB = "/mobile";
 const ERRORS_POLL_MS = 60_000;
 
 export function Nav({ user }: { user: SessionUser | null }) {
@@ -73,6 +74,24 @@ export function Nav({ user }: { user: SessionUser | null }) {
     const { dateFrom, dateTo } = monthRange(override.year, override.month);
     router.push(`/dashboard?date_from=${dateFrom}&date_to=${dateTo}`);
   };
+
+  // Роль только с закладкой «ESP Mobile» (механик): узкая шапка - название системы, ниже имя и «Выйти»,
+  // без закладки и выбора темы (на телефоне шапка не должна занимать пол-экрана).
+  if (user?.allowedTabs?.length === 1 && user.allowedTabs[0] === MOBILE_TAB) {
+    return (
+      <nav className="nav nav--compact">
+        <Link href="/" className="nav-brand">
+          Enterprise Stability Platform
+        </Link>
+        <div className="nav-compact-row">
+          <span className="nav-user">{user.fullName}</span>
+          <a href="/api/auth/logout" className="nav-link">
+            Выйти
+          </a>
+        </div>
+      </nav>
+    );
+  }
 
   return (
     <nav className="nav">

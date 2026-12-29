@@ -9,7 +9,7 @@ type PlateResult = {
   work_order: { work_order_id: string; work_order_number: string; plate: string } | null;
 };
 
-const MAX_SIDE = 1920; // перед отправкой фото сжимаем: с телефона оно бывает 5-10 МБ
+const MAX_SIDE = 960; // перед отправкой фото сжимаем (с телефона оно бывает 5-10 МБ): номер снимают вплотную и крупно
 
 /** Загружает фото в <img>: так и Safari (iOS), и Chrome (Android) сами учитывают поворот из EXIF
  * (createImageBitmap с параметрами в старом Safari не поддерживается). */
@@ -41,7 +41,7 @@ async function shrink(file: File): Promise<Blob> {
     canvas.width = Math.round(width * scale);
     canvas.height = Math.round(height * scale);
     canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
     if (blob) return blob;
   } catch {
     /* ниже - исходный файл */

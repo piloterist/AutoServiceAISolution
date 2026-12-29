@@ -12,7 +12,9 @@ plate_pipeline.py): OCR отдаёт вероятности символов п�
 from __future__ import annotations
 
 import logging
+import os
 import threading
+import time
 from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
@@ -32,7 +34,7 @@ _PAD = _INDEX["_"]
 CLASSES = [_LET, _DIG, _DIG, _DIG, _LET, _LET, _DIG, _DIG, _DIG + [_PAD], [_PAD]]
 PREFIX_LEN = 6
 CROP_PADS = (0.0, 0.05)  # доли ширины/высоты номера, добавляемые к рамке детектора
-MAX_SIDE = 2400  # фото с телефона уменьшаем: детектору хватает, а память дешевле
+MAX_SIDE = 960  # номер снимают вплотную и крупно; детектор всё равно сжимает вход до ~640
 RELIABLE_MIN_CONFIDENCE = 0.80
 
 
@@ -70,7 +72,7 @@ class _Models:
             raise PlateReaderUnavailable(str(exc)) from exc
         ort.set_default_logger_severity(4)
         options = ort.SessionOptions()
-        options.intra_op_num_threads = 2
+        options.intra_op_num_threads = max(1, min(4, os.cpu_count() or 1))
         options.inter_op_num_threads = 1
         self.detector = create_detector(DETECTOR_MODEL, sess_options=options)
         self.ocr = LicensePlateRecognizer(OCR_MODEL, sess_options=options)
@@ -109,6 +111,7 @@ def warm_up() -> None:
 
 def read_plate(image_bytes: bytes) -> PlateReading:
     """Номер с фотографии: самая крупная рамка номера, OCR по двум вырезкам, усреднение."""
+    started = time.monotonic()
     models = _get_models()
     import cv2
     import numpy as np
@@ -142,4 +145,5 @@ def read_plate(image_bytes: bytes) -> PlateReading:
         return PlateReading(None, 0.0, False)
     plate, confidences = decode(np.mean(variants, axis=0))
     confidence = min(confidences[:PREFIX_LEN])
+    logger.info("plate read in %.2f s (%dx%d)", time.monotonic() - started, width, height)
     return PlateReading(plate or None, confidence, confidence >= RELIABLE_MIN_CONFIDENCE)

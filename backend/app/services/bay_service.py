@@ -18,6 +18,7 @@ import binascii
 import re
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
+from time import monotonic
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -236,12 +237,15 @@ def plates_compatible(read: str | None, known: str | None) -> bool:
     return False
 
 
-def _match_known_plate(db: Session, plate: str | None) -> dict | None:
+def _match_known_plate(
+    db: Session, plate: str | None, known: list[dict] | None = None
+) -> dict | None:
     """Номер из открытого заказ-наряда для прочитанного номера: точное совпадение, а если его нет -
     единственный совместимый (не хватает одного знака). Несколько кандидатов - не гадаем."""
     if plate is None:
         return None
-    known = known_plates(db)
+    if known is None:
+        known = known_plates(db)
     for item in known:
         if item["plate"] == plate:
             return item
@@ -249,11 +253,25 @@ def _match_known_plate(db: Session, plate: str | None) -> dict | None:
     return candidates[0] if len(candidates) == 1 else None
 
 
+_KNOWN_CACHE_SECONDS = 15.0
+_known_cache: tuple[float, list[dict]] | None = None
+
+
+def _cached_known_plates(db: Session) -> list[dict]:
+    """Список известных номеров на 15 секунд: ввод номера с телефона не гоняет по базе всё, что
+    открыто в цехах, при каждой набранной цифре."""
+    global _known_cache
+    now = monotonic()
+    if _known_cache is None or now - _known_cache[0] > _KNOWN_CACHE_SECONDS:
+        _known_cache = (now, known_plates(db))
+    return _known_cache[1]
+
+
 def open_work_order_for_plate(db: Session, plate: str | None) -> dict | None:
     """Открытый заказ-наряд для номера - тем же правилом, что при въезде машины в бокс
     (то же сопоставление `_match_known_plate`). Нужен вводу номера с телефона механика."""
     normalized = normalize_plate(plate)
-    match = _match_known_plate(db, normalized)
+    match = _match_known_plate(db, normalized, known=_cached_known_plates(db))
     if match is None:
         return None
     return {

@@ -7,7 +7,12 @@ from sqlalchemy.orm import Session
 from app.models.role_tab_visibility import NAV_TAB_KEYS
 from app.models.user import ROLE_MECHANIC, ROLES
 from app.models.work_order import WorkOrder
-from app.services import plate_reader
+from app.services import bay_service, plate_reader
+
+
+@pytest.fixture(autouse=True)
+def _reset_known_plates_cache() -> None:
+    bay_service._known_cache = None
 
 
 def _order(number: str, car: str, status: str | None = None) -> WorkOrder:
