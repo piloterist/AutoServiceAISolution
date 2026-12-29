@@ -18,6 +18,7 @@ from app.api.v1.endpoints import (
     import_work_orders,
     insurance,
     leads,
+    mechanic_comments,
     mirror,
     mobile,
     planner,
@@ -54,3 +55,4 @@ api_router.include_router(crm_tasks.router)
 api_router.include_router(plate_labeling.router)
 api_router.include_router(mirror.router)
 api_router.include_router(mobile.router)
+api_router.include_router(mechanic_comments.router)

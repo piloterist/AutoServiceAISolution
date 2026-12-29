@@ -66,7 +66,10 @@ export function MobilePlateForm() {
   // Введённое (пока только в памяти страницы - дальше ничего никуда не отправляется).
   const [comment, setComment] = useState("");
   const [video, setVideo] = useState<{ blob: Blob; seconds: number } | null>(null);
-  const [saved, setSaved] = useState(false);
+  // Итог последнего «Сохранить» (остаётся на экране после сброса формы).
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   // Встроенная камера недоступна (нет https/разрешения) - откроется обычная съёмка телефона.
   const [fallbackPhoto, setFallbackPhoto] = useState(false);
   const [fallbackVideo, setFallbackVideo] = useState(false);
@@ -109,7 +112,7 @@ export function MobilePlateForm() {
     fromPhoto.current = data.plate;
     setPlate(data.plate);
     setResult(data);
-    setSaved(false);
+    setSaveMessage(null);
     if (!data.reliable) setNote("Номер прочитан неуверенно - проверьте цифры и буквы.");
     setTiming(
       `Распознано за ${duration(clientMs)}` +
@@ -151,12 +154,12 @@ export function MobilePlateForm() {
   const onVideoFile = (file: File | undefined) => {
     if (!file) return;
     setVideo({ blob: file, seconds: 0 });
-    setSaved(false);
+    setSaveMessage(null);
     if (videoInput.current) videoInput.current.value = "";
   };
 
   const openPhoto = () => {
-    setSaved(false);
+    setSaveMessage(null);
     if (fallbackPhoto) photoInput.current?.click();
     else setCamera("photo");
   };
@@ -178,7 +181,38 @@ export function MobilePlateForm() {
     setComment("");
     setDraft("");
     setVideo(null);
-    setSaved(false);
+    setSaveMessage(null);
+    setSaveError(null);
+  };
+
+  const save = async () => {
+    setSaveError(null);
+    if (!comment.trim()) {
+      setSaveError("Нечего сохранять: добавьте комментарий.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch("/api/mobile/comment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plate: plate.trim(), text: comment.trim() }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.detail ?? body.error ?? `HTTP ${res.status}`);
+      const parts = [
+        body.linked_work_order ? `ЗН ${body.work_order_number}` : null,
+        body.linked_job ? "запись планировщика" : null,
+        body.linked_stay ? "заезд" : null,
+      ].filter(Boolean);
+      const message = `Комментарий сохранён: ${parts.length ? parts.join(", ") : "по номеру (ЗН, записи и заезда пока нет)"}.`;
+      cancelAll();
+      setSaveMessage(message);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Не удалось сохранить");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const hasPlate = plate.trim().length >= 6;
@@ -200,7 +234,7 @@ export function MobilePlateForm() {
           placeholder="А123ВС77"
           onChange={(event) => {
             fromPhoto.current = null;
-            setSaved(false);
+            setSaveMessage(null);
             setPlate(event.target.value.toUpperCase());
           }}
         />
@@ -238,6 +272,7 @@ export function MobilePlateForm() {
         />
       </div>
 
+      {saveMessage && <p className="mobile-saved">{saveMessage}</p>}
       {busy && <p className="mobile-hint">Читаю номер…</p>}
       {error && <p className="admin-form-error">{error}</p>}
       {note && <p className="mobile-hint mobile-hint--warn">{note}</p>}
@@ -269,17 +304,19 @@ export function MobilePlateForm() {
           >
             {comment ? "Комментарий ✓" : "Комментарий"}
           </button>
-          <button type="button" className="mobile-action mobile-action--primary" onClick={() => setSaved(true)}>
-            Сохранить
+          <button
+            type="button"
+            className="mobile-action mobile-action--primary"
+            disabled={saving}
+            onClick={() => void save()}
+          >
+            {saving ? "Сохраняю…" : "Сохранить"}
           </button>
           <button type="button" className="mobile-action" onClick={cancelAll}>
             Отмена
           </button>
-          {saved && (
-            <p className="mobile-hint mobile-actions-note">
-              Принято. Отправка на сервер пока не подключена.
-            </p>
-          )}
+          {saveError && <p className="admin-form-error mobile-actions-note">{saveError}</p>}
+          {video && <p className="mobile-hint mobile-actions-note">Видео пока остаётся на телефоне и не отправляется.</p>}
         </div>
       )}
 
@@ -294,7 +331,7 @@ export function MobilePlateForm() {
           }}
           onVideo={(blob, secs) => {
             setVideo({ blob, seconds: secs });
-            setSaved(false);
+            setSaveMessage(null);
             setCamera(null);
           }}
           onClose={() => {
@@ -328,7 +365,7 @@ export function MobilePlateForm() {
               className="mobile-action mobile-action--primary"
               onClick={() => {
                 setComment(draft.trim());
-                setSaved(false);
+                setSaveMessage(null);
                 setCommentOpen(false);
               }}
             >

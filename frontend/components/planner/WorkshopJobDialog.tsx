@@ -1,5 +1,6 @@
 "use client";
 
+import { MechanicCommentButton } from "@/components/MechanicComments";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -408,6 +409,7 @@ export function WorkshopJobDialog({
               Фото
             </a>
           )}
+          {form.jobId && <MechanicCommentButton workshopJobId={form.jobId} />}
           <span className="admin-form-actions-spacer" />
           <button type="button" className="admin-btn" onClick={onClose}>
             Отмена

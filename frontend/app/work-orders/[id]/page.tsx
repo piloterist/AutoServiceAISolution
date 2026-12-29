@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { WorkOrderClosedWithoutPayment } from "@/components/WorkOrderClosedWithoutPayment";
 import { RequestControlCard } from "@/components/RequestControlCard";
 import { RecommendationLamp } from "@/components/RecommendationLamp";
+import { MechanicCommentsCard } from "@/components/MechanicComments";
 import { WorkOrderComment } from "@/components/WorkOrderComment";
 import { WorkOrderLineTabs } from "@/components/WorkOrderLineTabs";
 import { ROLE_ADMIN } from "@/lib/auth";
@@ -253,7 +254,10 @@ export default async function WorkOrderDetailPage({
 
           {workOrder.doc_type === "repair_request" && <RequestControlCard requestId={workOrder.id} phone={workOrder.phone} />}
 
-          <WorkOrderComment workOrderId={workOrder.id} initialComment={workOrder.comment} />
+          <div className="work-order-comments-row">
+            <WorkOrderComment workOrderId={workOrder.id} initialComment={workOrder.comment} />
+            <MechanicCommentsCard workOrderId={workOrder.id} />
+          </div>
 
           <div className="card">
             <WorkOrderLineTabs

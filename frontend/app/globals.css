@@ -10809,3 +10809,49 @@ main:has(.mobile-page) {
 .cam-round--yes {
   background: #2e9e4f;
 }
+
+.mobile-saved {
+  margin: 0 0 0.7rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, #2e9e4f 14%, transparent);
+  color: #1f7a3a;
+  font-size: 1rem;
+}
+
+/* Комментарии механика (ESP Mobile): карточка ЗН, окно записи планировщика и заезда. */
+.work-order-comments-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  align-items: stretch;
+}
+
+.work-order-comments-row > .card {
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .work-order-comments-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mech-comments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.mech-comment-meta {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.mech-comment-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

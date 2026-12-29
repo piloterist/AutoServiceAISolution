@@ -6,9 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import verify_api_token
+from app.api.v1.endpoints.planner import actor
 from app.db.session import get_db
+from app.schemas.mechanic_comment import MechanicCommentCreate, MechanicCommentSaved
 from app.schemas.mobile import MobilePlateResponse, MobileWorkOrder
-from app.services import bay_service, plate_reader
+from app.services import bay_service, mechanic_comment_service, plate_reader
 
 logger = logging.getLogger(__name__)
 
@@ -63,4 +65,31 @@ async def recognize_plate(
         reliable=reading.reliable,
         method=reading.method,
         elapsed_ms=reading.elapsed_ms,
+    )
+
+
+@router.post("/comment", response_model=MechanicCommentSaved, status_code=status.HTTP_201_CREATED)
+def save_comment(
+    payload: MechanicCommentCreate,
+    who: tuple = Depends(actor),
+    db: Session = Depends(get_db),
+) -> MechanicCommentSaved:
+    """Комментарий механика: привязывается к ЗН, записи планировщика и заезду, что нашлись."""
+    text = payload.text.strip()
+    if not text:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Пустой комментарий")
+    user_id, user_name = who
+    comment, number, has_job, has_stay = mechanic_comment_service.add_comment(
+        db, plate=payload.plate, text=text, author_id=user_id, author_name=user_name
+    )
+    return MechanicCommentSaved(
+        id=comment.id,
+        plate=comment.plate,
+        text=comment.text,
+        author_name=comment.author_name,
+        created_at=comment.created_at,
+        work_order_number=number,
+        linked_work_order=comment.work_order_id is not None,
+        linked_job=has_job,
+        linked_stay=has_stay,
     )
