@@ -1,6 +1,6 @@
-﻿# ESP Send: espsend://open?m=<manifest url>&phone=<digits>
+﻿# ESP Send: espsend://open?m=<manifest url>&phone=<digits>&app=telegram|whatsapp
 # Downloads the videos listed in the manifest, puts the files on the clipboard (Ctrl+V in Telegram)
-# and opens the Telegram chat with the phone number. Only servers listed in hosts.txt are trusted.
+# and opens the Telegram (or WhatsApp) chat with the phone number. Only servers listed in hosts.txt are trusted.
 param([string]$Link)
 $ErrorActionPreference = 'Stop'
 $home_ = Join-Path $env:LOCALAPPDATA 'ESP-Send'
@@ -31,6 +31,7 @@ try {
     $query = [System.Web.HttpUtility]::ParseQueryString($uri.Query)
     $manifest = [Uri]$query['m']
     $phone = ($query['phone'] -replace '\D', '')
+    $app = if ($query['app'] -eq 'whatsapp') { 'whatsapp' } else { 'telegram' }
 
     $hosts = @(Get-Content -Path (Join-Path $home_ 'hosts.txt') | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
     if ($hosts -notcontains $manifest.Host.ToLower()) { throw "server not allowed: $($manifest.Host)" }
@@ -52,7 +53,7 @@ try {
     }
     if (-not $paths) { throw 'no files' }
     Set-Clipboard -Path $paths
-    Write-Log ('ok files={0} folder={1} phone={2}' -f $paths.Count, $folder, $phone)
+    Write-Log ('ok app={3} files={0} folder={1} phone={2}' -f $paths.Count, $folder, $phone, $app)
 
     # Old temp folders (older than a day) are removed.
     Get-ChildItem -Path (Join-Path ([IO.Path]::GetTempPath()) 'ESP-video') -Directory -ErrorAction SilentlyContinue |
@@ -60,10 +61,16 @@ try {
         Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
     if ($phone -match '^\d{10,15}$' -and -not $dryRun) {
-        Start-Process ('tg://resolve?phone=' + $phone)
+        if ($app -eq 'whatsapp') {
+            try { Start-Process ('whatsapp://send?phone=' + $phone) }
+            catch { Start-Process ('https://wa.me/' + $phone) }  # WhatsApp Desktop is not installed: web version
+        } else {
+            Start-Process ('tg://resolve?phone=' + $phone)
+        }
     }
     $title = 'ESP: видео в буфере обмена'
-    $text = 'В чате Telegram нажмите Ctrl+V, затем Enter. Файлов: ' + $paths.Count
+    $appName = if ($app -eq 'whatsapp') { 'WhatsApp' } else { 'Telegram' }
+    $text = 'В чате ' + $appName + ' нажмите Ctrl+V, затем Enter. Файлов: ' + $paths.Count
     Show-Note $title $text
 } catch {
     Write-Log ('error: ' + $_.Exception.Message)
