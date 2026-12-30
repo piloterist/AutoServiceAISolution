@@ -27,6 +27,7 @@ from app.api.v1.endpoints import (
     receivables,
     repair_requests,
     settings,
+    shared_video,
     telephony,
     work_orders,
 )
@@ -58,3 +59,4 @@ api_router.include_router(mirror.router)
 api_router.include_router(mobile.router)
 api_router.include_router(mechanic_comments.router)
 api_router.include_router(mechanic_videos.router)
+api_router.include_router(shared_video.router)

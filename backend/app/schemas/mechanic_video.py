@@ -41,3 +41,13 @@ class MechanicVideoSaved(MechanicVideoOut):
     linked_work_order: bool
     linked_job: bool
     linked_stay: bool
+
+
+class MechanicVideoShareRequest(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=20)
+
+
+class MechanicVideoShare(BaseModel):
+    manifest_path: str  # путь к списку файлов (подписанный, действует недолго)
+    expires_in: int
+    files: int

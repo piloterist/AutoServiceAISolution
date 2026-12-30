@@ -222,7 +222,7 @@ export function WorkshopJobDialog({
           (form.jobId || form.workOrderId) && (
             <div className="admin-modal-header-actions">
               {form.jobId && <MechanicCommentButton workshopJobId={form.jobId} />}
-              {form.jobId && <MechanicVideoButton workshopJobId={form.jobId} />}
+              {form.jobId && <MechanicVideoButton workshopJobId={form.jobId} phone={form.phone} />}
               {form.workOrderId && (
                 <Link
                   href={`/work-orders/${form.workOrderId}`}

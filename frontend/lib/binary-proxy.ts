@@ -15,9 +15,11 @@ export async function binaryProxy(request: NextRequest, backendPath: string): Pr
   };
   const range = request.headers.get("range");
   if (range) headers.Range = range;
-  const res = await fetch(new URL(backendPath, API_URL), { headers, cache: "no-store" });
+  const target = new URL(backendPath, API_URL);
+  request.nextUrl.searchParams.forEach((value, key) => target.searchParams.set(key, value));
+  const res = await fetch(target, { headers, cache: "no-store" });
   const out = new Headers();
-  for (const name of ["content-type", "content-length", "content-range", "accept-ranges", "cache-control"]) {
+  for (const name of ["content-type", "content-length", "content-range", "accept-ranges", "cache-control", "content-disposition"]) {
     const value = res.headers.get(name);
     if (value) out.set(name, value);
   }

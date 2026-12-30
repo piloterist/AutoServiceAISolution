@@ -256,7 +256,7 @@ export default async function WorkOrderDetailPage({
 
           <div className="work-order-comments-row">
             <WorkOrderComment workOrderId={workOrder.id} initialComment={workOrder.comment} />
-            <MechanicCommentsCard workOrderId={workOrder.id} />
+            <MechanicCommentsCard workOrderId={workOrder.id} phone={workOrder.phone} />
           </div>
 
           <div className="card">

@@ -2,6 +2,7 @@
 
 import re
 import uuid
+from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
@@ -12,8 +13,13 @@ from starlette.background import BackgroundTask
 from app.api.deps import verify_api_token
 from app.db.session import get_db
 from app.models.mechanic_video import MechanicVideo
-from app.schemas.mechanic_video import MechanicVideoOut
+from app.schemas.mechanic_video import (
+    MechanicVideoOut,
+    MechanicVideoShare,
+    MechanicVideoShareRequest,
+)
 from app.services import file_store, mechanic_video_service
+from app.services.bay_service import SHOP_TZ
 
 router = APIRouter(
     prefix="/mechanic-videos", tags=["mechanic-videos"], dependencies=[Depends(verify_api_token)]
@@ -33,6 +39,14 @@ def _out(video: MechanicVideo) -> MechanicVideoOut:
         has_thumbnail=video.thumb_path is not None,
         created_at=video.created_at,
     )
+
+
+def _attachment(video: MechanicVideo) -> str:
+    """Имя файла при «Скачать»: номер и время записи (по Москве), кириллица - по RFC 5987."""
+    stamp = video.created_at.astimezone(SHOP_TZ).strftime("%Y%m%d-%H%M")
+    extension = "webm" if video.mime_type == "video/webm" else "mp4"
+    name = quote(f"{video.plate}_{stamp}.{extension}")
+    return f"attachment; filename=\"video.{extension}\"; filename*=UTF-8''{name}"
 
 
 def _get(db: Session, video_id: uuid.UUID) -> MechanicVideo:
@@ -69,15 +83,13 @@ def thumbnail(video_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
     )
 
 
-@router.get("/{video_id}/stream")
-def stream(
-    video_id: uuid.UUID,
-    range_header: str | None = Header(default=None, alias="Range"),
-    db: Session = Depends(get_db),
+def serve_video(
+    db: Session, video: MechanicVideo, range_header: str | None, download: bool
 ) -> Response:
-    """Видео для <video> (Range нужен Safari и перемотке): локальная копия или поток с Диска."""
-    video = _get(db, video_id)
+    """Файл видео с поддержкой Range (Safari, перемотка): локальная копия или поток с Диска."""
     headers = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600"}
+    if download:
+        headers["Content-Disposition"] = _attachment(video)
 
     local = file_store.local_path(video.disk_path)
     if local is not None and local.is_file():
@@ -133,4 +145,31 @@ def stream(
         media_type=video.mime_type,
         headers=headers,
         background=BackgroundTask(_close),
+    )
+
+
+@router.get("/{video_id}/stream")
+def stream(
+    video_id: uuid.UUID,
+    range_header: str | None = Header(default=None, alias="Range"),
+    download: bool = False,
+    db: Session = Depends(get_db),
+) -> Response:
+    """Видео для <video> и «Скачать»."""
+    return serve_video(db, _get(db, video_id), range_header, download)
+
+
+@router.post("/share", response_model=MechanicVideoShare)
+def share(payload: MechanicVideoShareRequest, db: Session = Depends(get_db)) -> MechanicVideoShare:
+    """Ссылка-список выбранных видео для помощника на компьютере (кладёт файлы в буфер обмена):
+    действует недолго, пароля не требует - её видит только тот, кому её отдал сайт."""
+    found = {row.id for row in mechanic_video_service.videos_by_ids(db, payload.ids)}
+    ids = [video_id for video_id in payload.ids if video_id in found]
+    if not ids:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Видео не найдены")
+    token = mechanic_video_service.sign("bundle", ",".join(str(i) for i in ids))
+    return MechanicVideoShare(
+        manifest_path=f"/api/v1/shared-video/bundle/{token}",
+        expires_in=mechanic_video_service.SHARE_TTL_SECONDS,
+        files=len(ids),
     )

@@ -17,6 +17,36 @@ type MechanicVideo = {
 
 type Ref = { workOrderId?: string; workshopJobId?: string; occupancyId?: string };
 
+/** Номер для Telegram: только цифры, 8XXXXXXXXXX и 10 цифр -> 7XXXXXXXXXX; пусто, если на номер не похоже. */
+function telegramPhone(raw: string | null | undefined): string | null {
+  const digits = (raw ?? "").replace(/\D/g, "");
+  if (digits.length === 11 && (digits.startsWith("7") || digits.startsWith("8"))) return `7${digits.slice(1)}`;
+  if (digits.length === 10) return `7${digits}`;
+  return digits.length >= 11 && digits.length <= 15 ? digits : null;
+}
+
+/** Скачивает файл через временную ссылку (браузер сохранит его в «Загрузки»). */
+function downloadFile(url: string) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+function TelegramIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style={{ verticalAlign: "-3px" }}>
+      <circle cx="12" cy="12" r="12" fill="#27a7e7" />
+      <path
+        fill="#fff"
+        d="M5.4 11.8l11.6-4.5c.5-.2 1 .1.8.9l-2 9.3c-.1.7-.5.8-1 .5l-3-2.2-1.5 1.4c-.2.2-.3.3-.6.3l.2-3.1 5.6-5c.2-.2 0-.3-.3-.1l-6.9 4.3-3-.9c-.6-.2-.6-.6.1-.9z"
+      />
+    </svg>
+  );
+}
+
 function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString("ru-RU", {
     timeZone: "Europe/Moscow",
@@ -40,17 +70,28 @@ function query(ref: Ref): string {
 }
 
 /** Кнопка «Видео механика»: окно с миниатюрами видео, нажатие открывает видео на просмотр. */
-export function MechanicVideoButton({ workOrderId, workshopJobId, occupancyId }: Ref) {
+export function MechanicVideoButton({
+  workOrderId,
+  workshopJobId,
+  occupancyId,
+  phone,
+}: Ref & { phone?: string | null }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<MechanicVideo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [playing, setPlaying] = useState<MechanicVideo | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [hint, setHint] = useState<string | null>(null);
+  const [helperMissing, setHelperMissing] = useState(false);
   const key = query({ workOrderId, workshopJobId, occupancyId });
 
   useEffect(() => {
     if (!open) return;
     setItems(null);
     setError(null);
+    setSelected(new Set());
+    setHint(null);
+    setHelperMissing(false);
     fetch(`/api/mechanic-videos?${key}`, { cache: "no-store" })
       .then(async (res) => {
         const body = await res.json();
@@ -60,8 +101,73 @@ export function MechanicVideoButton({ workOrderId, workshopJobId, occupancyId }:
       .catch((err: Error) => setError(err.message || "Не удалось загрузить видео"));
   }, [open, key]);
 
+  const chosen = (items ?? []).filter((item) => selected.has(item.id));
+  const toggle = (id: string) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const saveChosen = () => {
+    chosen.forEach((item, index) =>
+      setTimeout(() => downloadFile(`/api/mechanic-videos/${item.id}/stream?download=true`), index * 400),
+    );
+    setHint(`Скачивается файлов: ${chosen.length} (папка «Загрузки»).`);
+  };
+
+  const askPhone = (): string | null => {
+    const known = telegramPhone(phone);
+    if (known) return known;
+    const typed = telegramPhone(window.prompt("Телефон клиента для Telegram (в ЗН/записи его нет):") ?? "");
+    if (!typed) setHint("Телефон клиента не указан - чат Telegram не открыт.");
+    return typed;
+  };
+
+  // Без помощника: скачиваем выбранное и открываем чат - файлы остаётся перетащить из «Загрузок».
+  const sendManually = () => {
+    const number = askPhone();
+    if (!number) return;
+    saveChosen();
+    setTimeout(() => downloadFile(`tg://resolve?phone=${number}`), chosen.length * 400 + 300);
+    setHelperMissing(false);
+    setHint(
+      `Файлы (${chosen.length}) скачиваются, открывается чат Telegram с +${number}. ` +
+        "Перетащите файлы из «Загрузок» в окно чата.",
+    );
+  };
+
+  // С помощником ESP Send: он скачивает видео, кладёт их в буфер обмена и открывает чат - остаётся Ctrl+V.
+  const sendToTelegram = async () => {
+    const number = askPhone();
+    if (!number) return;
+    setHint("Готовлю видео…");
+    setHelperMissing(false);
+    try {
+      const res = await fetch("/api/mechanic-videos/share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: chosen.map((item) => item.id) }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.detail ?? body.error ?? `HTTP ${res.status}`);
+      downloadFile(`espsend://open?m=${encodeURIComponent(body.manifest_url)}&phone=${number}`);
+      setHint(
+        `Открывается чат Telegram с +${number}, видео (${chosen.length}) копируются в буфер: в чате нажмите Ctrl+V и Enter.`,
+      );
+      // Окно браузера не потеряло фокус - помощник, скорее всего, не установлен.
+      setTimeout(() => {
+        if (document.hasFocus()) setHelperMissing(true);
+      }, 3000);
+    } catch (err) {
+      setHint(err instanceof Error ? err.message : "Не удалось подготовить видео");
+    }
+  };
+
   const close = () => {
     setPlaying(null);
+    setSelected(new Set());
     setOpen(false);
   };
 
@@ -77,27 +183,63 @@ export function MechanicVideoButton({ workOrderId, workshopJobId, occupancyId }:
         {items && items.length > 0 && (
           <div className="mech-video-grid">
             {items.map((item) => (
-              <button key={item.id} type="button" className="mech-video-card" onClick={() => setPlaying(item)}>
-                <span className="mech-video-thumb">
-                  {item.has_thumbnail ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={`/api/mechanic-videos/${item.id}/thumbnail`} alt="" loading="lazy" />
-                  ) : (
-                    <span className="mech-video-noimg">▶</span>
-                  )}
-                  <span className="mech-video-play" aria-hidden="true">
-                    ▶
+              <div key={item.id} className={selected.has(item.id) ? "mech-video-item mech-video-item--on" : "mech-video-item"}>
+                <label className="mech-video-check" title="Выбрать">
+                  <input type="checkbox" checked={selected.has(item.id)} onChange={() => toggle(item.id)} />
+                </label>
+                <button type="button" className="mech-video-card" onClick={() => setPlaying(item)}>
+                  <span className="mech-video-thumb">
+                    {item.has_thumbnail ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={`/api/mechanic-videos/${item.id}/thumbnail`} alt="" loading="lazy" />
+                    ) : (
+                      <span className="mech-video-noimg">▶</span>
+                    )}
+                    <span className="mech-video-play" aria-hidden="true">
+                      ▶
+                    </span>
+                    <span className="mech-video-length">{clock(item.seconds)}</span>
                   </span>
-                  <span className="mech-video-length">{clock(item.seconds)}</span>
-                </span>
-                <span className="mech-video-meta">
-                  {formatDateTime(item.created_at)} · {item.author_name}
-                </span>
-              </button>
+                  <span className="mech-video-meta">
+                    {formatDateTime(item.created_at)} · {item.author_name}
+                  </span>
+                </button>
+              </div>
             ))}
           </div>
         )}
+        {hint && <p className="admin-hint mech-video-hint">{hint}</p>}
+        {helperMissing && (
+          <p className="admin-hint mech-video-hint">
+            Ничего не открылось? Помощник ESP Send на этом компьютере не установлен:{" "}
+            <a href="/ESP-Send.zip">скачать установщик</a> (распаковать и запустить Install-ESP-Send.bat, один раз). Пока
+            можно <button type="button" className="mech-link-btn" onClick={sendManually}>скачать файлы и открыть чат</button>.
+          </p>
+        )}
         <div className="admin-form-actions">
+          {items && items.length > 0 && (
+            <>
+              <button
+                type="button"
+                className="admin-btn"
+                onClick={() => setSelected(selected.size === items.length ? new Set() : new Set(items.map((i) => i.id)))}
+              >
+                {selected.size === items.length ? "Снять выбор" : "Выбрать все"}
+              </button>
+              <button type="button" className="admin-btn" disabled={chosen.length === 0} onClick={saveChosen}>
+                Скачать{chosen.length ? ` (${chosen.length})` : ""}
+              </button>
+              <button
+                type="button"
+                className="admin-btn"
+                disabled={chosen.length === 0}
+                onClick={() => void sendToTelegram()}
+                title="Открыть чат Telegram с клиентом и положить выбранные видео в буфер обмена (Ctrl+V)"
+              >
+                <TelegramIcon /> Telegram
+              </button>
+            </>
+          )}
           <span className="admin-form-actions-spacer" />
           <button type="button" className="admin-btn" onClick={close}>
             Закрыть

@@ -2,6 +2,8 @@
 
 import base64
 import binascii
+import hashlib
+import hmac
 import shutil
 import tempfile
 import time
@@ -15,6 +17,7 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models.mechanic_video import MechanicVideo
 from app.services import (
     file_store,
@@ -30,6 +33,7 @@ BASE_PATH = "disk:/MechanicVideos"
 MAX_CHUNK_BYTES = 6 * 1024 * 1024
 MAX_VIDEO_BYTES = 250 * 1024 * 1024
 STALE_UPLOAD_SECONDS = 6 * 3600
+SHARE_TTL_SECONDS = 15 * 60
 EXTENSIONS = {"video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov"}
 
 
@@ -227,3 +231,33 @@ def iter_local(path: Path, start: int, end: int, chunk: int = 256 * 1024) -> Ite
                 break
             remaining -= len(data)
             yield data
+
+
+def sign(kind: str, payload: str, ttl: int = SHARE_TTL_SECONDS) -> str:
+    """Подписанная недолговечная ссылка (список файлов или файл) для помощника на компьютере."""
+    expires = int(time.time()) + ttl
+    body = base64.urlsafe_b64encode(f"{kind}|{payload}|{expires}".encode()).decode().rstrip("=")
+    mac = hmac.new(get_settings().api_token.encode(), body.encode(), hashlib.sha256).hexdigest()
+    return f"{body}.{mac[:32]}"
+
+
+def verify(token: str, kind: str) -> str | None:
+    """Содержимое ссылки, если подпись верна, срок не вышел и тип совпал; иначе None."""
+    body, _, mac = token.partition(".")
+    expected = hmac.new(
+        get_settings().api_token.encode(), body.encode(), hashlib.sha256
+    ).hexdigest()
+    if not body or not hmac.compare_digest(mac, expected[:32]):
+        return None
+    try:
+        raw = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)).decode()
+        token_kind, payload, expires = raw.split("|", 2)
+        if token_kind != kind or int(expires) < time.time():
+            return None
+    except (ValueError, binascii.Error, UnicodeDecodeError):
+        return None
+    return payload
+
+
+def videos_by_ids(db: Session, ids: list[uuid.UUID]) -> list[MechanicVideo]:
+    return list(db.scalars(select(MechanicVideo).where(MechanicVideo.id.in_(ids))).all())

@@ -92,6 +92,13 @@ def test_video_is_uploaded_in_chunks_listed_and_streamed_with_range(
     )
     assert tail.status_code == 206 and tail.content == PAYLOAD[-50:]
 
+    download = client.get(
+        f"/api/v1/mechanic-videos/{saved['id']}/stream?download=true", headers=auth_headers
+    )
+    assert download.status_code == 200
+    assert download.headers["content-disposition"].startswith('attachment; filename="video.mp4"')
+    assert "%D0%90787%D0%A0%D0%90199_" in download.headers["content-disposition"]
+
     thumb = client.get(f"/api/v1/mechanic-videos/{saved['id']}/thumbnail", headers=auth_headers)
     assert thumb.status_code == 200 and thumb.content.startswith(b"\xff\xd8")
 
@@ -111,3 +118,39 @@ def test_video_with_missing_chunk_is_rejected(client: TestClient, auth_headers: 
         headers=auth_headers,
     )
     assert bad_id.status_code == 422
+
+
+def test_shared_links_for_the_desktop_helper(client: TestClient, auth_headers: dict) -> None:
+    upload_id = uuid.uuid4().hex
+    _upload(client, auth_headers, upload_id, [PAYLOAD[:6000], PAYLOAD[6000:]])
+    saved = client.post(
+        "/api/v1/mobile/video",
+        json={"upload_id": upload_id, "chunks": 2, "plate": "А787РА199", "seconds": 4},
+        headers=auth_headers,
+    ).json()
+
+    share = client.post(
+        "/api/v1/mechanic-videos/share", json={"ids": [saved["id"]]}, headers=auth_headers
+    )
+    assert share.status_code == 200 and share.json()["files"] == 1
+    manifest_path = share.json()["manifest_path"]
+
+    # Список и файл открываются БЕЗ токена API: подписанная ссылка и есть пропуск.
+    manifest = client.get(manifest_path)
+    assert manifest.status_code == 200
+    item = manifest.json()["files"][0]
+    assert item["name"].endswith(".mp4") and "%D0%90787%D0%A0%D0%90199_" in item["name"]
+    got = client.get(item["path"])
+    assert got.status_code == 200 and got.content == PAYLOAD
+    assert got.headers["content-disposition"].startswith("attachment")
+
+    # Подделка и неверный тип ссылки не проходят.
+    assert client.get(manifest_path[:-3] + "000").status_code == 403
+    assert client.get(item["path"].replace("/file/", "/bundle/")).status_code == 403
+    assert client.get(manifest_path.replace("/bundle/", "/file/")).status_code == 403
+    assert (
+        client.post(
+            "/api/v1/mechanic-videos/share", json={"ids": [str(uuid.uuid4())]}, headers=auth_headers
+        ).status_code
+        == 404
+    )

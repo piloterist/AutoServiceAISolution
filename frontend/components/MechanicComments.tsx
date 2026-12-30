@@ -72,13 +72,13 @@ function CommentList({ items, error }: { items: MechanicComment[] | null; error:
 }
 
 /** Правая половина блока комментариев карточки ЗН: что механик написал через ESP Mobile. */
-export function MechanicCommentsCard({ workOrderId }: { workOrderId: string }) {
+export function MechanicCommentsCard({ workOrderId, phone }: { workOrderId: string; phone?: string | null }) {
   const { items, error } = useMechanicComments({ workOrderId });
   return (
     <div className="card">
       <div className="mech-card-head">
         <h2 className="chart-title">Комментарий механика</h2>
-        <MechanicVideoButton workOrderId={workOrderId} />
+        <MechanicVideoButton workOrderId={workOrderId} phone={phone} />
       </div>
       <CommentList items={items} error={error} />
     </div>
