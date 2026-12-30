@@ -11029,3 +11029,9 @@ main:has(.mobile-page) {
   cursor: pointer;
   font: inherit;
 }
+
+.mech-video-helper-note {
+  margin: 0.6rem 0 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}

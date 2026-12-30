@@ -94,8 +94,6 @@ export function MechanicVideoButton({
   const [playing, setPlaying] = useState<MechanicVideo | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [hint, setHint] = useState<string | null>(null);
-  const [helperMissing, setHelperMissing] = useState(false);
-  const [helperApp, setHelperApp] = useState<"telegram" | "whatsapp">("telegram");
   const key = query({ workOrderId, workshopJobId, occupancyId });
 
   useEffect(() => {
@@ -104,7 +102,6 @@ export function MechanicVideoButton({
     setError(null);
     setSelected(new Set());
     setHint(null);
-    setHelperMissing(false);
     fetch(`/api/mechanic-videos?${key}`, { cache: "no-store" })
       .then(async (res) => {
         const body = await res.json();
@@ -147,7 +144,6 @@ export function MechanicVideoButton({
       () => downloadFile(app === "whatsapp" ? `whatsapp://send?phone=${number}` : `tg://resolve?phone=${number}`),
       chosen.length * 400 + 300,
     );
-    setHelperMissing(false);
     setHint(
       `Файлы (${chosen.length}) скачиваются, открывается чат ${app === "whatsapp" ? "WhatsApp" : "Telegram"} с +${number}. ` +
         "Перетащите файлы из «Загрузок» в окно чата.",
@@ -157,11 +153,9 @@ export function MechanicVideoButton({
   // С помощником ESP Send: он скачивает видео, кладёт их в буфер обмена и открывает чат - остаётся Ctrl+V.
   const sendToMessenger = async (app: "telegram" | "whatsapp") => {
     const appName = app === "whatsapp" ? "WhatsApp" : "Telegram";
-    setHelperApp(app);
     const number = askPhone();
     if (!number) return;
     setHint("Готовлю видео…");
-    setHelperMissing(false);
     try {
       const res = await fetch("/api/mechanic-videos/share", {
         method: "POST",
@@ -170,14 +164,14 @@ export function MechanicVideoButton({
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.detail ?? body.error ?? `HTTP ${res.status}`);
-      downloadFile(`espsend://open?m=${encodeURIComponent(body.manifest_url)}&phone=${number}&app=${app}`);
+      // Telegram открывает сам помощник (чат с номером), для WhatsApp помощник только кладёт файлы в буфер,
+      // а чат открывает страница: https://wa.me/<номер> сам запускает WhatsApp Desktop или веб-версию.
+      const phoneParam = app === "telegram" ? `&phone=${number}` : "";
+      downloadFile(`espsend://open?m=${encodeURIComponent(body.manifest_url)}${phoneParam}&app=${app}`);
+      if (app === "whatsapp") window.open(`https://wa.me/${number}`, "_blank", "noopener");
       setHint(
         `Открывается чат ${appName} с +${number}, видео (${chosen.length}) копируются в буфер: в чате нажмите Ctrl+V и Enter.`,
       );
-      // Окно браузера не потеряло фокус - помощник, скорее всего, не установлен.
-      setTimeout(() => {
-        if (document.hasFocus()) setHelperMissing(true);
-      }, 3000);
     } catch (err) {
       setHint(err instanceof Error ? err.message : "Не удалось подготовить видео");
     }
@@ -227,15 +221,15 @@ export function MechanicVideoButton({
           </div>
         )}
         {hint && <p className="admin-hint mech-video-hint">{hint}</p>}
-        {helperMissing && (
-          <p className="admin-hint mech-video-hint">
-            Ничего не открылось? Помощник ESP Send на этом компьютере не установлен:{" "}
-            <a href="/ESP-Send.zip">скачать установщик</a> (распаковать и запустить Install-ESP-Send.bat, один раз). Пока
-            можно <button type="button" className="mech-link-btn" onClick={() => sendManually(helperApp)}>
-              скачать файлы и открыть чат
-            </button>.
-          </p>
-        )}
+        <p className="mech-video-helper-note">
+          Не вставляются видео?{" "}
+          <a href="/ESP-Send.zip">Скачать или обновить помощник ESP Send</a> (распаковать и запустить Install-ESP-Send.bat).
+          Без помощника можно{" "}
+          <button type="button" className="mech-link-btn" disabled={chosen.length === 0} onClick={() => sendManually("telegram")}>
+            скачать файлы и открыть Telegram
+          </button>
+          .
+        </p>
         <div className="admin-form-actions">
           {items && items.length > 0 && (
             <>
